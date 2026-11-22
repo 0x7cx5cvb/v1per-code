@@ -95,6 +95,18 @@ export type TimelineProjectionInput = {
   previousRows?: TimelineRow.TimelineRow[]
   /** Auto-rotate answers a free limit itself, so its error row is not shown while it is on. */
   hideFreeLimit?: boolean
+  /** A free limit is being answered right now: the row inside the chat says so instead of the reset text. */
+  recovering?: boolean
+  recoveryText?: string
+}
+
+function markRecovery(rows: TimelineRow.TimelineRow[], recovering: boolean, text: string) {
+  if (!recovering) return rows
+  return rows.map((row) =>
+    Predicate.isTagged(row, "Error") && row.kind === "free-limit"
+      ? new TimelineRow.Error({ userMessageID: row.userMessageID, text, kind: "recovering" })
+      : row,
+  )
 }
 
 export function createTimelineProjection(input: TimelineProjectionInput) {
@@ -113,9 +125,11 @@ export function createTimelineProjection(input: TimelineProjectionInput) {
     input.turnDiffs,
   )
 
-  const rows = reuseTimelineRows(input.previousRows, projection.rows).filter(
-    (row) => !(input.hideFreeLimit && Predicate.isTagged(row, "Error") && row.kind === "free-limit"),
-  )
+  const rows = markRecovery(
+    reuseTimelineRows(input.previousRows, projection.rows),
+    input.recovering === true,
+    input.recoveryText ?? "",
+  ).filter((row) => !(input.hideFreeLimit && Predicate.isTagged(row, "Error") && row.kind === "free-limit"))
   const rowByKey = new Map(rows.map((row) => [TimelineRow.key(row), row] as const))
   const messageRowIndex = new Map<string, number>()
   const messageLastRowIndex = new Map<string, number>()
@@ -156,6 +170,9 @@ export function createReactiveTimelineProjection(input: {
   turnDiffs?: Accessor<boolean>
   /** Auto-rotate answers a free limit itself, so its error row is hidden while it is on. */
   hideFreeLimit?: Accessor<boolean>
+  /** True while a free limit is being answered, so the in-chat row can say so. */
+  recovering?: Accessor<boolean>
+  recoveryText?: Accessor<string>
 }) {
   const sessionMessageByID = createMemo(
     () => new Map(input.sessionMessages().map((message) => [message.id, message] as const)),
@@ -219,9 +236,11 @@ export function createReactiveTimelineProjection(input: {
   })
 
   const rows = createMemo((previous: TimelineRow.TimelineRow[] | undefined) =>
-    reuseTimelineRows(previous, projection().rows).filter(
-      (row) => !(input.hideFreeLimit?.() && Predicate.isTagged(row, "Error") && row.kind === "free-limit"),
-    ),
+    markRecovery(
+      reuseTimelineRows(previous, projection().rows),
+      input.recovering?.() === true,
+      input.recoveryText?.() ?? "",
+    ).filter((row) => !(input.hideFreeLimit?.() && Predicate.isTagged(row, "Error") && row.kind === "free-limit")),
   )
 
   const rowByKey = createMemo(() => new Map(rows().map((row) => [TimelineRow.key(row), row] as const)))

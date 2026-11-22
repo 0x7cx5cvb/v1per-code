@@ -1629,6 +1629,15 @@ describe("current session timeline rows", () => {
     expect(createTimelineProjection(input).rows.some(hasError)).toBe(true)
     expect(createTimelineProjection({ ...input, hideFreeLimit: true }).rows.some(hasError)).toBe(false)
 
+    // While the IP is changing, the row stays in the chat with what is happening, not the reset text.
+    const recovery = createTimelineProjection({
+      ...input,
+      recovering: true,
+      recoveryText: "Free limit reached. Changing the IP… (attempt 2 of 15)",
+    }).rows.find(hasError)
+    expect(recovery).toMatchObject({ kind: "recovering", text: "Free limit reached. Changing the IP… (attempt 2 of 15)" })
+    expect(createTimelineProjection({ ...input, hideFreeLimit: true, recovering: true, recoveryText: "changing" }).rows.some(hasError)).toBe(true)
+
     const go = [user, { ...assistant, error: { ...error, type: "provider.go-limit" } }] satisfies SessionMessageInfo[]
     expect(createTimelineProjection({ ...input, sessionMessages: go, hideFreeLimit: true }).rows.some(hasError)).toBe(
       true,

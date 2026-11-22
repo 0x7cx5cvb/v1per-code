@@ -1380,6 +1380,15 @@ export function createSessionTimelineRowRenderer(input: {
       <Frame row={current()}>
         <div data-slot="session-turn-message-container" class={`w-full ${padding()}`}>
           <Switch fallback={<SessionError message={current().text} />}>
+            <Match when={current().kind === "recovering"}>
+              <div
+                role="status"
+                aria-live="polite"
+                class="text-[13px] font-[440] leading-text-compact tracking-[-0.04px] text-v2-text-text-muted"
+              >
+                {current().text}
+              </div>
+            </Match>
             <Match when={budgetLimit()}>
               {(notice) => (
                 <div

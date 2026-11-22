@@ -10,7 +10,7 @@ import { useLanguage } from "@/runtime/i18n/language"
 import { useSettings } from "@/settings/model"
 import { useWorkspaceLocation } from "@/workspaces/location"
 import { useTabs } from "@/shell/tabs/tabs"
-import { autoRotate } from "@/shell/infinite-state"
+import { autoRotate, recovering, recoveryMessage, verboseStatus } from "@/shell/infinite-state"
 import type { SessionModel } from "@/session/model"
 import { sessionTreeIDs } from "@/session/requests/session-request-tree"
 import { useServerSDK } from "@/runtime/server/client"
@@ -201,6 +201,19 @@ export function createTimelineController(input: { session: TimelineSessionSource
   const shellToolPartsExpanded = () => timelineDetail().shell.details === "expanded"
   const editToolPartsExpanded = () => timelineDetail().edit.details === "expanded"
 
+  const recoveryText = () => {
+    const spanish = language.locale().startsWith("es")
+    const message = recoveryMessage().trim()
+    if (verboseStatus()) return message
+    const attempt = /attempt\s+(\d+)\s*\/\s*(\d+)/i.exec(message)
+    if (attempt) {
+      return spanish
+        ? `Límite gratuito alcanzado. Cambiando IP… (intento ${attempt[1]} de ${attempt[2]})`
+        : `Free limit reached. Changing the IP… (attempt ${attempt[1]} of ${attempt[2]})`
+    }
+    return spanish ? "Límite gratuito alcanzado. Cambiando IP…" : "Free limit reached. Changing the IP…"
+  }
+
   const projection = createTimelineProjection({
     sessionMessages: projectedMessages,
     status: input.session.data.status,
@@ -211,7 +224,9 @@ export function createTimelineController(input: { session: TimelineSessionSource
     pendingInputIDs,
     queuedCompactionIDs,
     turnDiffs: settings.general.showTurnDiffs,
-    hideFreeLimit: autoRotate,
+    hideFreeLimit: () => autoRotate() && !recovering(),
+    recovering,
+    recoveryText,
   })
 
   const errorMessage = (cause: unknown) =>
