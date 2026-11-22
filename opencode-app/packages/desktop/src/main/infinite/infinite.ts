@@ -452,6 +452,9 @@ export function serviceEnv(): Record<string, string> {
   const base = {
     ...proxyEnv(),
     OPENCODE_DISABLE_CHANNEL_DB: "1",
+    // Auto-rotate owns the free-limit recovery (probe on a temporary chat, then a hidden resume). The core must fail
+    // once instead of retrying blind on the same IP. Explicit 0 also wins over an inherited value.
+    OPENCODE_INFINITE_FREE_RETRY: "0",
   }
   // A config the user passed in the environment themselves wins.
   if (process.env.OPENCODE_CONFIG_CONTENT) return base
