@@ -5,7 +5,7 @@ Infinite gets a new exit IP and carries on in the same chat.
 
 ## OpenCode Desktop Infinite (recommended on Windows)
 
-**`OpenCode-Infinite-Desktop.exe`** is the OpenCode desktop app (v2.2.10) with the
+**`OpenCode-Infinite-Desktop.exe`** is the OpenCode desktop app (v2.2.23) with the
 tools built in: one installer, no launcher, no terminal. A bar at the bottom of
 the window controls everything.
 
