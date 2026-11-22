@@ -17,7 +17,7 @@ import {
   type Channel,
 } from "@/shell/notifications/custom-sound"
 import { playSoundById } from "@/shell/notifications/sound"
-import { clearBackground, getBackground, getDialogOpacity, getRainbow, getTextColor, setBackgroundFile, setBackgroundOpacity, setDialogOpacity, setRainbow, setTextColor, type RainbowTarget } from "@/shell/infinite-look"
+import { clearBackground, getBackground, getComposerColor, getComposerOpacity, getDialogOpacity, getRainbow, getTextColor, setBackgroundFile, setBackgroundOpacity, setComposerColor, setComposerOpacity, setDialogOpacity, setRainbow, setTextColor, type RainbowTarget } from "@/shell/infinite-look"
 import { createAppearanceSettingsController } from "@/settings/general/controllers"
 import { readHistory } from "@/shell/infinite-history"
 import { advancedMode, dictation, setAdvancedMode, setDictation, setVerboseStatus, verboseStatus } from "@/shell/infinite-state"
@@ -204,6 +204,9 @@ export function SettingsDialog() {
                 </Card>
                 <Card title="Text color" hint="One color for all the text, over any theme.">
                   <TextColorSection />
+                </Card>
+                <Card title="Composer box" hint="Color and transparency of the box where you write messages.">
+                  <ComposerBoxSection />
                 </Card>
               </div>
             </Match>
@@ -872,6 +875,48 @@ function TextColorSection() {
           {color() ? `${color()} on every theme` : "The theme's own colors; the Rainbow theme changes them when its target is Text"}
         </span>
       </div>
+    </div>
+  )
+}
+
+function ComposerBoxSection() {
+  const [color, setColor] = createSignal(getComposerColor())
+  const [opacity, setOpacity] = createSignal(getComposerOpacity())
+  const pick = (value: string) => {
+    setComposerColor(value)
+    setColor(getComposerColor())
+  }
+  return (
+    <div class="flex flex-col gap-3">
+      <div class="flex items-center gap-3 flex-wrap">
+        <input
+          type="color"
+          aria-label="Composer box color"
+          class="h-9 w-14 rounded-lg bg-transparent cursor-pointer"
+          value={color() || "#1e1e1e"}
+          onInput={(event) => pick(event.currentTarget.value)}
+        />
+        <button type="button" class={chip(false)} disabled={!color()} onClick={() => pick("")}>
+          Use the theme's
+        </button>
+        <span class="text-12-regular text-v2-text-text-faint">
+          {color() ? `${color()} on the composer` : "The theme's own color"}
+        </span>
+      </div>
+      <label class="flex items-center gap-3 text-12-regular text-v2-text-text-muted">
+        <span class="w-40 shrink-0">Box opacity {opacity()}%</span>
+        <input
+          type="range"
+          min="0"
+          max="100"
+          value={opacity()}
+          class="flex-1"
+          onInput={(event) => {
+            setComposerOpacity(Number(event.currentTarget.value))
+            setOpacity(getComposerOpacity())
+          }}
+        />
+      </label>
     </div>
   )
 }

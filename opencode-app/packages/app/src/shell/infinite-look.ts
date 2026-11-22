@@ -25,6 +25,8 @@ const TEXTS: [string, number][] = [
 ]
 const KEY_TEXT = "infinite-text-color"
 const KEY_RAINBOW = "infinite-rainbow"
+const KEY_COMPOSER_COLOR = "infinite-composer-color"
+const KEY_COMPOSER_OPACITY = "infinite-composer-opacity"
 export type RainbowTarget = "text" | "background"
 
 const read = (key: string) => {
@@ -53,6 +55,50 @@ export const getTextColor = () => {
   return /^#[0-9a-f]{6}$/i.test(value) ? value : ""
 }
 
+/** The color picked for the box where messages are written, or "" for the theme's own. */
+export const getComposerColor = () => {
+  const value = read(KEY_COMPOSER_COLOR) ?? ""
+  return /^#[0-9a-f]{6}$/i.test(value) ? value : ""
+}
+
+/** How much of the composer box stays visible, 0 (invisible) to 100. */
+export const getComposerOpacity = () => {
+  const value = Number(read(KEY_COMPOSER_OPACITY) ?? 100)
+  return Number.isFinite(value) ? Math.min(100, Math.max(0, Math.round(value))) : 100
+}
+
+// The composer reads this variable; without a picked color or a lower opacity it is left to the theme.
+function paintComposer() {
+  const root = document.documentElement
+  const color = getComposerColor()
+  const opacity = getComposerOpacity()
+  if (!color && opacity === 100) {
+    root.style.removeProperty("--infinite-composer-bg")
+    return
+  }
+  const base = color || "var(--v2-background-bg-base)"
+  root.style.setProperty(
+    "--infinite-composer-bg",
+    opacity === 100 ? base : `color-mix(in srgb, ${base} ${opacity}%, transparent)`,
+  )
+}
+
+export function setComposerColor(color: string) {
+  try {
+    if (/^#[0-9a-f]{6}$/i.test(color)) localStorage.setItem(KEY_COMPOSER_COLOR, color)
+    else localStorage.removeItem(KEY_COMPOSER_COLOR)
+  } catch {}
+  paintComposer()
+}
+
+export function setComposerOpacity(value: number) {
+  const next = Number.isFinite(value) ? Math.min(100, Math.max(0, Math.round(value))) : 100
+  try {
+    localStorage.setItem(KEY_COMPOSER_OPACITY, String(next))
+  } catch {}
+  paintComposer()
+}
+
 // One color for every text weight; undefined gives the theme's colors back.
 function paintText(color: string | undefined) {
   const root = document.documentElement
@@ -73,6 +119,7 @@ export function setTextColor(color: string) {
 
 /** Paints the stored image (or removes it) and re-reads the surface colors, which change with the theme. */
 export function applyBackground() {
+  paintComposer()
   const root = document.documentElement
   const { image, opacity } = getBackground()
   for (const name of SURFACES) root.style.removeProperty(name)
@@ -191,6 +238,7 @@ function tickRainbow() {
 /** Starts both effects once; the theme machine changes data-theme / data-color-scheme and the style element on every switch. */
 export function initLook() {
   if (observer) return
+  paintComposer()
   applyBackground()
   paintText(getTextColor() || undefined)
   observer = new MutationObserver(() => applyBackground())

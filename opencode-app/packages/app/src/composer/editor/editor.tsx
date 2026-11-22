@@ -247,7 +247,10 @@ export function ComposerEditor(props: ComposerEditorProps) {
         data-component="composer"
         data-dock-border-underlay={props.borderUnderlay ? "true" : undefined}
         class="group/composer relative w-full overflow-clip rounded-xl bg-v2-background-bg-base"
-        style={{ height: historyHeight() === undefined ? undefined : `${historyHeight()}px` }}
+        style={{
+          height: historyHeight() === undefined ? undefined : `${historyHeight()}px`,
+          "background-color": "var(--infinite-composer-bg, var(--v2-background-bg-base))",
+        }}
         classList={{
           "shadow-[var(--v2-elevation-raised)]": !props.borderUnderlay,
           "flex flex-col": historyHeight() !== undefined,
