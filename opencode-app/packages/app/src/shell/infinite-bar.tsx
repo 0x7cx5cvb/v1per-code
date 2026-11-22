@@ -1,7 +1,7 @@
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js"
 import { useDialog } from "@opencode/ui/context/dialog"
 import { usePlatform } from "@/runtime/platform/platform"
-import { autoRotate as auto, setAutoRotate as setAuto, verboseStatus } from "@/shell/infinite-state"
+import { autoRotate as auto, setAutoRotate as setAuto, verboseStatus, recovering } from "@/shell/infinite-state"
 import { initLook } from "@/shell/infinite-look"
 import { SettingsDialog } from "@/shell/settings-dialog"
 import { addHistory } from "@/shell/infinite-history"
@@ -110,7 +110,9 @@ export function InfiniteBar() {
       void infinite?.checkIp().then((checked) => {
         if (busy()) return
         setResult(checked)
-        if (checked.ok || mode() === "NONE" || Date.now() - lastHeal < 120_000) return
+        // Auto-rotate owns the chosen mode: the doctor switching to Tor in the middle of a limit recovery is what
+        // used to leave WARP "connected" but never answering. Only heal when the user runs without Auto-rotate.
+        if (checked.ok || mode() === "NONE" || auto() || recovering() || Date.now() - lastHeal < 120_000) return
         lastHeal = Date.now()
         void run("Connection lost — checking the route…", async () => {
           const outcome = await fixConnection(infinite!, (message) => setResult({ ok: true, message }))

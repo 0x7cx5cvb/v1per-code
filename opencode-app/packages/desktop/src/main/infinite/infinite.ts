@@ -22,6 +22,9 @@ const WARP_PROXY = `http://127.0.0.1:${WARP_PORT}`
 const WARP_DIRECT_PORT = 40001
 const WARP_DIRECT_PROXY = `http://127.0.0.1:${WARP_DIRECT_PORT}`
 let warpTunnel = false
+// The built-in registration can land on the same exit IP again and again, which leaves a spent allowance unreachable.
+// Once that happens the Cloudflare client's rotation (a new IPv6 exit per registration) takes over for this run.
+let preferWarpClient = false
 const warpProxy = () => (warpTunnel ? WARP_DIRECT_PROXY : WARP_PROXY)
 const TOR_SOCKS = 19050
 const TOR_CONTROL = 19051
@@ -322,10 +325,6 @@ function upstream() {
   if (mode === "SOCKS") return `http://127.0.0.1:${SOCKS_HTTP}`
 }
 
-// Set when the proxy of the saved mode refuses connections at service start. Pointing the service at it anyway makes
-// every request fail with ECONNREFUSED (WARP switched off, Tor or the proxy gone), so the service goes direct instead.
-let proxyDead = false
-
 /** True when something accepts connections at the proxy's address. */
 function reachable(url: string) {
   return new Promise<boolean>((resolve) => {
@@ -428,7 +427,9 @@ export function proxyEnv(): Record<string, string> {
   const gated = getMode() === "WARP" || getMode() === "PROXY"
   if (gated) proxyGate(GATE_PORT, upstream)
   const url = gated ? `http://127.0.0.1:${GATE_PORT}` : upstream()
-  if (!url || proxyDead) return {}
+  // Even a dead WARP/Proxy keeps the door: requests wait there for the next IP instead of silently using the real one,
+  // which would make rotation pointless and hide the failure.
+  if (!url) return {}
   const skip = "127.0.0.1,localhost,::1"
   return { HTTP_PROXY: url, HTTPS_PROXY: url, http_proxy: url, https_proxy: url, NO_PROXY: skip, no_proxy: skip }
 }
@@ -481,8 +482,15 @@ const warp = (...args: string[]) => run(warpExe(), ["--accept-tos", ...args])
  * OPENCODE_INFINITE_WARP forces it, and it is the only choice when warp-cli is not installed.
  */
 const warpDirect = async () => {
+  if (preferWarpClient) return false
   const engine = process.env.OPENCODE_INFINITE_WARP === "direct" ? "builtin" : load().warpEngine
-  if (engine === "builtin") return WarpDirect.available()
+  if (engine === "builtin") {
+    // An already connected Cloudflare client is a working tunnel: starting a second WARP tunnel on top gives no new IP
+    // and can fight for the TUN interface.
+    const status = await warp("status")
+    if (status.ok && /Status update: Connected/i.test(status.out) && (await reachable(WARP_PROXY))) return false
+    return WarpDirect.available()
+  }
   if (engine === "client") return false
   // Auto: the installed app when it answers, the built-in tunnel otherwise.
   if ((await warp("status")).ok) return false
@@ -576,6 +584,9 @@ async function newWarpRegistration(): Promise<Connected> {
       ? { ok: true, ip: found.ip, loc: found.loc, message: "WARP active (built in)" }
       : { ok: false, message: "The built-in WARP tunnel does not answer after rotating." }
   }
+  // The built-in tunnel and the client both create a TUN interface; stop ours before the client connects.
+  await WarpDirect.stop()
+  warpTunnel = false
   await warp("disconnect")
   // Requests that arrive from here on wait at the door and leave on the new IP; the ones already through it are dead.
   dropGateTunnels()
@@ -895,11 +906,14 @@ export async function prepareMode() {
   if (getMode() === "PROXY") void refillPool()
   // The SOCKS bridge serves a stored entry, so it has to be listening before the service starts.
   if (getMode() === "SOCKS") startBridge(SOCKS_HTTP, () => parseSocks(load().socksCurrent ?? ""))
-  proxyDead = false
   const url = upstream()
   if (!url || (await reachable(url))) return
-  // WARP can be switched back on; the others were started above.
-  if (getMode() === "WARP" && (await connect().catch(() => undefined))?.ok && (await reachable(url))) return
+  // WARP can be switched back on; the others were started above. connect() may move WARP from the client port to the
+  // built-in tunnel, so the reachability check has to read the upstream again instead of the old port.
+  if (getMode() === "WARP" && (await connect().catch(() => undefined))?.ok) {
+    const next = upstream()
+    if (next && (await reachable(next))) return
+  }
   // Proxy never falls back to the real IP: the door holds requests while another proxy is picked from the list.
   if (getMode() === "PROXY") {
     load().proxy = undefined
@@ -909,8 +923,7 @@ export async function prepareMode() {
       .then((result) => autoStatus(result.ok ? `switched to another proxy` : result.message, true))
     return
   }
-  proxyDead = true
-  autoStatus(`${getMode()} is not answering; OpenCode connects directly until you pick it again`)
+  autoStatus(`${getMode()} is not answering; requests wait at the door until it comes back`)
 }
 
 /** Proxy mode with a change-IP URL: open it first so the provider gives a new IP before the next proxy is picked. */
@@ -1023,8 +1036,6 @@ const known: Partial<Record<Mode, string>> = {}
 /** Keeps the IP a mode is on and remembers the one it replaced as used. */
 async function remember(result: Result) {
   const mode = getMode()
-  // A mode that just worked has a live proxy again.
-  if (result.ok) proxyDead = false
   // The IP being replaced must not come back from the next rotation, so it is remembered as used.
   if (result.ok && result.ip && result.ip !== known[mode]) {
     burn(known[mode])
@@ -1065,8 +1076,9 @@ export async function checkIp(): Promise<Result> {
   }
   // Not reachable right now (still connecting, or rotating): show the IP OpenCode was last using, not an error.
   const last = known[mode]
-  // While a rotation holds the lock the network is down on purpose; saying "not answering" there looks like a failure.
-  if (locked) return { ok: false, ip: last, message: autoNote || "changing the IP…" }
+  // While a rotation holds the lock the network is down on purpose. Reporting a failure here makes the window's
+  // watchdog "heal" the connection and restart the service in the middle of the rotation, which is what broke it.
+  if (locked) return { ok: true, ip: last, message: autoNote || "changing the IP…" }
   return last ? { ok: false, ip: last, message: "not answering right now" } : { ok: false, message: "connecting…" }
 }
 
@@ -1114,13 +1126,77 @@ const PROBE_MODEL = "opencode/deepseek-v4.1-flash-free"
 // Only what a new IP can lift. A budget or credit message is not one: it ends the hunt as a failed probe instead.
 const PROBE_LIMIT = /free usage limit|rate limit|too many requests/i
 
-/** One cheap message on a throwaway session (`run --standalone` has its own server) through the current proxy. */
-export function probeIp(command: readonly string[]) {
+/** Sessions created only to prove an IP; the limit watcher must not treat them as a chat to resume. */
+const probing = new Set<string>()
+
+/**
+ * One cheap message on a throwaway chat. It goes through the running service, exactly like the user's chat: the same
+ * account, model and proxy, so an IP that answers here is one the chat can use. (A standalone CLI process was tested
+ * first, but it kept meeting the limit on IPs where the service answered, because it runs its own server.)
+ */
+export async function probeIp(command: readonly string[], model = PROBE_MODEL) {
+  const sidecar = SidecarCredentials.get()
+  if (!sidecar) return probeCli(command, model)
+  const base = sidecar.url
+  const headersFor = (url: string) => {
+    const auth = SidecarCredentials.authorization(sidecar, url)
+    return { "content-type": "application/json", ...(auth ? { Authorization: auth } : {}) }
+  }
+  const call = async (path: string, body?: unknown, method = body === undefined ? "GET" : "POST") => {
+    const url = `${base}${path}`
+    const res = await fetch(url, {
+      method,
+      headers: headersFor(url),
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(15_000),
+    }).catch(() => undefined)
+    return { ok: Boolean(res?.ok), status: res?.status, body: res?.ok ? await res.json().catch(() => undefined) : undefined }
+  }
+  const [providerID, ...rest] = model.split("/")
+  const created = await call("/api/session", {
+    title: "IP probe",
+    model: providerID && rest.length ? { providerID, id: rest.join("/"), variant: "default" } : undefined,
+  })
+  const id = (created.body as { data?: { id?: string } } | undefined)?.data?.id
+  if (!created.ok || !id) return "failed"
+  probing.add(id)
+  const archive = () =>
+    call(`/api/session/${encodeURIComponent(id)}`, { archived: true }, "PATCH").catch(() => undefined)
+  try {
+    const sent = await call(`/api/session/${encodeURIComponent(id)}/prompt`, { text: "Reply with exactly the word: pong" })
+    if (!sent.ok) return "failed"
+    for (let i = 0; i < 80; i++) {
+      await sleep(500)
+      const messages = await call(`/api/session/${encodeURIComponent(id)}/message`)
+      const list = (messages.body as { data?: unknown[] } | undefined)?.data
+      if (!Array.isArray(list)) continue
+      const errors = list.flatMap((item) => {
+        const error = (item as { error?: { type?: string; message?: string } })?.error
+        return error ? [error] : []
+      })
+      if (errors.some((error) => /free-limit/.test(error.type ?? "") || PROBE_LIMIT.test(error.message ?? ""))) return "limit"
+      if (errors.length) return "failed"
+      const text = list
+        .flatMap((item) => ((item as { content?: { type?: string; text?: string }[] })?.content ?? []))
+        .filter((part) => part.type === "text" && part.text?.trim())
+        .map((part) => part.text)
+        .join(" ")
+      if (/pong/i.test(text)) return "ok"
+    }
+    return "failed"
+  } finally {
+    await archive()
+    probing.delete(id)
+  }
+}
+
+/** Fallback when no service is running yet: the standalone CLI, with its own server, through the same proxy. */
+function probeCli(command: readonly string[], model: string) {
   return new Promise<"ok" | "limit" | "failed">((resolve) => {
     // --archived keeps the probe sessions out of the session list.
-    const args = ["run", "--standalone", "--archived", "-m", PROBE_MODEL, "Reply with exactly the word: pong"]
+    const args = ["run", "--standalone", "--archived", "-m", model, "Reply with exactly the word: pong"]
     const proc = spawn(command[0]!, [...command.slice(1), ...args], {
-      env: { ...process.env, ...proxyEnv() },
+      env: { ...process.env, ...proxyEnv(), OPENCODE_DISABLE_CHANNEL_DB: "1" },
       windowsHide: true,
       // stdin must be closed: `run` reads it when it is a pipe and would wait there until the timeout.
       stdio: ["ignore", "pipe", "pipe"],
@@ -1141,8 +1217,8 @@ export function probeIp(command: readonly string[]) {
 }
 
 /** Rotates until a probe on a throwaway session gets an answer, so the chat only ever meets a working IP. */
-export async function huntIp(command: readonly string[], forceProbe = false): Promise<Result> {
-  const result = await hunt(command, forceProbe)
+export async function huntIp(command: readonly string[], forceProbe = false, model?: string): Promise<Result> {
+  const result = await hunt(command, forceProbe, model)
   // A failure ends here; after a success the caller still resumes the waiting chats and reports that itself.
   if (!result.ok) autoStatus(`auto-rotate failed: ${result.message}`, true)
   return result
@@ -1153,7 +1229,7 @@ export function autoStatus(text: string, done = false) {
   autoNote = done ? `${text} (${new Date().toLocaleTimeString()})` : text
 }
 
-async function hunt(command: readonly string[], forceProbe = false): Promise<Result> {
+async function hunt(command: readonly string[], forceProbe = false, model?: string): Promise<Result> {
   const chain = [getMode(), ...failover()]
   // None has no IP to change: probing it again would only spend free messages.
   if (chain.length === 1 && getMode() === "NONE")
@@ -1176,10 +1252,10 @@ async function hunt(command: readonly string[], forceProbe = false): Promise<Res
       }
       refillPoolIfProxy()
     }
-    autoStatus(`changing the IP (${attempt}/${max})…`)
+    autoStatus(`changing the IP - attempt ${attempt}/${max}…`)
     // A registration can land on the shared exit the chat is already using: ask for another one before probing it.
     const before = known[getMode()]
-    const net = await rotateOnly()
+    let net = await rotateOnly()
     // One failed rotation can be a slow WARP registration; two in a row mean the network itself is down.
     if (!net.ok) {
       if (++rotateFails < 2) continue
@@ -1188,6 +1264,15 @@ async function hunt(command: readonly string[], forceProbe = false): Promise<Res
       continue
     }
     rotateFails = 0
+    if (net.ok && mode === "WARP" && net.ip && net.ip === before && (await warp("status")).ok) {
+      // Built-in WARP handed back the same exit; its next registrations tend to do the same. The client rotates through
+      // new IPv6 exits, so switch the tunnel over for this rotation without restarting the service.
+      console.info(`[auto-rotate] built-in WARP kept ${net.ip}; switching to the Cloudflare client for rotation`)
+      preferWarpClient = true
+      const client = await newWarpRegistration()
+      if (client.ok) net = client
+      else preferWarpClient = false
+    }
     if (net.ip && (net.ip === before || isBurned(net.ip))) {
       console.info(`[auto-rotate] try ${attempt} got an IP already used (${net.ip})`)
       continue
@@ -1197,12 +1282,12 @@ async function hunt(command: readonly string[], forceProbe = false): Promise<Res
       console.info(`[auto-rotate] fast mode: ${net.ip} used without a probe`)
       return { ...net, message: `${net.message} - not checked (fast mode)` }
     }
-    autoStatus(`testing ${net.ip ?? "the new IP"} on a temporary session (${attempt}/${max})…`)
+    autoStatus(`testing ${net.ip ?? "the new IP"} on a temporary session - attempt ${attempt}/${max}…`)
     const probeStart = Date.now()
     // Two answers in a row, not one: shared WARP IPs often have a single free message left, which one probe spends,
     // and the chat's "continue" then meets the limit (seen 3 times out of 3 in a live run).
-    const first = await probeIp(command)
-    const state = first === "ok" ? await probeIp(command) : first
+    const first = await probeIp(command, model)
+    const state = first === "ok" ? await probeIp(command, model) : first
     console.info(`[auto-rotate] try ${attempt} ${net.ip}: ${state} (probe ${((Date.now() - probeStart) / 1000).toFixed(1)}s)`)
     if (state === "ok") return { ...net, message: `${net.message} - works after ${attempt} ${attempt === 1 ? "try" : "tries"}` }
     broken = state === "failed" ? broken + 1 : 0
@@ -1275,6 +1360,20 @@ export function limitSession(block: string) {
 /** Chats that reached the limit and are waiting for the next working IP. */
 export const pending = new Set<string>()
 
+/** The provider/model the chat itself uses, so the probe tests the same allowance and not another provider's. */
+export async function sessionModel(sessionID: string) {
+  if (!sessionID) return undefined
+  const sidecar = SidecarCredentials.get()
+  if (!sidecar) return undefined
+  const url = `${sidecar.url}/api/session/${encodeURIComponent(sessionID)}`
+  const auth = SidecarCredentials.authorization(sidecar, url)
+  const res = await fetch(url, { headers: auth ? { Authorization: auth } : {} }).catch(() => undefined)
+  if (!res?.ok) return undefined
+  const body = (await res.json().catch(() => undefined)) as { data?: { model?: { providerID?: string; id?: string } } } | undefined
+  const model = body?.data?.model
+  return model?.providerID && model.id ? `${model.providerID}/${model.id}` : undefined
+}
+
 /** Resumes a session after the IP changed. Synthetic input is hidden in the timeline, so no user "continue" appears. */
 export async function resumeSession(sessionID: string) {
   if (!sessionID) return false
@@ -1334,6 +1433,8 @@ export function startWatch(rotateNow: (sessionID: string) => void, swapNow: () =
     swapNow()
   }
   const trigger = (why: string, sessionID = "", fromStream = false) => {
+    // The throwaway chats that prove an IP also meet the limit; they are not chats to resume.
+    if (sessionID && probing.has(sessionID)) return
     if (sessionID && !fromStream && Date.now() - (resumedAt.get(sessionID) ?? 0) < RENDERER_QUIET_MS) return
     const now = Date.now()
     if (!load().auto) return

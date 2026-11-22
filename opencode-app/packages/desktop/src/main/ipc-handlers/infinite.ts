@@ -16,6 +16,7 @@ import {
   restoreSession,
   pending,
   resumeSession,
+  sessionModel,
   rotateOnly,
   setMode,
   setOptions,
@@ -109,41 +110,30 @@ export const infiniteHandlers = InfiniteRpcs.toLayer(
         }),
       )
 
-    // Auto-rotate keeps the session. WARP and Tor keep the same local proxy, so they rotate without a restart.
-    // The IPs are tried on throwaway probe sessions; the chat is only touched once one works.
-    // The free allowance belongs to the stored account, not to the IP: probing a fresh exit with the same auth.json
-    // answers "free usage limit" again, which is why a hunt alone burns IP after IP and never resumes the chat. This
-    // is the Reset limit sequence (stop, archive the session, rotate, start) plus a hidden resume, so a limit that
-    // arrives on its own is answered exactly like the button without putting "continue" in the chat.
+    // Auto-rotate keeps the session and the service running. The IPs are tried on throwaway probe sessions; the chat
+    // is only touched once one works, so a failed rotation never blanks the conversation or logs the account out.
     const limitFlow = (sessionID: string) =>
       guarded("recovering from the free limit",
         Effect.gen(function* () {
           const started = Date.now()
           autoStatus("free limit reached, changing the IP…")
-          yield* stopService
-          const archived = yield* Effect.promise(() => archiveAuth().catch(() => false))
-          // The hunt probes with the CLI itself, so the fresh session is what gets tested: an IP that answers "limit"
-          // is rejected and the next one is tried, instead of handing the chat an exit that is already spent.
+          // The hunt probes with the CLI itself, so the account the chat will use is what gets tested: an IP that
+          // answers "limit" is rejected and the next one is tried, instead of handing the chat an exit already spent.
           const cli = yield* desktopCli.resolve
-          // A limit is always proved on a temporary chat, even in fast mode.
-          const net = yield* Effect.tryPromise(() => huntIp(cli.command, true))
-          if (!net.ok) {
-            // Nothing worked; the service still has to come back so the chat can be answered by hand.
-            yield* startService
-            return net
-          }
-          yield* startService
+          // Test the same model and allowance the chat uses, on a temporary session, even in fast mode.
+          const model = yield* Effect.promise(() => sessionModel(sessionID).catch(() => undefined))
+          const net = yield* Effect.tryPromise(() => huntIp(cli.command, true, model))
+          if (!net.ok) return net
 
           if (sessionID) pending.add(sessionID)
           const chats = [...pending]
           pending.clear()
           const seconds = ((Date.now() - started) / 1000).toFixed(1)
-          const note = archived ? "Session saved and removed. " : ""
           if (!chats.length) {
-            autoStatus(`${note}new IP ${net.ip ?? ""} works in ${seconds}s, no chat to resume`, true)
-            return { ...net, message: `${note}${net.message}` }
+            autoStatus(`new IP ${net.ip ?? ""} works in ${seconds}s, no chat to resume`, true)
+            return net
           }
-          autoStatus(`${note}new IP ${net.ip ?? ""} works, resuming ${chats.length} chat(s)…`)
+          autoStatus(`new IP ${net.ip ?? ""} works, resuming ${chats.length} chat(s)…`)
           const results = yield* Effect.promise(() =>
             Promise.all(chats.map((id) => resumeSession(id).catch(() => false))),
           )
@@ -151,11 +141,11 @@ export const infiniteHandlers = InfiniteRpcs.toLayer(
           console.info(`[auto-rotate] ${chats.length} chat(s) resumed in ${seconds}s (${sent} resumed)`)
           autoStatus(
             sent === chats.length
-              ? `${note}new IP ${net.ip ?? ""} in ${seconds}s, ${sent} chat(s) resumed`
-              : `${note}new IP ${net.ip ?? ""} in ${seconds}s, ${sent} of ${chats.length} chat(s) resumed`,
+              ? `new IP ${net.ip ?? ""} in ${seconds}s, ${sent} chat(s) resumed`
+              : `new IP ${net.ip ?? ""} in ${seconds}s, ${sent} of ${chats.length} chat(s) resumed`,
             true,
           )
-          return { ...net, message: `${note}${net.message}` }
+          return net
         }),
       )
 

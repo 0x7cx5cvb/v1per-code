@@ -20,7 +20,7 @@ import { showToast } from "@/shell/notifications/toast"
 import { errorMessage } from "@/shell/layout/helpers"
 import { useLocal } from "@/providers/models/selection"
 import { usePlatform } from "@/runtime/platform/platform"
-import { autoRotate } from "@/shell/infinite-state"
+import { autoRotate, recovering, recoveryMessage, setRecoveryMessage } from "@/shell/infinite-state"
 import { uuid } from "@opencode/util/uuid"
 import { contextItemKey } from "@/composer/schema"
 import type { QuoteSource } from "@/composer/quote-source"
@@ -75,6 +75,24 @@ export function createActiveSessionRegion(input: {
   const state = createSessionRequestModel()
   const controls = createComposerControls()
   let promptRef: HTMLDivElement | undefined
+
+  // The desktop reports the attempt it is on through checkIp while its rotation lock is held.
+  createEffect(
+    on(recovering, (active) => {
+      if (!active) return
+      let cancelled = false
+      const poll = async () => {
+        const checked = await platform.infinite?.checkIp().catch(() => undefined)
+        if (!cancelled && checked?.message) setRecoveryMessage(checked.message)
+      }
+      void poll()
+      const timer = setInterval(() => void poll(), 1_500)
+      onCleanup(() => {
+        cancelled = true
+        clearInterval(timer)
+      })
+    }),
+  )
 
   createEffect(
     on(
@@ -586,6 +604,16 @@ export function ActiveSessionComposerRegion(props: {
       }
       above={
         <Show when={!missing() && !props.session.data.isChild()}>
+          <Show when={recovering()}>
+            <div
+              role="status"
+              aria-live="polite"
+              class="mx-auto mb-2 flex w-full items-center justify-center gap-2 rounded-lg border border-v2-state-border-danger bg-v2-state-bg-danger px-3 py-2 text-sm text-v2-state-fg-danger"
+            >
+              <span class="inline-block size-2 animate-pulse rounded-full bg-v2-state-fg-danger" />
+              {recoveryMessage()}
+            </div>
+          </Show>
           <SessionComposerLane>
             <SessionActivityChips
               subagents={subagents()}
@@ -620,6 +648,7 @@ export function ActiveSessionComposerRegion(props: {
                   model={props.model.composer}
                   borderUnderlay
                   readOnly={props.model.queue.undoing()}
+                  disabled={recovering()}
                   suggestionBoundary={props.suggestionBoundary}
                 />
               </VoiceComposer>

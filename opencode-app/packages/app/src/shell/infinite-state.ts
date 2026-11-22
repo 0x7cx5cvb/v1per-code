@@ -4,6 +4,24 @@ import { createSignal } from "solid-js"
 // so the limit dialog and the "put the prompt back in the composer" recall step aside.
 export const [autoRotate, setAutoRotate] = createSignal(true)
 
+// While a free limit is being answered, the chat only shows the recovery notice and the composer stays disabled, so a
+// new prompt cannot race the hidden resume. The desktop status is polled by the bar; this is the chat-side state.
+const RECOVERY_TIMEOUT_MS = 5 * 60_000
+const [recovering, setRecoveringSignal] = createSignal(false)
+const [recoveryMessage, setRecoveryMessage] = createSignal("Free limit reached. Changing the IP...")
+let recoveryTimer: ReturnType<typeof setTimeout> | undefined
+export { recovering, recoveryMessage, setRecoveryMessage }
+export function setRecovering(next: boolean) {
+  if (recoveryTimer) clearTimeout(recoveryTimer)
+  recoveryTimer = undefined
+  setRecoveringSignal(next)
+  if (!next) return
+  setRecoveryMessage("Free limit reached. Changing the IP...")
+  recoveryTimer = setTimeout(() => setRecoveringSignal(false), RECOVERY_TIMEOUT_MS)
+}
+// Dev-only hook so the recovery UI can be exercised without spending a real free limit.
+if (import.meta.env.DEV) Object.assign(window, { __infiniteRecovering: setRecovering })
+
 // Advanced mode shows every connection choice and the Advanced settings tab. Off by default: only Auto and None show.
 // shortcut: kept in this app's local storage only, which is enough for a per-computer preference.
 const advancedKey = "opencode.infinite.advanced"

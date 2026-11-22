@@ -26,6 +26,7 @@ export function Composer(props: {
   model: ComposerModel
   borderUnderlay?: boolean
   readOnly?: boolean
+  disabled?: boolean
   suggestionBoundary?: () => HTMLElement | undefined
 }) {
   const dialog = useDialog()
@@ -62,6 +63,7 @@ export function Composer(props: {
         controller={props.model}
         borderUnderlay={props.borderUnderlay}
         readOnly={props.readOnly}
+        disabled={props.disabled}
         class={props.class}
         modelControlsVisible={!props.model.model.loading || !!props.model.model.preview}
         attachKeybind={command.keybindParts("file.attach")}

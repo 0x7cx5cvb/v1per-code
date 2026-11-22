@@ -1,7 +1,7 @@
 // WARP without the Cloudflare client. The desktop app only speaks to a local HTTP proxy, so all that is needed is a
 // WireGuard tunnel to Cloudflare's edge that exposes one. Registration goes to the same endpoint the official client
 // uses, and the tunnel is wireproxy — a static Go binary shipped with the app — so nothing has to be installed.
-import { spawn, type ChildProcess } from "node:child_process"
+import { execFileSync, spawn, type ChildProcess } from "node:child_process"
 import { connect as tcp } from "node:net"
 import { generateKeyPairSync } from "node:crypto"
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
@@ -149,11 +149,28 @@ export async function stop() {
   if (child.exitCode === null) child.kill("SIGKILL")
 }
 
+/** A tunnel left by a previous app process still owns the port; stop() only knows this process's child. */
+async function killLingering(port: number) {
+  if (process.platform !== "win32") return
+  try {
+    const output = execFileSync("netstat", ["-ano", "-p", "tcp"], { encoding: "utf8", windowsHide: true })
+    for (const line of output.split(/\r?\n/)) {
+      if (!line.includes(`127.0.0.1:${port}`) || !/\bLISTENING\b/.test(line)) continue
+      const pid = line.trim().split(/\s+/).at(-1)
+      if (pid && pid !== "0") execFileSync("taskkill", ["/PID", pid, "/F", "/T"], { stdio: "ignore", windowsHide: true })
+    }
+  } catch {
+    // The next bind reports a port still in use more clearly than a failed cleanup would.
+  }
+  await sleep(100)
+}
+
 /** Starts the tunnel on `port`, reusing the registration already on disk. */
 export async function start(port: number): Promise<Profile> {
   if (!available()) throw new Error("The WARP tunnel (wireproxy) is missing from this build.")
 
   await stop()
+  await killLingering(port)
 
   const profile = readProfile() ?? (await register())
   if (!current || current !== profile) writeProfile(profile)

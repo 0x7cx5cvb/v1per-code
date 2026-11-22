@@ -63,6 +63,12 @@ const ensure = Effect.fn("BackgroundService.ensure")(function* (mode: Background
   const setup = yield* prepare(mode)
   // Tor and its HTTP bridge must be up before the service starts behind them.
   yield* Effect.promise(() => prepareMode().catch(() => undefined))
+  // A service left by the previous run can hold the port or a registration that points at a dead pid. The app then
+  // starts contenders that exit cleanly and the chat never reconnects; clear them once, before the first ensure.
+  if (mode === "initial") {
+    const stopped = yield* StaleProcesses.recover().pipe(Effect.catch(() => Effect.succeed([])))
+    if (stopped.length) yield* Effect.logInfo("stopped leftover CLIs before starting", { pids: stopped })
+  }
 
   const run = (version = setup.version) =>
     setup.client.Service.ensure({
