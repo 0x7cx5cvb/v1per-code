@@ -1290,6 +1290,15 @@ async function hunt(command: readonly string[], forceProbe = false, model?: stri
     const state = first === "ok" ? await probeIp(command, model) : first
     console.info(`[auto-rotate] try ${attempt} ${net.ip}: ${state} (probe ${((Date.now() - probeStart) / 1000).toFixed(1)}s)`)
     if (state === "ok") return { ...net, message: `${net.message} - works after ${attempt} ${attempt === 1 ? "try" : "tries"}` }
+    if (state === "limit" && mode === "WARP" && warpTunnel && (await warp("status")).ok) {
+      // The built-in registrations all landed on spent IPv6 exits. The Cloudflare client rotates through a different
+      // pool, so hand the tunnel over instead of spending the remaining attempts on the same blocks.
+      console.info("[auto-rotate] built-in WARP exits are spent; switching to the Cloudflare client")
+      preferWarpClient = true
+      await WarpDirect.stop()
+      warpTunnel = false
+      dropGateTunnels()
+    }
     broken = state === "failed" ? broken + 1 : 0
     if (broken >= brokenMax()) {
       if (++stage >= chain.length) return { ok: false, message: "the IP probe failed for a reason that is not a limit" }
