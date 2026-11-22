@@ -9,6 +9,7 @@ import installer from "../../../../../install?raw"
 import { DesktopPaths } from "../paths"
 import { BUNDLED_CLI_VERSION_KEY } from "../storage/keys"
 import { getStore } from "../storage/store"
+import { CliSource } from "./cli-source"
 import { parseCliVersion, stageName } from "./cli-version"
 import { DesktopCliState } from "./desktop-cli-state"
 
@@ -82,6 +83,49 @@ const make = Effect.fn("DesktopCli.resolve")(function* () {
 const resolveBundledCli = Effect.fn("DesktopCli.resolveBundled")(function* (isolated: boolean) {
   const path = yield* Path.Path
   const paths = yield* DesktopPaths.resolve
+
+  // The free tier refuses some self-built binaries at the edge while the official one answers, so the shell
+  // prefers a CLI that is not ours: OPENCODE_DESKTOP_CLI_BINARY when set, otherwise the official app's own
+  // copy, then the newest one its updater staged. OPENCODE_DESKTOP_CLI_AUTO=0 turns the search off and keeps
+  // the bundled build. The version is read from the binary, never from a version file that may belong to a
+  // build the path no longer points at.
+  if (process.env.OPENCODE_DESKTOP_CLI_AUTO !== "0") {
+    const found = CliSource.candidates({
+      platform: process.platform,
+      env: process.env,
+      home: app.getPath("home"),
+      appData: app.getPath("appData"),
+    })
+
+    for (const candidate of found) {
+      const version = yield* CliSource.versionOf(candidate.binary).pipe(
+        Effect.tapError((error) =>
+          Effect.logWarning("v2 CLI candidate rejected", { binary: candidate.binary, reason: error.message }),
+        ),
+        Effect.option,
+      )
+      if (version._tag === "None") {
+        // An override that does not answer is the operator's mistake: stop instead of running something else.
+        if (candidate.origin === "override")
+          return yield* Effect.die(new Error(`OPENCODE_DESKTOP_CLI_BINARY is unusable: ${candidate.binary}`))
+        continue
+      }
+
+      // Our own builds carry a `0.0.0-` version and are exactly what the edge may refuse; an explicit
+      // override is still allowed to point at one.
+      if (candidate.origin !== "override" && !CliSource.isOfficial(version.value)) {
+        yield* Effect.logInfo("v2 CLI candidate skipped (not an official build)", { binary: candidate.binary, version: version.value })
+        continue
+      }
+
+      yield* Effect.logInfo("v2 CLI executable chosen", { origin: candidate.origin, binary: candidate.binary, version: version.value })
+
+      return { version: version.value, binary: candidate.binary, command: [candidate.binary] } satisfies Resolved
+    }
+
+    if (process.env.OPENCODE_DESKTOP_CLI_BINARY?.trim())
+      return yield* Effect.die(new Error(`OPENCODE_DESKTOP_CLI_BINARY is unusable: ${process.env.OPENCODE_DESKTOP_CLI_BINARY}`))
+  }
 
   const bundled = app.isPackaged
     ? path.join(process.resourcesPath, executableName())

@@ -33,8 +33,8 @@ VPN Gate, which the desktop app does not.
 
 | File | Platform | What it is | Version |
 |---|---|---|---|
-| `OpenCode-Infinite-Desktop.exe` | Windows 10 / 11 (x64) | **The desktop app.** Installer of OpenCode (v2.2.20) with a bottom bar: Auto, None, WARP, Tor, Proxy, SOCKS5, Route64, Mullvad and Windscribe, Reset limit, Auto-rotate and three Settings tabs. Tor is bundled. See [section 14](#14-opencode-desktop-infinite) | 2.2.8 |
-| `OpenCode Infinite.bat` | Windows 10 / 11 (x64, ARM64, x86 limited) | Full launcher: WARP, Tor (portable), WireGuard (through wireproxy), VPN Gate (OpenVPN), proxies, IP hunt, deep reset, updates, 7 languages; single-instance lock that checks PID, start time, executable and .bat path | 2.60.19 |
+| `OpenCode-Infinite-Desktop.exe` | Windows 10 / 11 (x64) | **The desktop app.** Installer of OpenCode (v2.2.22) with a bottom bar: Auto, None, WARP, Tor, Proxy, SOCKS5, Route64, Mullvad and Windscribe, Reset limit, Auto-rotate and three Settings tabs. Tor is bundled. See [section 14](#14-opencode-desktop-infinite) | 2.2.8 |
+| `OpenCode Infinite.bat` | Windows 10 / 11 (x64, ARM64, x86 limited) | Full launcher: WARP, Tor (portable), WireGuard (through wireproxy), VPN Gate (OpenVPN), proxies, IP hunt, deep reset, updates, 7 languages; single-instance lock that checks PID, start time, executable and .bat path | 2.60.21 |
 | `opencode-infinite.sh` | Linux (bash; Ubuntu 24.04 with apt; also dnf, pacman and zypper) | Full, including the desktop app, except the Windows-only items. See [Linux: what is different](#linux-what-is-different) | linux-0.4.7 |
 
 The sections marked **Windows only** below are not on Linux.
@@ -502,13 +502,15 @@ the file to an issue.
 
 ## 14. OpenCode Desktop (Infinite)
 
-`OpenCode-Infinite-Desktop.exe` is the OpenCode desktop app (v2.2.20) with the launcher's tools built in, so you pick the exit IP from the app itself. No launcher is needed.
+`OpenCode-Infinite-Desktop.exe` is the OpenCode desktop app (v2.2.22) with the launcher's tools built in, so you pick the exit IP from the app itself. No launcher is needed.
 
 ![OpenCode Desktop with the Infinite bar](images/08-desktop.webp)
 
 **Get it.** It is attached to the [latest release](https://gitlab.com/jekooo/opencode-infinite/-/releases/permalink/latest) as a link, because it is too big (about 268 MiB, 281 MB) for a release file. Direct link: `https://gitlab.com/jekooo/opencode-infinite/-/releases/permalink/latest/downloads/OpenCode-Infinite-Desktop.exe`. Check it against the SHA-256 below before you run it.
 
-SHA-256: `c7e2526fbedf0b31790525ccb15c140bfcec033266179eb241d0cc1f5080ec00`
+SHA-256: `49c5bf17dbe916987d633175d603594ae3d80350922f72edc3443e2c587827cb`
+
+**Which CLI it runs.** The shell does not need to run its own CLI: at start it looks for `OPENCODE_DESKTOP_CLI_BINARY` (a full path), then the official app's `...\Programs\ai.opencode.desktop\resources\opencode-cli.exe`, then the newest version the official updater staged in `%APPDATA%\ai.opencode.desktop\cli\`, and only then its own build. The version is read by running `--version` on the candidate, never from a version file that may belong to a binary the path no longer points at, and an override that does not answer stops the start with a log line instead of quietly running something else. `OPENCODE_DESKTOP_CLI_AUTO=0` disables the search. See the 2.60.20 and 2.60.21 notes for why this exists.
 
 **Connections.** The bar starts with **Auto** and **None**. Turn on **Settings > Basic > Advanced mode** to see every connection and the Advanced tab.
 
@@ -583,9 +585,23 @@ The `opencode-infinite` start screen replaces the normal one.
 
 ## Versions and status
 
-**Latest version:** launcher 2.60.19 (`.bat`), Linux script 0.4.7.
-**OpenCode Desktop (Infinite build):** 2.2.20, installer `OpenCode-Infinite-Desktop.exe` ([section 14](#14-opencode-desktop-infinite)).
-**Latest published release:** 2.60.19 (2026-11-19). **Previous:** 2.60.18 (2026-11-17).
+**Latest version:** launcher 2.60.21 (`.bat`), Linux script 0.4.7.
+**OpenCode Desktop (Infinite build):** 2.2.22, installer `OpenCode-Infinite-Desktop.exe` ([section 14](#14-opencode-desktop-infinite)).
+**Latest published release:** 2.60.21 (2026-11-22). **Previous:** 2.60.20 (2026-11-22).
+
+### 2.60.21
+
+- **The shell picks a CLI that the gateway accepts, and follows the official one (desktop 2.2.22):** 2.60.20 added a manual path with `OPENCODE_DESKTOP_CLI_BINARY`; this release makes the choice automatic. At start the app walks a chain: the environment override, the official app's `resources\opencode-cli.exe`, the newest version in `%APPDATA%\ai.opencode.desktop\cli\` (that is where the official updater drops each new build, so keeping up with their releases costs nothing), and finally the bundled build. `OPENCODE_DESKTOP_CLI_AUTO=0` restores the old behaviour.
+- **The version comes from the binary:** reading the `opencode-cli.version` file next to a candidate lied once — the path pointed at a different build than the file described, the app believed `0.0.0-prod-…` and attached to an old service on a stale port, so free models failed while the log said everything was fine. Each candidate now answers `--version` for itself, with a 30 s ceiling for a first run behind an antivirus scan; a candidate that does not answer is skipped and logged, and a broken override stops the start instead of quietly falling back.
+- **Verification:** `cli-source.test.ts` covers the ordering (`2.3.10` beats `2.3.2`), the architecture filter, the Windows and macOS install locations and the override-first rule. Typecheck clean over 3,462 files.
+- Launcher and Linux script: unchanged, only the `.bat` version number moves.
+
+### 2.60.20
+
+- **The free tier refuses some of our own builds, and the app can now step around it (desktop 2.2.21):** since 22 November the Zen gateway answers `FreeUsageLimitError` in about 20 ms, from the edge, to the CLI this project compiles, while the official client and the npm one get an answer from the same machine and the same network in the same minute. Measured with the official 2.3.2, npm 2.2.5, this project's 2.2.20 build, `curl`, Bun `fetch` and Node `undici`: the request line, the body and every header match (same `Content-Length`), and swapping the `User-Agent` in a real binary for `1.0.0`, for an empty one, for an invented channel and for the official one changes nothing. What separates them is the binary itself, so the refusal is not a quota and cannot be fixed by changing the IP: `OPENCODE_DESKTOP_CLI_BINARY` now points the desktop shell at another `opencode-cli.exe` (the official one), which answers normally. The staged copy is skipped on purpose; a path that does not exist stops with a log line instead of falling back to a stale binary.
+- **What this changes for the IP hunt:** rotation still works. A build the gateway accepts answers through WARP too (verified: 200 through `127.0.0.1:40000` with `warp=on`), so the free limit really is counted per network. When a rotation ends in the same instantaneous `FreeUsageLimitError` from two different exit IPs, the client is being refused, not the network.
+- **Free models catalogue:** the list comes from models.dev, which now advertises `https://opencode.ai/inference/openai/v1` as the OpenCode API (53 free ids today). Nothing is hardcoded, so the old `/zen/v1` path in the tests of this project is not the one a current build talks to.
+- Launcher and Linux script: unchanged, only the `.bat` version number moves.
 
 ### 2.60.19
 
