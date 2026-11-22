@@ -2,6 +2,7 @@
 // WireGuard tunnel to Cloudflare's edge that exposes one. Registration goes to the same endpoint the official client
 // uses, and the tunnel is wireproxy — a static Go binary shipped with the app — so nothing has to be installed.
 import { spawn, type ChildProcess } from "node:child_process"
+import { connect as tcp } from "node:net"
 import { generateKeyPairSync } from "node:crypto"
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import os from "node:os"
@@ -171,13 +172,44 @@ export async function start(port: number): Promise<Profile> {
   running.stderr?.on("data", (chunk) => appendFileSync(logFile(), chunk))
   running.stdout?.on("data", (chunk) => appendFileSync(logFile(), chunk))
 
-  // wireproxy answers on the port as soon as the tunnel is up; the caller probes it for the real exit IP.
-  for (let i = 0; i < 30; i++) {
-    if (running.exitCode !== null) throw new Error(`The WARP tunnel stopped as soon as it started: ${tail()}`)
-    await sleep(200)
-  }
+  // wireproxy listening is not enough: the CONNECT has to complete through the tunnel, and that is the first
+  // moment a request can use the new IP. Waiting for the fixed 6 s this used to take was the slow part of a rotation.
+  if (!(await waitReady(port, () => running?.exitCode === null)))
+    throw new Error(`The WARP tunnel did not answer in time: ${tail()}`)
 
   return profile
+}
+
+/** True when the proxy completes a CONNECT through the tunnel, not merely when the port is open. */
+function ready(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = tcp({ host: "127.0.0.1", port })
+    let settled = false
+    const done = (ok: boolean) => {
+      if (settled) return
+      settled = true
+      socket.destroy()
+      resolve(ok)
+    }
+    socket.setTimeout(500, () => done(false))
+    socket.once("connect", () =>
+      socket.write("CONNECT www.cloudflare.com:443 HTTP/1.1\r\nHost: www.cloudflare.com:443\r\n\r\n"),
+    )
+    socket.once("data", (chunk) => done(/^HTTP\/1\.[01] 200/.test(String(chunk))))
+    socket.once("error", () => done(false))
+    socket.once("close", () => done(false))
+  })
+}
+
+/** Polls until the tunnel carries a request, the process dies, or `timeoutMs` runs out. */
+export async function waitReady(port: number, alive: () => boolean, timeoutMs = 10_000) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (!alive()) throw new Error(`The WARP tunnel stopped as soon as it started: ${tail()}`)
+    if (await ready(port)) return true
+    await sleep(100)
+  }
+  return false
 }
 
 /** A new registration means new keys, which is a new exit IP; there is no session to keep. */

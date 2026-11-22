@@ -491,17 +491,17 @@ const warpDirect = async () => {
 
 /** The exit IP seen through the WARP proxy, or undefined while WARP is not on. */
 async function trace() {
-  const res = await run("curl", ["-s", "-m", "4", "-x", warpProxy(), TRACE], 6000)
+  const res = await run("curl", ["-s", "-m", "2", "-x", warpProxy(), TRACE], 4000)
   if (!res.ok || !/^warp=on$/m.test(res.out)) return undefined
   return { ip: /^ip=(.+)$/m.exec(res.out)?.[1], loc: /^loc=(.+)$/m.exec(res.out)?.[1] }
 }
 
-/** Polls every 400 ms for up to 30 s, so the answer lands as soon as WARP is up. */
+/** Polls every 250 ms for up to 30 s, so the answer lands as soon as WARP is up. */
 async function waitProxy() {
-  for (let i = 0; i < 75; i++) {
+  for (let i = 0; i < 120; i++) {
     const found = await trace()
     if (found?.ip) return found
-    await sleep(400)
+    await sleep(250)
   }
   return undefined
 }
