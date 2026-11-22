@@ -42,3 +42,4 @@ legal-drafts-private/
 
 # Portable Tor bundle for the desktop installer: download it yourself (see BUILD.md)
 packages/desktop/resources/tor/
+packages/desktop/resources/bin/

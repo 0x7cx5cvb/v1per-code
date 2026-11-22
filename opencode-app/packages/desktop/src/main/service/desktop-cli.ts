@@ -1,6 +1,7 @@
 export * as DesktopCli from "./desktop-cli"
 
 import { execFile, spawn } from "node:child_process"
+import nodePath from "node:path"
 import { existsSync, readFileSync } from "node:fs"
 import { promisify } from "node:util"
 import { app } from "electron"
@@ -9,6 +10,7 @@ import installer from "../../../../../install?raw"
 import { DesktopPaths } from "../paths"
 import { BUNDLED_CLI_VERSION_KEY } from "../storage/keys"
 import { getStore } from "../storage/store"
+import { CliDownload } from "./cli-download"
 import { CliSource } from "./cli-source"
 import { parseCliVersion, stageName } from "./cli-version"
 import { DesktopCliState } from "./desktop-cli-state"
@@ -125,6 +127,20 @@ const resolveBundledCli = Effect.fn("DesktopCli.resolveBundled")(function* (isol
 
     if (process.env.OPENCODE_DESKTOP_CLI_BINARY?.trim())
       return yield* Effect.die(new Error(`OPENCODE_DESKTOP_CLI_BINARY is unusable: ${process.env.OPENCODE_DESKTOP_CLI_BINARY}`))
+
+    // Nothing official on the machine: borrow one from the vendor's own CDN, once, and keep it under the app data
+    // directory. A failure here is logged and the bundled build still starts the shell.
+    const fetched = yield* CliDownload.ensure({
+      directory: nodePath.join(app.getPath("userData"), "cli-download"),
+    })
+    if (fetched) {
+      const version = yield* CliSource.versionOf(fetched.binary).pipe(Effect.option)
+      if (version._tag === "Some") {
+        yield* Effect.logInfo("v2 CLI executable downloaded", { binary: fetched.binary, version: version.value })
+        return { version: version.value, binary: fetched.binary, command: [fetched.binary] } satisfies Resolved
+      }
+      yield* Effect.logWarning("downloaded CLI did not answer --version", { binary: fetched.binary })
+    }
   }
 
   const bundled = app.isPackaged

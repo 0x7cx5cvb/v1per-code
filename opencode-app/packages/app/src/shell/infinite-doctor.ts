@@ -84,13 +84,49 @@ async function attempt(infinite: Infinite, report: (text: string) => void, fresh
     "NONE",
   ].filter((id, index, all): id is Mode => all.indexOf(id) === index && usable(id as Mode))
 
-  const notes: string[] = []
+  const notes: { mode: Mode; message: string }[] = []
   for (const mode of order) {
-    report(`Trying ${modeName(mode)}…`)
+    report(`Testing ${modeName(mode)}…`)
     const applied = await infinite.setMode(mode)
     addHistory({ mode, ok: applied.ok, ip: applied.ip })
     if (applied.ok) return { ok: true, mode, ip: applied.ip, message: `${modeName(mode)} works` }
-    notes.push(`${modeName(mode)}: ${applied.message}`)
+
+    // A busy app is not this mode failing: every other mode would answer the same, so stop and say so once.
+    if (busy(applied.message)) return { ok: false, mode: current, message: busyText(applied.message) }
+    notes.push({ mode, message: plain(applied.message) })
   }
-  return { ok: false, mode: current, message: notes.join(" | ") || "Nothing could be connected." }
+  return { ok: false, mode: current, message: summary(notes) }
+}
+
+/** The shell runs one network action at a time; the answer names what holds it. */
+const busy = (message: string) => /another action is still running/i.test(message)
+
+function busyText(message: string) {
+  const holder = /another action is still running:\s*([^.]*)/i.exec(message)?.[1]?.trim()
+  return holder
+    ? `Something is already running (${holder}). Wait a few seconds and press Fix connection again.`
+    : "Something is already running. Wait a few seconds and press Fix connection again."
+}
+
+/** Turns the shell's wording into a sentence a person can act on. */
+function plain(message: string) {
+  const text = message.trim().replace(/\.$/, "")
+  if (!text) return "no answer"
+  if (/warp-cli not found/i.test(text)) return "the Cloudflare app is not installed and the built-in tunnel is unavailable"
+  if (/does not answer|not answering/i.test(text)) return "it started but nothing came back"
+  if (/could not create a warp registration/i.test(text)) return "Cloudflare refused a new registration for now"
+  if (/tor/i.test(text) && /not|fail|missing/i.test(text)) return "Tor could not start"
+  if (/proxy/i.test(text) && /empty|list/i.test(text)) return "no proxy is configured"
+  return text.charAt(0).toLowerCase() + text.slice(1)
+}
+
+/** One sentence when there is one reason, a short list when there are several. */
+function summary(notes: { mode: Mode; message: string }[]) {
+  if (notes.length === 0) return "Nothing could be connected."
+  if (notes.length === 1) return `${modeName(notes[0]!.mode)} could not connect: ${notes[0]!.message}.`
+  const first = notes[0]!
+  return `${modeName(first.mode)} could not connect: ${first.message}. The other modes were tried too (${notes
+    .slice(1)
+    .map((note) => modeName(note.mode))
+    .join(", ")}).`
 }

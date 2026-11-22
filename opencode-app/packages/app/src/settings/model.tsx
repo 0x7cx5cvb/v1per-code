@@ -603,6 +603,16 @@ export const { use: useSettings, provider: SettingsProvider } = createSimpleCont
         setInterfaceEnabled(value: boolean) {
           setStore("sounds", "interfaceEnabled", value)
         },
+        // One call per channel for the settings window, which loops over the four events instead of naming them.
+        setEnabled(
+          channel: "agent" | "permissions" | "questions" | "errors",
+          value: boolean,
+        ) {
+          setStore("sounds", `${channel}Enabled`, value)
+        },
+        set(channel: "agent" | "permissions" | "questions" | "errors", value: string) {
+          setStore("sounds", channel, value)
+        },
       },
     }
   },

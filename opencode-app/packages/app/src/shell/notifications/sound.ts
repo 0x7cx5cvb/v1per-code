@@ -1,3 +1,5 @@
+import { customSoundUrl } from "./custom-sound"
+
 let files: Record<string, () => Promise<string>> | undefined
 
 let loads: Record<SoundID, () => Promise<string>> | undefined
@@ -82,6 +84,10 @@ function getLoads() {
 const cache = new Map<SoundID, Promise<string | undefined>>()
 
 function soundSrc(id: string | undefined) {
+  // A channel can point at a file the user picked instead of one of the bundled ones.
+  const custom = customSoundUrl(id)
+  if (custom) return Promise.resolve(custom)
+
   const loads = getLoads()
 
   if (!id || !(id in loads)) return Promise.resolve(undefined)

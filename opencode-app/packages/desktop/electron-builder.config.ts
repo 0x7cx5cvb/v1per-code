@@ -110,6 +110,8 @@ const getBase = (appId: string): Configuration => {
       },
       // Portable Tor for the Tor mode (Windows), so nothing has to be installed next to the app.
       { from: "resources/tor", to: "tor" },
+      // The WARP tunnel: a static Go binary, so WARP needs neither the Cloudflare client nor a driver.
+      { from: "resources/bin", to: "bin" },
     ],
     afterPack: async (context) => {
       const arch = Arch[context.arch]

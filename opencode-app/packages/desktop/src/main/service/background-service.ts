@@ -13,6 +13,8 @@ import { keptStages, serviceVersion, shouldRetryEnsure } from "./cli-version"
 import { DesktopCli } from "./desktop-cli"
 import { SidecarCredentials } from "./sidecar-credentials"
 import { takeSidecarProbe } from "./sidecar-probe"
+import { DatabaseRecovery } from "./database-recovery"
+import { StaleProcesses } from "./stale-processes"
 
 export * as BackgroundService from "./background-service"
 
@@ -84,6 +86,37 @@ const ensure = Effect.fn("BackgroundService.ensure")(function* (mode: Background
       if (!shouldRetryEnsure(setup.version, error instanceof Error ? error.message : String(error))) throw error
 
       return run(setup.cli.version)
+    }),
+  ).pipe(
+    // A CLI left behind by an earlier run holds the port or the database; nothing about the install is broken, so
+    // stop it and try once more instead of asking the user to open Task Manager.
+    // A database from another OpenCode (or one cut off mid-write) fails the schema bootstrap before any session
+    // exists. Move it aside once, then start again: the file is kept for inspection, never deleted outright.
+    Effect.catch((error) => {
+      const message = error instanceof Error ? error.message : String(error)
+      if (!DatabaseRecovery.looksLikeForeignDatabase(message)) return Effect.fail(error)
+
+      return Effect.gen(function* () {
+        yield* Effect.logWarning("background service found an unusable database, moving it aside", { message })
+        const moved = yield* Effect.promise(() => DatabaseRecovery.quarantine({ binary: setup.cli.binary }))
+        if (moved.length === 0) return yield* Effect.fail(error)
+
+        yield* Effect.logInfo("retrying the background service with a fresh database", { moved })
+        return yield* Effect.tryPromise(() => run())
+      })
+    }),
+    Effect.catch((error) => {
+      const message = error instanceof Error ? error.message : String(error)
+      if (!StaleProcesses.looksLikeStaleProcess(message)) return Effect.fail(error)
+
+      return Effect.gen(function* () {
+        yield* Effect.logWarning("background service could not start, checking for a leftover CLI", { message })
+        const stopped = yield* StaleProcesses.recover()
+        if (stopped.length === 0) return yield* Effect.fail(error)
+
+        yield* Effect.logInfo("retrying the background service after stopping a leftover CLI", { pids: stopped })
+        return yield* Effect.tryPromise(() => run())
+      })
     }),
   )
 

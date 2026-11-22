@@ -1,4 +1,5 @@
 import { app } from "electron"
+import * as WarpDirect from "./warp-direct"
 import { execFile, spawn, type ChildProcess } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
 import { copyFile, mkdir, readdir, readFile, rm, stat, unlink, writeFile } from "node:fs/promises"
@@ -17,6 +18,11 @@ export type Result = { ok: boolean; message: string; ip?: string }
 
 const WARP_PORT = 40000
 const WARP_PROXY = `http://127.0.0.1:${WARP_PORT}`
+// The built-in tunnel listens on its own port, so it never collides with a Cloudflare client that is already running.
+const WARP_DIRECT_PORT = 40001
+const WARP_DIRECT_PROXY = `http://127.0.0.1:${WARP_DIRECT_PORT}`
+let warpTunnel = false
+const warpProxy = () => (warpTunnel ? WARP_DIRECT_PROXY : WARP_PROXY)
 const TOR_SOCKS = 19050
 const TOR_CONTROL = 19051
 const TOR_HTTP = 18118
@@ -68,6 +74,8 @@ type Saved = {
   burnedAt: number
   /** Modes used as a fallback, in order, when the current one cannot produce a fresh IP. */
   chain: string
+  /** Which WARP to drive: the installed Cloudflare app, the built-in tunnel, or whichever works. */
+  warpEngine: "auto" | "client" | "builtin"
 }
 let saved: Saved | undefined
 const HUNT_DEFAULT = 10
@@ -97,6 +105,8 @@ function load(): Saved {
       burned: Array.isArray(raw.burned) ? raw.burned.filter((ip: unknown) => typeof ip === "string").slice(-BURNED_MAX) : [],
       burnedAt: typeof raw.burnedAt === "number" ? raw.burnedAt : 0,
       chain: typeof raw.chain === "string" ? raw.chain : "",
+      warpEngine:
+        raw.warpEngine === "client" || raw.warpEngine === "builtin" || raw.warpEngine === "auto" ? raw.warpEngine : "auto",
     }
   } catch {
     saved = {
@@ -111,6 +121,7 @@ function load(): Saved {
       burned: [],
       burnedAt: 0,
       chain: "",
+      warpEngine: "auto",
     }
   }
   // Old entries would keep a list blocked forever; a window older than a day starts empty again.
@@ -136,6 +147,8 @@ export type Options = {
   socks: string
   /** Modes to fall back to, in order, when the current one cannot get a fresh IP (for example "TOR,PROXY"). */
   chain: string
+  /** Which WARP to use: the Cloudflare app, the tunnel built into OpenCode, or whichever is available. */
+  warpEngine: "auto" | "client" | "builtin"
   /** Read only: how many exit IPs are currently remembered as used. */
   burned: number
 }
@@ -149,6 +162,7 @@ export const getOptions = (): Options => ({
   vpnLocations: load().vpnLocations,
   socks: load().socks,
   chain: load().chain,
+  warpEngine: load().warpEngine,
   burned: burnedList().length,
 })
 
@@ -287,6 +301,7 @@ export async function setOptions(next: Options) {
   load().vpnLocations = (next.vpnLocations ?? "").split(/[\s,;]+/).filter(Boolean).join(", ")
   load().socks = normalizeSocks(next.socks ?? "").join("\n")
   load().chain = normalizeChain(next.chain ?? "")
+  load().warpEngine = next.warpEngine === "client" || next.warpEngine === "builtin" ? next.warpEngine : "auto"
   await save()
 }
 
@@ -301,7 +316,7 @@ export async function setMode(next: Mode) {
 
 function upstream() {
   const { mode, proxy } = load()
-  if (mode === "WARP") return WARP_PROXY
+  if (mode === "WARP") return warpProxy()
   if (mode === "TOR") return `http://127.0.0.1:${TOR_HTTP}`
   if (mode === "PROXY") return proxy
   if (mode === "SOCKS") return `http://127.0.0.1:${SOCKS_HTTP}`
@@ -461,9 +476,22 @@ const warpExe = () =>
   process.platform === "win32" ? "C:\\Program Files\\Cloudflare\\Cloudflare WARP\\warp-cli.exe" : "warp-cli"
 const warp = (...args: string[]) => run(warpExe(), ["--accept-tos", ...args])
 
+/**
+ * WARP works without the Cloudflare client: the tunnel ships with the app and talks to the same edge. `direct` in
+ * OPENCODE_INFINITE_WARP forces it, and it is the only choice when warp-cli is not installed.
+ */
+const warpDirect = async () => {
+  const engine = process.env.OPENCODE_INFINITE_WARP === "direct" ? "builtin" : load().warpEngine
+  if (engine === "builtin") return WarpDirect.available()
+  if (engine === "client") return false
+  // Auto: the installed app when it answers, the built-in tunnel otherwise.
+  if ((await warp("status")).ok) return false
+  return WarpDirect.available()
+}
+
 /** The exit IP seen through the WARP proxy, or undefined while WARP is not on. */
 async function trace() {
-  const res = await run("curl", ["-s", "-m", "4", "-x", WARP_PROXY, TRACE], 6000)
+  const res = await run("curl", ["-s", "-m", "4", "-x", warpProxy(), TRACE], 6000)
   if (!res.ok || !/^warp=on$/m.test(res.out)) return undefined
   return { ip: /^ip=(.+)$/m.exec(res.out)?.[1], loc: /^loc=(.+)$/m.exec(res.out)?.[1] }
 }
@@ -494,6 +522,18 @@ async function ensureRegistration(): Promise<boolean> {
 }
 
 async function connect(): Promise<Connected> {
+  if (await warpDirect()) {
+    try {
+      await WarpDirect.start(WARP_DIRECT_PORT)
+      warpTunnel = true
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : String(error) }
+    }
+    const found = await waitProxy()
+    return found
+      ? { ok: true, ip: found.ip, loc: found.loc, message: "WARP active (built in)" }
+      : { ok: false, message: "The built-in WARP tunnel started but does not answer." }
+  }
   if (!(await warp("status")).ok) return { ok: false, message: "warp-cli not found (is Cloudflare WARP installed?)." }
   // A rotation that lost its new registration (or a fresh install) leaves WARP unable to connect: make one first.
   if (!(await ensureRegistration()))
@@ -522,6 +562,20 @@ async function rotateWarp(): Promise<Result> {
 
 /** Same steps and waits as :reg_drop / :reg_new in the .bat. */
 async function newWarpRegistration(): Promise<Connected> {
+  if (await warpDirect()) {
+    // A new registration is a new exit IP; the door keeps pointing at the same local port.
+    dropGateTunnels()
+    try {
+      await WarpDirect.rotate(WARP_DIRECT_PORT)
+      warpTunnel = true
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : String(error) }
+    }
+    const found = await waitProxy()
+    return found
+      ? { ok: true, ip: found.ip, loc: found.loc, message: "WARP active (built in)" }
+      : { ok: false, message: "The built-in WARP tunnel does not answer after rotating." }
+  }
   await warp("disconnect")
   // Requests that arrive from here on wait at the door and leave on the new IP; the ones already through it are dead.
   dropGateTunnels()
@@ -956,6 +1010,10 @@ export async function applyMode(next: Mode): Promise<Result> {
 /** Undoes what the previous mode left running: the route64 tunnel and the VPN client connection. */
 export async function leaveMode(previous: Mode, next: Mode) {
   if (previous === next) return
+  if (previous === "WARP") {
+    warpTunnel = false
+    await WarpDirect.stop().catch(() => undefined)
+  }
   if (previous === "ROUTE64") await bringDownRoute64()
   if (previous === "MULLVAD" || previous === "WINDSCRIBE") await disconnectClient(previous)
 }
@@ -1015,13 +1073,38 @@ export async function checkIp(): Promise<Result> {
 // --- auto-rotate --------------------------------------------------------------------------------------------------
 
 let locked = false
+let lockedSince = 0
+let lockedBy = ""
 let autoNote = ""
 
+// A held lock has to expire: if the window that started the action is closed, or the app quits while a probe hangs,
+// the release never runs and every later click answers "another action is still running".
+const LOCK_TTL_MS = 120_000
+
 /** One action at a time: a manual click and the watcher must never rotate the network at the same moment. */
-export function lock() {
-  if (locked) return undefined
+export function lock(by = "an action") {
+  if (locked) {
+    if (Date.now() - lockedSince < LOCK_TTL_MS) return undefined
+    // The holder never finished; take it over instead of blocking the app until a restart.
+    console.warn(`infinite: releasing a stale lock held by ${lockedBy} for ${Math.round((Date.now() - lockedSince) / 1000)}s`)
+  }
   locked = true
-  return () => void (locked = false)
+  lockedSince = Date.now()
+  lockedBy = by
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    locked = false
+    lockedSince = 0
+    lockedBy = ""
+  }
+}
+
+/** What is holding the lock, for the message and the log. Empty when nothing is. */
+export function lockHolder() {
+  if (!locked) return ""
+  return `${lockedBy} (${Math.round((Date.now() - lockedSince) / 1000)}s)`
 }
 
 /** Rotate the network only; unlike "Reset limit" the session (auth.json) stays untouched. */
@@ -1166,8 +1249,15 @@ export function limitSession(block: string) {
   if (event?.type !== "session.step.failed" && event?.type !== "session.error") return undefined
   // v2 events carry the error in `data`, the older ones in `properties`.
   const body = event.data ?? event.properties
-  const type: unknown = body?.error?.type
-  if (type !== LIMIT_ERROR) return undefined
+  if (body?.error?.type !== LIMIT_ERROR) {
+    // Nothing rotates for another error. This line records what the running CLI did send, so a limit that stops
+    // rotating can be identified from the log alone.
+    console.info("[auto-rotate] error seen", {
+      type: body?.error?.type,
+      message: String(body?.error?.message ?? "").slice(0, 200),
+    })
+    return undefined
+  }
   if (typeof event.created === "number" && Date.now() - event.created > LIMIT_FRESH_MS) return undefined
   const id = typeof body.sessionID === "string" ? body.sessionID : ""
   // A limit raised before the last "continue" belongs to the failure that "continue" already answered (a replay

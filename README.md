@@ -33,8 +33,8 @@ VPN Gate, which the desktop app does not.
 
 | File | Platform | What it is | Version |
 |---|---|---|---|
-| `OpenCode-Infinite-Desktop.exe` | Windows 10 / 11 (x64) | **The desktop app.** Installer of OpenCode (v2.2.22) with a bottom bar: Auto, None, WARP, Tor, Proxy, SOCKS5, Route64, Mullvad and Windscribe, Reset limit, Auto-rotate and three Settings tabs. Tor is bundled. See [section 14](#14-opencode-desktop-infinite) | 2.2.8 |
-| `OpenCode Infinite.bat` | Windows 10 / 11 (x64, ARM64, x86 limited) | Full launcher: WARP, Tor (portable), WireGuard (through wireproxy), VPN Gate (OpenVPN), proxies, IP hunt, deep reset, updates, 7 languages; single-instance lock that checks PID, start time, executable and .bat path | 2.60.21 |
+| `OpenCode-Infinite-Desktop.exe` | Windows 10 / 11 (x64) | **The desktop app.** Installer of OpenCode (v2.2.23) with a bottom bar: Auto, None, WARP, Tor, Proxy, SOCKS5, Route64, Mullvad and Windscribe, Reset limit, Auto-rotate and three Settings tabs. Tor is bundled. See [section 14](#14-opencode-desktop-infinite) | 2.2.23 |
+| `OpenCode Infinite.bat` | Windows 10 / 11 (x64, ARM64, x86 limited) | Full launcher: WARP, Tor (portable), WireGuard (through wireproxy), VPN Gate (OpenVPN), proxies, IP hunt, deep reset, updates, 7 languages; single-instance lock that checks PID, start time, executable and .bat path | 2.60.22 |
 | `opencode-infinite.sh` | Linux (bash; Ubuntu 24.04 with apt; also dnf, pacman and zypper) | Full, including the desktop app, except the Windows-only items. See [Linux: what is different](#linux-what-is-different) | linux-0.4.7 |
 
 The sections marked **Windows only** below are not on Linux.
@@ -502,15 +502,15 @@ the file to an issue.
 
 ## 14. OpenCode Desktop (Infinite)
 
-`OpenCode-Infinite-Desktop.exe` is the OpenCode desktop app (v2.2.22) with the launcher's tools built in, so you pick the exit IP from the app itself. No launcher is needed.
+`OpenCode-Infinite-Desktop.exe` is the OpenCode desktop app (v2.2.23) with the launcher's tools built in, so you pick the exit IP from the app itself. No launcher is needed.
 
 ![OpenCode Desktop with the Infinite bar](images/08-desktop.webp)
 
 **Get it.** It is attached to the [latest release](https://gitlab.com/jekooo/opencode-infinite/-/releases/permalink/latest) as a link, because it is too big (about 268 MiB, 281 MB) for a release file. Direct link: `https://gitlab.com/jekooo/opencode-infinite/-/releases/permalink/latest/downloads/OpenCode-Infinite-Desktop.exe`. Check it against the SHA-256 below before you run it.
 
-SHA-256: `49c5bf17dbe916987d633175d603594ae3d80350922f72edc3443e2c587827cb`
+SHA-256: `4f9309a480e5f8f5e51704509cd484ea53f1797fb6144e408efac588dc512241`
 
-**Which CLI it runs.** The shell does not need to run its own CLI: at start it looks for `OPENCODE_DESKTOP_CLI_BINARY` (a full path), then the official app's `...\Programs\ai.opencode.desktop\resources\opencode-cli.exe`, then the newest version the official updater staged in `%APPDATA%\ai.opencode.desktop\cli\`, and only then its own build. The version is read by running `--version` on the candidate, never from a version file that may belong to a binary the path no longer points at, and an override that does not answer stops the start with a log line instead of quietly running something else. `OPENCODE_DESKTOP_CLI_AUTO=0` disables the search. See the 2.60.20 and 2.60.21 notes for why this exists.
+**Which CLI it runs.** The shell does not need to run its own CLI: at start it looks for `OPENCODE_DESKTOP_CLI_BINARY` (a full path), then the official app's `...\Programs\ai.opencode.desktop\resources\opencode-cli.exe`, then the newest version the official updater staged in `%APPDATA%\ai.opencode.desktop\cli\`, and if none of those is an official build it downloads one from `opencode.ai` for the version the official feed announces. The version is read by running `--version` on the candidate, never from a version file that may belong to a binary the path no longer points at, and an override that does not answer stops the start with a log line instead of quietly running something else. `OPENCODE_DESKTOP_CLI_AUTO=0` disables the search. See the 2.60.20 to 2.60.22 notes for why this exists.
 
 **Connections.** The bar starts with **Auto** and **None**. Turn on **Settings > Basic > Advanced mode** to see every connection and the Advanced tab.
 
@@ -585,9 +585,41 @@ The `opencode-infinite` start screen replaces the normal one.
 
 ## Versions and status
 
-**Latest version:** launcher 2.60.21 (`.bat`), Linux script 0.4.7.
-**OpenCode Desktop (Infinite build):** 2.2.22, installer `OpenCode-Infinite-Desktop.exe` ([section 14](#14-opencode-desktop-infinite)).
+**Latest version:** launcher 2.60.22 (`.bat`), Linux script 0.4.8.
+**OpenCode Desktop (Infinite build):** 2.2.23, installer `OpenCode-Infinite-Desktop.exe` ([section 14](#14-opencode-desktop-infinite)).
 **Latest published release:** 2.60.21 (2026-11-22). **Previous:** 2.60.20 (2026-11-22).
+
+### 2.60.22
+
+- **A database from another OpenCode no longer stops the launcher (desktop 2.2.23).** `Error: Database is not empty and has no session table` is the schema bootstrap refusing to touch a file that has tables but no `session` table: the database was written by another build, or cut off mid-write. Every retry hit the same wall because the file survived. The launcher now reads the run log after a failed start, sees that exact line, and moves `opencode.db` with its sidecars to `opencode.db.incompatible-<stamp>` — kept, never deleted — then relaunches at once instead of counting a crash streak. The desktop does the same before its service retry (`database-recovery.ts`, 3 tests), because the same file breaks both.
+- **The WARP engine is a setting (desktop 2.2.23).** Advanced → WARP chooses Automatic (the Cloudflare client when installed, the built-in tunnel otherwise), Built into OpenCode, or Cloudflare app. It persists as `warpEngine` and `warpDirect()` honours it; `OPENCODE_INFINITE_WARP=direct` still forces the tunnel.
+- **Fix connection lives in Status.** The button left the bar: the bar keeps Status, Reset limit, Auto-rotate and Settings, and the dialog behind Status carries Fix connection plus the row-by-row answer.
+- **Connection failures read like a sentence.** `Another action is still running: changing the IP (34s).` used to be pasted three times, once per mode, into the same line. The doctor now stops at the busy answer — every other mode would say the same — and names the holder: `Something is already running (changing the IP, 34s). Wait a few seconds and press Fix connection again.` A real failure becomes `WARP could not connect: the Cloudflare app is not installed and the built-in tunnel is unavailable.` instead of a syscall.
+- **Transport errors are translated (core).** `ECONNREFUSED: Unable to connect. Is the computer able to access the url?` becomes "The connection was refused. A proxy or VPN may be off, or the provider is unreachable right now. Auto-rotate switches the route and tries again." Refused, reset, DNS, timeout and unreachable each get their own sentence; an unknown message is left alone (2 tests).
+- **The free-limit line says what is happening.** Instead of a bare "you've used today's free messages", it names the reset time and adds that a new IP usually gets a fresh allowance sooner, which is what Auto-rotate is already doing.
+- **Sounds sit in Personalization**, with the rest of the look: one switch per event, preset picker, "Pick a file…", Test, Remove.
+- **A route that answers the trace but breaks TLS is rejected (`.bat` and `.sh`).** The WARP check used to stop at `warp=on`: the tunnel verified, the chat started, and seconds later the log showed `handshake failed; returned -1, SSL error code 1, net_error -202` and the session died on an egress that was already broken. Both launchers now ask the gateway itself for a TLS handshake through the same proxy (`https://opencode.ai/`, any answer except `000` counts), and a failure rotates instead of launching. The log classifier also matches the TLS family — `ssl handshake failed`, `ssl error code`, `net_error -N`, `CERT_AUTHORITY_INVALID`, `certificate verify failed` — before it looks for `level=ERROR`, because that line arrives in Chromium's format and used to be invisible to the watcher. `.sh` adds the same check to `warp_up` and to `hunt_new` (reason `tls_broken`).
+- Launcher and Linux script logic unchanged apart from the recovery above; installer 2.2.23 is 287267705B, SHA-256 `1da7238fb2b9ddc447ef1da0ff9cfb10360ac1d664ffba9d893fd96755197dfe`. `.bat` SHA-256 `f1b6613f55724c9b122e066451474202635c310a68c1502a3dec16352134eab0`, `.sh` unchanged.
+
+
+- **WARP without installing anything (desktop 2.2.23).** Until now WARP meant Cloudflare's client: the app drove `warp-cli`. Now the app carries its own tunnel. It registers a device against the same endpoint the official client uses (`api.cloudflareclient.com/v0a2158/reg`, `CF-Client-Version: a-6.10-2158`, `tos` as an ISO timestamp — a number is refused as "Invalid registration request"), gets the WireGuard profile back, and hands it to `wireproxy`, a 10 MB static binary that ships inside the installer and speaks an HTTP proxy on loopback. Nothing to install, no driver, no admin.
+- **The tunnel sits on port 40001** while the official client keeps 40000, so both can run at once. `OPENCODE_INFINITE_WARP=direct` forces the built-in one; without it the client is used when installed and the tunnel when it is not.
+- **Rotation is a new registration**, which means new keys and a new exit IP; measured twice in a row: `104.28.192.78` → `104.28.224.82`, both `warp=on`. The door keeps pointing at the same local port, so a rotation needs no service restart.
+- **Reverse engineering was not needed.** The client is a thin wrapper over that registration API; the tunnel protocol is WireGuard, already implemented by `wireproxy`. What the app needed was the profile and a userspace tunnel, not the client's UI or its binary.
+- `resources/bin/wireproxy.exe` is git-ignored and copied into the build like `resources/tor`.
+
+
+- **Custom notification sounds (desktop 2.2.23).** The four events that make a sound (response ready, permission asked, question asked, error) each accept a file of your own next to the bundled presets: `custom-sound.ts` keeps it as a data URL in this app's local storage, capped at 2 MB, and `sound.ts` resolves a `custom:<event>` id before looking at the bundled set. The settings window shows the file name, a Test button and a Remove button.
+- **Settings window rebuilt around switches.** Every on/off choice is a row with the words on the left and a real switch on the right, and the sound controls sit in Personalization with the rest of the look. Tabs are sticky with a proper selected state, cards lift on hover.
+- **The stuck "Another action is still running." is gone (desktop 2.2.23).** Three red lines at once — `WARP: Another action is still running. | Tor: … | Direct: …` — meant the one-action lock had been taken by an earlier click and never released, so every later attempt answered "busy" until the app was restarted. The lock now carries the name of what holds it, expires after two minutes instead of blocking forever, is released by a four-minute timeout on the action itself, and the message reads `Another action is still running: changing the IP (34s).` `infinite.test.ts` covers the reporting, the double release and the takeover of a 150 s old lock.
+- **A leftover CLI no longer needs Task Manager (desktop 2.2.23).** If the service cannot start because the port or the database is taken, the shell lists the processes, stops only the ones whose full path is ours — a staged copy, a downloaded one or `resources\opencode-cli.exe`, never the desktop app, whose name collides with `opencode.exe` on Windows — and tries once more. Verified against a real process: it was listed, killed and gone afterwards.
+- `custom-sound.test.ts` covers the id round trip, the per-event storage, the size cap, the type check and the removable slot; `stale-processes.test.ts` covers the path matching, the failure patterns and a live process listing.
+
+- **The shell can now fetch the official CLI itself.** 2.60.21 walked a chain of copies already on the machine, and if none of them was official it fell back to the bundled build — the one the free tier refuses. Now, when the chain comes up empty, the app reads `https://opencode.ai/update/api/latest/desktop/opencode/latest.yml`, takes the version it announces, downloads `opencode.ai/files/bin/<version>/opencode-<os>-<arch>.zip`, unpacks it under `%APPDATA%` and runs that binary. One download, kept for later launches.
+- **No new dependency for the unpack.** The archive holds a single deflated entry, so `cli-download.ts` reads the central directory and inflates it with `node:zlib` — 60 lines instead of a native module in a bundled main process.
+- **Measured on the real artifact:** the feed announced `2.3.2`, the zip came down as 125,643,832 B, the extracted binary as 259,702,664 B in 2.8 s, `--version` answered `2.3.2`, and the binary ran a real prompt against the gateway (`pong`, `DeepSeek V4.1 Flash Free`) — so the CDN build is accepted even though it is five bytes different from the copy the official app stages.
+- **Every failure is a warning, never a block:** a dead feed, a 404, a corrupt archive or a binary that does not answer leaves nothing on disk and the shell starts on the bundled build as before. `cli-download.test.ts` covers the two compression methods, a missing entry and a truncated archive.
+- Launcher and Linux script: unchanged, only the `.bat` version number moves.
 
 ### 2.60.21
 

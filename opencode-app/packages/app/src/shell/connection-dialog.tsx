@@ -87,7 +87,7 @@ export function ConnectionDialog(props: { autostart?: boolean }) {
     <Show when={infinite}>
       <Dialog size="wide">
         <DialogHeader>
-          <DialogTitleGroup title="Connection" description="What works on this computer. Fix connection picks the best one for you." />
+          <DialogTitleGroup title="Connection" description="What works on this computer. Fix connection tries them in order and leaves the best one in place." />
         </DialogHeader>
         <DialogBody class="min-h-0">
           <div class="flex-1 min-h-0 overflow-y-auto flex flex-col gap-5 px-6 pb-6 pt-2">

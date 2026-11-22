@@ -184,3 +184,79 @@
     height: min(calc(100vh - 92px), 600px);
   }
 }
+
+/* A resizable dialog keeps its CSS size until a grip is dragged; the grips sit on every edge and corner. */
+[data-component="dialog-v2"][data-resizable] [data-slot="dialog-container"] {
+  position: relative;
+  overflow: hidden;
+}
+
+[data-slot="dialog-resize-grip"] {
+  position: absolute;
+  z-index: 20;
+  touch-action: none;
+}
+
+[data-slot="dialog-resize-grip"][data-grip="n"],
+[data-slot="dialog-resize-grip"][data-grip="s"] {
+  left: 8px;
+  right: 8px;
+  height: 6px;
+  cursor: ns-resize;
+}
+
+[data-slot="dialog-resize-grip"][data-grip="e"],
+[data-slot="dialog-resize-grip"][data-grip="w"] {
+  top: 8px;
+  bottom: 8px;
+  width: 6px;
+  cursor: ew-resize;
+}
+
+[data-slot="dialog-resize-grip"][data-grip="n"] {
+  top: 0;
+}
+
+[data-slot="dialog-resize-grip"][data-grip="s"] {
+  bottom: 0;
+}
+
+[data-slot="dialog-resize-grip"][data-grip="e"] {
+  right: 0;
+}
+
+[data-slot="dialog-resize-grip"][data-grip="w"] {
+  left: 0;
+}
+
+[data-slot="dialog-resize-grip"][data-grip="ne"],
+[data-slot="dialog-resize-grip"][data-grip="nw"],
+[data-slot="dialog-resize-grip"][data-grip="se"],
+[data-slot="dialog-resize-grip"][data-grip="sw"] {
+  width: 12px;
+  height: 12px;
+}
+
+[data-slot="dialog-resize-grip"][data-grip="ne"] {
+  top: 0;
+  right: 0;
+  cursor: nesw-resize;
+}
+
+[data-slot="dialog-resize-grip"][data-grip="nw"] {
+  top: 0;
+  left: 0;
+  cursor: nwse-resize;
+}
+
+[data-slot="dialog-resize-grip"][data-grip="se"] {
+  bottom: 0;
+  right: 0;
+  cursor: nwse-resize;
+}
+
+[data-slot="dialog-resize-grip"][data-grip="sw"] {
+  bottom: 0;
+  left: 0;
+  cursor: nesw-resize;
+}

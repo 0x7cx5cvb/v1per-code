@@ -2,7 +2,7 @@
 # OpenCode Infinite for Linux: the Windows launcher's flow in bash.
 # Egress WARP / TOR / PROXY / NONE, target IP hunt, probe, resume when a limit stops the chat.
 # Needs: bash 4.3+, curl, node + opencode. Optional: warp-cli, tor, privoxy, jq (menus in other languages).
-VERSION="linux-0.4.7"
+VERSION="linux-0.4.8"
 REPO="https://gitlab.com/jekooo/opencode-infinite"
 REPO_RAW="https://gitlab.com/jekooo/opencode-infinite/-/raw/main"
 
@@ -24,6 +24,9 @@ ARGS=("$@")
 PAT_ROTATE_DEF='usage limit|out of usage|insufficient credits|payment required|ip (is )?blocked|blocked ip|403.*region|region.*403'
 PAT_ASK_DEF='rate limit|rate_limit_exceeded|too many requests|status(Code)?[=: ]*429|HTTP 429'
 PAT_NOOP_DEF='compaction|context length exceeded|context_length_exceeded|maximum context|model not found|invalid model|ProviderModelNotFound|content filter|content policy|content_policy'
+# An egress that answers the trace but breaks TLS to the gateway fails minutes later with "SSL handshake failed
+# ... net_error -202". Match the whole family, whatever the log format, and rotate instead of stopping.
+PAT_TLS_DEF='ssl handshake failed|ssl error code|net_error -[0-9]+|cert_authority_invalid|err_cert|tlsv1 alert|unable to get local issuer|certificate verify failed|self signed certificate|unexpected eof while reading'
 OC_PAT="level=ERROR.*($PAT_ROTATE_DEF)"
 ESC=$'\e'
 PATH="$PATH:/usr/sbin:/sbin"  # tor and privoxy live here on Debian and Ubuntu
@@ -132,7 +135,7 @@ pat_get(){
 }
 # patterns.conf: rotate=, ask=, noop=. Missing file or key, or a broken regex: the defaults
 load_patterns(){
-  PAT_ROTATE=$(pat_get rotate "$PAT_ROTATE_DEF"); PAT_ASK=$(pat_get ask "$PAT_ASK_DEF"); PAT_NOOP=$(pat_get noop "$PAT_NOOP_DEF")
+  PAT_ROTATE=$(pat_get rotate "$PAT_ROTATE_DEF"); PAT_ASK=$(pat_get ask "$PAT_ASK_DEF"); PAT_NOOP=$(pat_get noop "$PAT_NOOP_DEF"); PAT_TLS=$(pat_get tls "$PAT_TLS_DEF")
   printf '' | grep -Eq "$PAT_ROTATE" 2>/dev/null; [ $? = 2 ] && { log 'patterns.conf: bad rotate regex, default used'; PAT_ROTATE=$PAT_ROTATE_DEF; }
   printf '' | grep -Eq "$PAT_ASK" 2>/dev/null; [ $? = 2 ] && { log 'patterns.conf: bad ask regex, default used'; PAT_ASK=$PAT_ASK_DEF; }
   printf '' | grep -Eq "$PAT_NOOP" 2>/dev/null; [ $? = 2 ] && { log 'patterns.conf: bad noop regex, default used'; PAT_NOOP=$PAT_NOOP_DEF; }
@@ -531,7 +534,11 @@ warp_up(){
   warp_wc registration show >/dev/null 2>&1 || warp_wc registration new
   warp_wc mode proxy; warp_wc proxy port "$PROXY_PORT"; warp_wc connect
   local i; for i in $(seq 1 "$WARP_WAIT"); do warp-cli --accept-tos status 2>/dev/null | grep -q 'Connected' && break; sleep 1; done
-  warp_check >/dev/null
+  warp_check >/dev/null || return 1
+  # Connected and answering the trace is not enough: the gateway has to complete TLS through the same proxy, or the
+  # chat dies on "SSL handshake failed ... net_error -202" seconds later.
+  PROXY_URL="http://127.0.0.1:$PROXY_PORT"
+  gateway_ok
 }
 warp_rotate(){
   command -v warp-cli >/dev/null || return 1
@@ -653,6 +660,14 @@ route_ok(){ # $1 = trace text. WARP must report warp=on, the others only need an
   if [ "$EGRESS" = WARP ]; then printf '%s' "$1" | grep -Eq '^warp=(on|plus)' || return 1; fi
   return 0
 }
+# gateway_ok: the route also has to finish a TLS handshake with the gateway, through the same proxy. An exit that
+# answers the trace but fails here is what the chat reports as "SSL handshake failed ... net_error -202".
+gateway_ok(){
+  local code args=()
+  [ -n "${PROXY_URL:-}" ] && args=(-x "$PROXY_URL")
+  code=$(curl -s -o /dev/null -m 12 -w '%{http_code}' "${args[@]}" https://opencode.ai/ 2>/dev/null)
+  case "$code" in 2*|3*|401|403|404) return 0;; *) log "gateway TLS probe: HTTP $code, route rejected"; return 1;; esac
+}
 target_match(){ # target_match <ip> <country>: 0 when every target that is set matches
   [ -z "$TARGET_COUNTRY" ] || [ "${2^^}" = "${TARGET_COUNTRY^^}" ] || return 1
   [ -z "$TARGET_PREFIX" ] || [[ "$1" == "$TARGET_PREFIX"* ]] || return 1
@@ -708,6 +723,8 @@ hunt_new(){
       sleep 1
     done
     if [ -z "$ip" ] || ! route_ok "$t"; then say warn '  route not answering'; rot_log route_down; sleep "$interval"; continue; fi
+    # The trace answering is not the gateway answering: a route that fails TLS here fails the chat too.
+    if ! gateway_ok; then say warn '  route answers the trace but fails TLS to the gateway, rotating'; rot_log tls_broken; sleep "$interval"; continue; fi
     printf '%s' $(( $(date +%s%3N) - r0 )) > "$STATE_DIR/method_$EGRESS.ms"  # route time for Auto's pick
     say ok "  exit IP $ip (country $gl)"
     # v0.3.3: the same IP (same /64 on IPv6) is no rotation: retry after ROTATE_COOLDOWN, give up after ROTATE_TRIES_MAX in a row
@@ -835,7 +852,8 @@ app_run(){
 }
 # v0.3.3: line_class <log line>: prints noop (checked first), rotate or ask; nothing when no list matches
 line_class(){
-  if printf '%s' "$1" | grep -Eiq "$PAT_NOOP"; then echo noop
+  if printf '%s' "$1" | grep -Eiq "${PAT_TLS:-$PAT_TLS_DEF}"; then echo rotate
+  elif printf '%s' "$1" | grep -Eiq "$PAT_NOOP"; then echo noop
   elif printf '%s' "$1" | grep -Eiq "$PAT_ROTATE"; then echo rotate
   elif printf '%s' "$1" | grep -Eiq "$PAT_ASK"; then echo ask; fi
 }

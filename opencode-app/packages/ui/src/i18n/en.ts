@@ -85,8 +85,8 @@ const source = {
   "ui.sessionTurn.retry.attemptWaiting.other": "Attempt {{attempt}} - retrying in {{count}}s",
   "ui.sessionTurn.retry.attemptRetryingNow": "Attempt {{attempt}} - retrying",
   "ui.sessionTurn.retry.geminiHot": "gemini is way too hot right now",
-  "ui.sessionTurn.freeLimit.title": "You've used today's free messages.",
-  "ui.sessionTurn.freeLimit.lineReset": "You've used today's free messages. They reset at {{time}}.",
+  "ui.sessionTurn.freeLimit.title": "Today's free messages are used up.",
+  "ui.sessionTurn.freeLimit.lineReset": "Today's free messages are used up. They reset at {{time}}.",
   "ui.sessionTurn.budgetLimit.all":
     "Workspace budget reached · paid models paused until {{time}} · free models still work",
   "ui.sessionTurn.budgetLimit.allUntilReset":

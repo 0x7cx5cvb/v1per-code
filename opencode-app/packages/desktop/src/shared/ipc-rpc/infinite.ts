@@ -36,6 +36,7 @@ const Options = Schema.Struct({
   vpnLocations: Schema.String,
   socks: Schema.String,
   chain: Schema.String,
+  warpEngine: Schema.String,
   burned: Schema.Number,
 })
 

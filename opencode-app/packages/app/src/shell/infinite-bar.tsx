@@ -1,7 +1,7 @@
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js"
 import { useDialog } from "@opencode/ui/context/dialog"
 import { usePlatform } from "@/runtime/platform/platform"
-import { advancedMode, autoRotate as auto, setAutoRotate as setAuto, verboseStatus } from "@/shell/infinite-state"
+import { autoRotate as auto, setAutoRotate as setAuto, verboseStatus } from "@/shell/infinite-state"
 import { initLook } from "@/shell/infinite-look"
 import { SettingsDialog } from "@/shell/settings-dialog"
 import { addHistory } from "@/shell/infinite-history"
@@ -25,8 +25,10 @@ const modes: { id: Choice; label: string; title: string }[] = [
   { id: "NONE", label: "None", title: "Direct connection, no proxy." },
 ]
 
-// Without advanced mode only Auto and None show; the rest sit behind Settings, Advanced mode.
-const visibleModes = () => modes.filter((item) => advancedMode() || item.id === "AUTO" || item.id === "NONE")
+// The bar keeps two modes: Auto and None. Advanced shows every mode here without leaving the chat, the same list
+// Status carries, and the choice is remembered per computer.
+const SHOW_ALL_KEY = "opencode.infinite.show-all-modes"
+const visibleModes = (all: boolean) => (all ? modes : modes.filter((item) => item.id === "AUTO" || item.id === "NONE"))
 
 const button =
   "px-2.5 py-1 rounded-md text-v2-text-text-base bg-v2-background-bg-layer-02 hover:bg-v2-overlay-simple-overlay-hover disabled:opacity-50 disabled:pointer-events-none"
@@ -70,6 +72,13 @@ export function InfiniteBar() {
   const [selected, setSelected] = createSignal<Choice>("NONE")
   const [busy, setBusy] = createSignal(false)
   const [result, setResult] = createSignal<Result | undefined>()
+  // Advanced in the bar: every mode, the same list Status carries. Off by default so the bar stays two buttons wide.
+  const [allModes, setAllModes] = createSignal(readFlag(SHOW_ALL_KEY) === "1")
+  const toggleAll = () => {
+    const next = !allModes()
+    setAllModes(next)
+    writeFlag(SHOW_ALL_KEY, next ? "1" : "0")
+  }
 
   onMount(() => {
     initLook()
@@ -103,7 +112,7 @@ export function InfiniteBar() {
         setResult(checked)
         if (checked.ok || mode() === "NONE" || Date.now() - lastHeal < 120_000) return
         lastHeal = Date.now()
-        void run("Connection lost, fixing it…", async () => {
+        void run("Connection lost — checking the route…", async () => {
           const outcome = await fixConnection(infinite!, (message) => setResult({ ok: true, message }))
           setMode(outcome.mode)
           setSelected(outcome.mode)
@@ -138,13 +147,23 @@ export function InfiniteBar() {
 
   // Switches the connection and remembers it in the history. The mode only changes when the switch worked.
   const apply = (next: Mode, label: string) =>
-    run(`Switching to ${label}…`, async () => {
+    run(`Changing the IP (${label})…`, async () => {
       const applied = await infinite!.setMode(next)
       addHistory({ mode: next, ok: applied.ok, ip: applied.ip })
       if (applied.ok) setMode(next)
       else setSelected(mode()) // the highlight goes back to the mode that is still in place
       return applied
     })
+
+  // Only the Cloudflare client has to be installed. The built-in tunnel ships inside the app, so choosing WARP with
+  // the engine set to built-in (or automatic) connects without a question or an administrator prompt.
+  const needsCloudflareClient = async () => {
+    const options = await infinite!.getOptions()
+    // Built in or Automatic both run the bundled tunnel, so there is nothing to install and nothing to ask. Only an
+    // explicit Cloudflare-app choice needs the client. No probe here: it would hold the one-action lock that the
+    // automatic rotation needs.
+    return options.warpEngine === "client"
+  }
 
   // A missing client is installed only after the user says yes; installing needs administrator rights.
   const ensureInstalled = async (tool: "WARP" | "WIREGUARD", name: string): Promise<boolean> => {
@@ -167,16 +186,19 @@ export function InfiniteBar() {
   const autoConnect = async () => {
     if (busy()) return
     setSelected("AUTO")
-    const warp = await infinite!.toolPlan("WARP")
-    if (!warp.installed) return apply("NONE", "None (WARP is not installed)")
+    const options = await infinite!.getOptions()
+    if (options.warpEngine === "client") {
+      const warp = await infinite!.toolPlan("WARP")
+      if (!warp.installed) return apply("NONE", "None (the Cloudflare app is not installed)")
+    }
     setBusy(true)
-    setResult({ ok: true, message: "Auto: trying WARP…" })
+    setResult({ ok: true, message: "Checking the connection (Auto)…" })
     try {
       const applied = await infinite!.setMode("WARP")
       addHistory({ mode: "WARP", ok: applied.ok, ip: applied.ip })
       if (applied.ok) {
         setMode("WARP")
-        return setResult({ ok: true, message: `Auto: WARP. ${applied.message}`, ip: applied.ip })
+        return setResult({ ok: true, message: `Auto: connected through WARP. ${applied.message}`, ip: applied.ip })
       }
     } catch (error) {
       setResult({ ok: false, message: error instanceof Error ? error.message : String(error) })
@@ -190,7 +212,7 @@ export function InfiniteBar() {
     if (busy()) return
     try {
       if (item.id === "AUTO") return await autoConnect()
-      if (item.id === "WARP" && !(await ensureInstalled("WARP", "WARP"))) return
+      if (item.id === "WARP" && (await needsCloudflareClient()) && !(await ensureInstalled("WARP", "WARP"))) return
       if (item.id === "ROUTE64") {
         if (!(await ensureInstalled("WIREGUARD", "WireGuard"))) return
         // Without a config the tunnel cannot start; say so here instead of failing inside the service.
@@ -211,7 +233,7 @@ export function InfiniteBar() {
         class="shrink-0 flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-1.5 text-12-regular bg-v2-background-bg-deep border-t border-v2-border-border-muted text-v2-text-text-muted"
       >
         <div class="flex flex-wrap items-center gap-1 p-0.5 rounded-lg bg-v2-background-bg-layer-02" role="radiogroup" aria-label="Connection">
-          <For each={visibleModes()}>
+          <For each={visibleModes(allModes())}>
             {(item) => (
               <button
                 type="button"
@@ -235,23 +257,16 @@ export function InfiniteBar() {
         <button
           type="button"
           class={button}
-          disabled={busy()}
-          title="Tests what works on this computer and puts the best connection in place."
-          onClick={() =>
-            void run("Fixing the connection…", async () => {
-              const outcome = await fixConnection(infinite!, (message) => setResult({ ok: true, message }), true)
-              setMode(outcome.mode)
-              setSelected(outcome.mode)
-              return { ok: outcome.ok, message: outcome.message, ip: outcome.ip }
-            })
-          }
+          title={allModes() ? "Show only Auto and None" : "Show every connection mode here, not only in Status"}
+          aria-pressed={allModes()}
+          onClick={toggleAll}
         >
-          Fix connection
+          {allModes() ? "Fewer" : "Advanced"}
         </button>
-        <button type="button" class={button} title="What works on this computer." onClick={() => void dialog.show(() => <ConnectionDialog />)}>
+        <button type="button" class={button} title="What works on this computer, and the fix if something does not." onClick={() => void dialog.show(() => <ConnectionDialog />)}>
           Status
         </button>
-        <button type="button" class={button} disabled={busy()} onClick={() => void run("Resetting limit…", () => infinite!.resetLimit())}>
+        <button type="button" class={button} disabled={busy()} onClick={() => void run("Limit reached — resetting the connection…", () => infinite!.resetLimit())}>
           Reset limit
         </button>
         <label class="flex items-center gap-1.5" title="Rotates the IP when a limit error shows up or the connection drops. Keeps your session.">

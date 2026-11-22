@@ -3,6 +3,7 @@ import {
   type ComponentProps,
   type JSXElement,
   type ParentProps,
+  For,
   Show,
   children,
   createEffect,
@@ -26,6 +27,8 @@ export interface DialogProps extends ParentProps {
   containerClass?: ComponentProps<"div">["class"]
   classList?: ComponentProps<"div">["classList"]
   fit?: boolean
+  /** Grips on every edge and corner: the dialog is dragged to the size the reader wants. */
+  resizable?: boolean
   onCloseAutoFocus?: ComponentProps<typeof Content>["onCloseAutoFocus"]
   preventBackdropDismiss?: boolean
 }
@@ -108,6 +111,7 @@ export function Dialog(props: DialogProps) {
     "containerClass",
     "classList",
     "fit",
+    "resizable",
     "children",
     "onCloseAutoFocus",
     "preventBackdropDismiss",
@@ -124,6 +128,7 @@ export function Dialog(props: DialogProps) {
       data-variant={local.variant === "settings" ? "settings" : undefined}
       data-fit={local.fit ? true : undefined}
       data-size={local.size || "normal"}
+      data-resizable={local.resizable ? true : undefined}
     >
       <div data-slot="dialog-container" class={local.containerClass}>
         <Content
@@ -175,8 +180,61 @@ export function Dialog(props: DialogProps) {
           }}
         >
           {local.children}
+          <Show when={local.resizable}>
+            <ResizeGrips />
+          </Show>
         </Content>
       </div>
     </div>
+  )
+}
+
+const GRIPS = ["n", "s", "e", "w", "ne", "nw", "se", "sw"] as const
+
+function ResizeGrips() {
+  return (
+    <>
+      <For each={GRIPS}>
+        {(grip) => (
+          <div
+            data-slot="dialog-resize-grip"
+            data-grip={grip}
+            onPointerDown={(event) => {
+              const handle = event.currentTarget as HTMLElement
+              const container = handle.closest('[data-slot="dialog-container"]')
+              if (!(container instanceof HTMLElement)) return
+              // The dialog dismisses on a pointer outside its content; a grip press stays inside it, and this keeps
+              // the press from reaching anything else.
+              event.preventDefault()
+              event.stopPropagation()
+              const rect = container.getBoundingClientRect()
+              const start = { x: event.clientX, y: event.clientY, width: rect.width, height: rect.height }
+              const min = { width: 420, height: 320 }
+              const max = { width: window.innerWidth - 24, height: window.innerHeight - 40 }
+              const move = (moveEvent: PointerEvent) => {
+                const dx = moveEvent.clientX - start.x
+                const dy = moveEvent.clientY - start.y
+                const clamp = (value: number, low: number, high: number) => Math.min(Math.max(value, low), high)
+                if (grip.includes("e")) container.style.width = `${clamp(start.width + dx, min.width, max.width)}px`
+                if (grip.includes("s")) container.style.height = `${clamp(start.height + dy, min.height, max.height)}px`
+                if (grip.includes("w"))
+                  container.style.width = `${clamp(start.width - dx, min.width, max.width)}px`
+                if (grip.includes("n"))
+                  container.style.height = `${clamp(start.height - dy, min.height, max.height)}px`
+              }
+              const stop = () => {
+                window.removeEventListener("pointermove", move)
+                window.removeEventListener("pointerup", stop)
+                document.body.style.removeProperty("cursor")
+              }
+              window.addEventListener("pointermove", move)
+              window.addEventListener("pointerup", stop)
+              document.body.style.cursor =
+                grip === "n" || grip === "s" ? "ns-resize" : grip === "e" || grip === "w" ? "ew-resize" : ""
+            }}
+          />
+        )}
+      </For>
+    </>
   )
 }

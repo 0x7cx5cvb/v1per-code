@@ -2,7 +2,7 @@
 setlocal EnableExtensions
 title opencode-infinity
 REM ============================================================
-REM  OpenCode launcher  (v2.60.21)
+REM  OpenCode launcher  (v2.60.22)
 REM  Multi-egress (WARP / TOR / free HTTP) + dependency bootstrap
 REM  + auto-resume.
 REM  v2.22 - v2.29: every fixed bug carries an inline "REM v2.2x:"
@@ -665,6 +665,7 @@ set "T_WP_FAIL=%%C_WARN%%  [warp] WARP does not answer on 127.0.0.1:%%PROXY_PORT
 set "T_WB_START=  [warp] port %%PROXY_PORT%% speaks SOCKS5 only: starting the HTTP bridge on 127.0.0.1:%%PROXY_BR_PORT%% ^> SOCKS5 127.0.0.1:%%PROXY_PORT%%."
 set "T_WB_FAIL=%%C_WARN%%  [warp] the HTTP bridge did not start on 127.0.0.1:%%PROXY_BR_PORT%%. Its log: %%STATE_DIR%%\warp_bridge.log%%C_RST%%"
 set "T_WV_OK=%%C_OK%%  [warp] tunnel verified through %%PROXY%%: warp=%%WV_FLAG%%, exit IP %%WV_IP%%.%%C_RST%%"
+set "T_WV_TLS=%%C_WARN%%  [warp] this egress reaches the trace over HTTP but not the gateway over TLS (SSL handshake failed). Rotating instead of launching into an error.%%C_RST%%"
 set "T_WV_FAIL=%%C_WARN%%  [warp] the trace through %%PROXY%% did not report warp=on - got warp=%%WV_FLAG%% and ip=%%WV_IP%%. Checked twice. Next: warp-cli status, then restart the WARP service.%%C_RST%%"
 set "T_WB_REFUSE=%%C_WARN%%  [warp] not starting OpenCode on the real IP. Start the launcher with --allow-direct to allow it.%%C_RST%%"
 set "T_249=  [proxy] process-only: %%ACTIVE_PROXY%%"
@@ -770,6 +771,7 @@ set "T_345=--- fresh start ---------------------------------------------"
 set "T_347=%%C_WARN%%  [*] the Tor bundle failed the SHA-256 check against sha256sums-signed-build.txt; it was deleted and NOT unpacked.%%C_RST%%"
 set "T_348=%%C_WARN%%  [upd] the release download failed its SHA-256 check; it was deleted and nothing was replaced.%%C_RST%%"
 set "T_349=%%C_WARN%%  [!] OpenCode crashed %%CRASH_STREAK%% times in 10 minutes. Stopped so it is not restarted in a loop. Details in launcher.log.%%C_RST%%"
+set "T_DBQ=  [!] The saved database was unusable (no session table) - moved aside as opencode.db.incompatible-*, starting clean."
 set "T_350=  [!] OpenCode stopped with code %%EC%%. Retry %%CRASH_STREAK%% of 2 on the same connection in %%CRASH_WAIT%% s; the chat resumes."
 set "T_351=  [tokens] auth.json had disappeared; it was restored from the launcher copy. No login needed."
 set "T_352=%%C_WARN%%  [upd] the downloaded copy is missing; nothing was replaced.%%C_RST%%"
@@ -845,8 +847,8 @@ set "OC_PAT=level=ERROR.*(free usage limit|usage limit reached|rate limit|out of
 REM v2.44: patterns.conf, same format as the .sh: one rotate= / ask= / noop= line each, the value is regex
 REM alternatives joined by | (case-insensitive). Missing key or file = default; empty value = matches nothing;
 REM bad regex = that list's default. Only level=ERROR lines count: noop first, then rotate, then ask.
-set "OC_PLOAD=$rot='usage limit|out of usage|insufficient credits|payment required|ip (is )?blocked|blocked ip|403.*region|region.*403'; $ask='rate limit|rate_limit_exceeded|too many requests|status(Code)?[=: ]*429|HTTP 429'; $nop='compaction|context length exceeded|context_length_exceeded|maximum context|model not found|invalid model|ProviderModelNotFound|content filter|content policy|content_policy'; foreach($ln in @(Get-Content -LiteralPath $env:OC_PATF -ErrorAction SilentlyContinue)){ if(([string]$ln).Trim() -match '^(rotate|ask|noop)=(.*)$'){ $k=$matches[1]; $v=$matches[2].Trim(); $ok=$true; if($v){ try{ [void][regex]::new($v) }catch{ $ok=$false } } else { $v=$null }; if($ok){ if($k -eq 'rotate'){ $rot=$v } elseif($k -eq 'ask'){ $ask=$v } else { $nop=$v } } } }"
-set "OC_CLS=param($l) if($l -notmatch 'level=ERROR'){ return '' }; if($env:OC_T0 -and $l -match 'timestamp=(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)' -and [string]::CompareOrdinal($matches[1], $env:OC_T0) -lt 0){ return '' }; if($nop -and $l -match $nop){ return 'noop' }; if($rot -and $l -match $rot){ return 'rotate' }; if($ask -and $l -match $ask){ return 'ask' }; return ''"
+set "OC_PLOAD=$rot='usage limit|out of usage|insufficient credits|payment required|ip (is )?blocked|blocked ip|403.*region|region.*403'; $ask='rate limit|rate_limit_exceeded|too many requests|status(Code)?[=: ]*429|HTTP 429'; $nop='compaction|context length exceeded|context_length_exceeded|maximum context|model not found|invalid model|ProviderModelNotFound|content filter|content policy|content_policy'; $tls='ssl handshake failed|ssl error code|net_error -[0-9]+|cert_authority_invalid|err_cert|tlsv1 alert|unable to get local issuer|certificate verify failed|self signed certificate|unexpected eof while reading'; foreach($ln in @(Get-Content -LiteralPath $env:OC_PATF -ErrorAction SilentlyContinue)){ if(([string]$ln).Trim() -match '^(rotate|ask|noop|tls)=(.*)$'){ $k=$matches[1]; $v=$matches[2].Trim(); $ok=$true; if($v){ try{ [void][regex]::new($v) }catch{ $ok=$false } } else { $v=$null }; if($ok){ if($k -eq 'rotate'){ $rot=$v } elseif($k -eq 'ask'){ $ask=$v } elseif($k -eq 'tls'){ $tls=$v } else { $nop=$v } } } }"
+set "OC_CLS=param($l) if($tls -and $l -match $tls){ return 'rotate' }; if($l -notmatch 'level=ERROR'){ return '' }; if($env:OC_T0 -and $l -match 'timestamp=(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)' -and [string]::CompareOrdinal($matches[1], $env:OC_T0) -lt 0){ return '' }; if($nop -and $l -match $nop){ return 'noop' }; if($rot -and $l -match $rot){ return 'rotate' }; if($ask -and $l -match $ask){ return 'ask' }; return ''"
 REM v2.22: the watcher paths used to be defined only inside :watch_start, so
 REM with WATCH=0 (and in NONE / WARP-without-WARP) :scan_log read an empty
 REM OC_LOGF and always answered NOHIT. They are defined here, once, for the
@@ -918,7 +920,7 @@ REM path) would reach launcher.log in clear and the support report masks no free
 set "LOG_ARGS=redacted"
 set "LOG_OSV="
 for /f "tokens=*" %%v in ('ver') do if not defined LOG_OSV set "LOG_OSV=%%v"
-call :log "start v2.60.21 args=[%LOG_ARGS%] cwd=%CD% arch=%PROCESSOR_ARCHITECTURE% %LOG_OSV%" boot
+call :log "start v2.60.22 args=[%LOG_ARGS%] cwd=%CD% arch=%PROCESSOR_ARCHITECTURE% %LOG_OSV%" boot
 REM v2.30: one official copy. Setup copies this file to STATE_DIR\app and the opencode
 REM command runs that copy. A duplicate (a second download, "(1)") hands over to it, or
 REM replaces it when it is the newer one.
@@ -2414,13 +2416,42 @@ REM after a short backoff; the chat resumes with --continue. More than 2 crashes
 REM minutes stop the launcher instead of restarting OpenCode in a loop. Limits and the
 REM watcher still rotate the IP as before.
 :crash_retry
+REM A database from another OpenCode, or one cut off mid-write, fails the
+REM bootstrap with "Database is not empty and has no session table" before any
+REM session can start: no IP in the world fixes that. Move the file aside once
+REM and start clean. The old file is kept, never deleted.
+call :db_quarantine
+if defined DBFIXED (
+  set "CRASH_STREAK=0"
+  set "RESUME=0"
+  set "COLD=0"
+  set "CRASH_RETRY=1"
+  set "DBFIXED="
+  goto :eof
+)
 call :nowsecs
 set "CRASH_NOW=%NOWS%"
 if defined CRASH_LAST_S call :crash_age
 set "CRASH_LAST_S=%CRASH_NOW%"
 set /a CRASH_STREAK+=1
 call :log "opencode crashed: code %EC% streak %CRASH_STREAK% egress=%EGRESS%" run
-if %CRASH_STREAK% GTR 2 goto :crash_stop
+if %CRASH_STREAK% GTR 2 goto REM Detects the foreign-database bootstrap failure in the run log, then renames
+REM opencode.db and its sidecars with a timestamp. Sets DBFIXED=1 when the file
+REM is gone, so :crash_retry relaunches at once instead of counting a crash streak.
+:db_quarantine
+set "DBFIXED="
+if not exist "%LOGFILE%" goto :eof
+findstr /c:"has no session table" "%LOGFILE%" >nul 2>&1
+if errorlevel 1 goto :eof
+set "OC_QDB=%DATA_DIR%\opencode.db"
+"%PSX%" -NoProfile -Command "$p=$env:OC_QDB; $t=(Get-Date).ToString('yyyyMMdd-HHmmss'); foreach($f in @($p,($p+'-wal'),($p+'-shm'))){ if(Test-Path -LiteralPath $f){ try{ Move-Item -LiteralPath $f -Destination ($f+'.incompatible-'+$t) -Force -ErrorAction Stop }catch{ Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } } }; if(Test-Path -LiteralPath $p){ exit 1 } else { exit 0 }"
+if errorlevel 1 goto :eof
+set "DBFIXED=1"
+call echo %T_DBQ%
+call :log "database without a session table moved aside as opencode.db.incompatible-*" run
+goto :eof
+
+:crash_stop
 if /i "%EGRESS%"=="NONE" goto :eof
 set /a CRASH_WAIT=CRASH_STREAK*2
 call :msg %T_350%
@@ -6360,8 +6391,27 @@ if %WV_TRY% GEQ 2 goto :wv_fail
 timeout /t 2 /nobreak >nul 2>&1
 goto :wv_try
 :wv_ok
+REM An exit that answers the trace but fails TLS to the gateway is a dead route: the chat would die seconds later
+REM with "SSL handshake failed ... net_error -202". Probe the gateway through the same proxy before launching.
+call :wv_gateway_tls
+if errorlevel 1 (call echo %T_WV_TLS% & exit /b 1)
 if not defined OPT_AUTO call echo %T_WV_OK%
 exit /b 0
+:wv_gateway_tls
+set "WV_CODE="
+set "WV_GW=https://opencode.ai/"
+if "%HAVE_CURL%"=="1" for /f "usebackq delims=" %%C in (`curl.exe -4 -s -o nul -m 12 -w "%%{http_code}" -x "%PROXY%" "%WV_GW%" 2^>nul`) do set "WV_CODE=%%C"
+if not "%HAVE_CURL%"=="1" "%PSX%" -NoProfile -Command "try{ $r=Invoke-WebRequest -Uri $env:WV_GW -Proxy $env:PROXY -TimeoutSec 12 -UseBasicParsing -ErrorAction Stop; exit 0 }catch{ exit 1 }" >nul 2>&1
+if not "%HAVE_CURL%"=="1" if not errorlevel 1 exit /b 0
+if not "%HAVE_CURL%"=="1" exit /b 1
+if "%WV_CODE%"=="200" exit /b 0
+if "%WV_CODE%"=="301" exit /b 0
+if "%WV_CODE%"=="302" exit /b 0
+if "%WV_CODE%"=="307" exit /b 0
+if "%WV_CODE%"=="308" exit /b 0
+if "%WV_CODE%"=="401" exit /b 0
+if "%WV_CODE%"=="403" exit /b 0
+exit /b 1
 :wv_fail
 call echo %T_WV_FAIL%
 exit /b 1
@@ -7619,7 +7669,7 @@ function Hue-Rgb([double]$h) {
 $Langs = @('en', 'es', 'fr', 'de', 'pt', 'it', 'tr', 'ru')
 $LangBase = if ($env:OC_LANG_BASE) { $env:OC_LANG_BASE } else { 'https://gitlab.com/jekooo/opencode-infinite/-/raw/main/langs' }
 # a cached language file is refreshed when it was downloaded by another launcher version (its .ver file)
-$LangVer = '2.60.21'
+$LangVer = '2.60.22'
 # T looks a text up in the selected language; no entry means the English text is shown. Leading
 # icons and spaces are kept. Tf fills {0} {1} after translating. OC_TUI_I18N_DUMP=<file> lists the misses.
 $script:TrCache = @{}
@@ -9039,7 +9089,7 @@ function New-Report {
   $total = 6
   & $A 'OpenCode Infinite - support report'
   & $A ('Generated   ' + (Get-Date).ToString('o'))
-  & $A 'Launcher    v2.60.21'
+  & $A 'Launcher    v2.60.22'
   & $A ('File        ' + $Self)
   try { $fi = Get-Item -LiteralPath $Self; & $A ('Size/date   ' + $fi.Length + ' bytes, ' + $fi.LastWriteTime.ToString('s')); & $A ('SHA-256     ' + (Get-FileHash -LiteralPath $Self -Algorithm SHA256).Hash) } catch { }
   & $A 'Personal data (user name, PC name, e-mails, tokens, passwords, and by default public IPs) is removed from this file. Read it before sharing.'
@@ -9234,7 +9284,7 @@ function Menu-Main {
     @{ L = ($script:I.back + ' Back'); C = 10; H = 'Return to the home screen.' },
     @{ L = ($script:I.err + ' Exit'); C = 6; H = 'Close the launcher.' })
   $head = Header-Lines
-  $r = Show-Menu 'OpenCode' $items ('v2.60.21   ' + $Repo) $head 0
+  $r = Show-Menu 'OpenCode' $items ('v2.60.22   ' + $Repo) $head 0
   if ($r -eq -1) { exit 10 }
   exit $items[$r].C
 }
@@ -9441,7 +9491,7 @@ function Home-Loop {
       $head += ''
     }
     if ($script:Notice) { $head += (P (Style $script:Notice[0]) ($script:I.warn + ' ' + (T $script:Notice[1]))); $head += ''; $script:Notice = $null }
-    $r = Show-Menu 'Main menu' $items ('v2.60.21   ' + $Self) $head $pos $true
+    $r = Show-Menu 'Main menu' $items ('v2.60.22   ' + $Self) $head $pos $true
     if ($r -eq -1) { continue }
     $pos = $r
     Log ('home -> ' + $acts[$r])

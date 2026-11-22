@@ -1,7 +1,22 @@
-import { createSignal, For, Match, onMount, Show, Switch, type JSX } from "solid-js"
+import { createSignal, For, Match, onMount, Show, Switch as SwitchCase } from "solid-js"
+import type { JSX } from "solid-js"
 import { Dialog, DialogBody, DialogHeader, DialogTitleGroup } from "@opencode/ui/dialog"
+import { Select } from "@opencode/ui/select"
+import { Switch } from "@opencode/ui/switch"
 import { useTheme, type ColorScheme } from "@opencode/ui/theme/context"
+import { useSettings } from "@/settings/model"
+import { soundOptions } from "@/settings/general/controllers"
 import { usePlatform } from "@/runtime/platform/platform"
+import {
+  channelOf,
+  customId,
+  CustomSoundError,
+  getCustomSound,
+  removeCustomSound,
+  storeCustomSound,
+  type Channel,
+} from "@/shell/notifications/custom-sound"
+import { playSoundById } from "@/shell/notifications/sound"
 import { clearBackground, getBackground, getDialogOpacity, getRainbow, getTextColor, setBackgroundFile, setBackgroundOpacity, setDialogOpacity, setRainbow, setTextColor, type RainbowTarget } from "@/shell/infinite-look"
 import { createAppearanceSettingsController } from "@/settings/general/controllers"
 import { readHistory } from "@/shell/infinite-history"
@@ -25,15 +40,34 @@ const field =
 // A bordered group with a title and one line saying what it does. Every tab uses it, so the dialog reads the same everywhere.
 function Card(props: { title: string; hint?: string; children: JSX.Element }) {
   return (
-    <section class="flex flex-col gap-4 rounded-2xl border border-v2-border-border-muted bg-v2-background-bg-layer-01 p-5">
+    <section class="group flex flex-col gap-4 rounded-2xl border border-v2-border-border-muted bg-v2-background-bg-layer-01 p-5 transition-colors hover:border-v2-border-border-base">
       <div class="flex flex-col gap-1">
         <h3 class="text-13-medium text-v2-text-text-base">{props.title}</h3>
         <Show when={props.hint}>
-          <p class="text-12-regular text-v2-text-text-faint">{props.hint}</p>
+          <p class="text-12-regular leading-relaxed text-v2-text-text-faint">{props.hint}</p>
         </Show>
       </div>
       {props.children}
     </section>
+  )
+}
+
+// One setting that is on or off: the words on the left, the switch on the right. Same shape for every boolean.
+function ToggleRow(props: { title: string; hint?: string; checked: boolean; onChange: (next: boolean) => void; disabled?: boolean }) {
+  return (
+    <div class="flex items-start justify-between gap-6 rounded-xl bg-v2-background-bg-layer-02 px-4 py-3">
+      <div class="flex min-w-0 flex-col gap-0.5">
+        <span class="text-13-medium text-v2-text-text-base">{props.title}</span>
+        <Show when={props.hint}>
+          <span class="text-12-regular leading-relaxed text-v2-text-text-faint">{props.hint}</span>
+        </Show>
+      </div>
+      <div class="pt-0.5">
+        <Switch checked={props.checked} disabled={props.disabled} hideLabel onChange={props.onChange}>
+          {props.title}
+        </Switch>
+      </div>
+    </div>
   )
 }
 
@@ -49,13 +83,13 @@ export function SettingsDialog() {
     } else setAdvancedMode(true)
   }
   return (
-    <Dialog size="wide" containerClass="infinite-settings">
+    <Dialog size="wide" resizable containerClass="infinite-settings">
       <DialogHeader>
         <DialogTitleGroup title="Settings" description="Connection and appearance. Basic has what most people need." />
       </DialogHeader>
       <DialogBody class="min-h-0">
         <div class="flex-1 min-h-0 overflow-y-auto flex flex-col gap-6 px-6 pb-6 pt-2">
-          <div class="flex gap-1 p-1 rounded-2xl bg-v2-background-bg-layer-02 self-start" role="tablist">
+          <div class="sticky top-0 z-10 flex gap-1 self-start rounded-2xl border border-v2-border-border-muted bg-v2-background-bg-layer-01 p-1" role="tablist">
             <For each={visibleTabs()}>
               {(item) => (
                 <button
@@ -64,8 +98,8 @@ export function SettingsDialog() {
                   aria-selected={tab() === item.id}
                   class="px-5 py-2 rounded-xl text-13-regular transition-colors"
                   classList={{
-                    "bg-v2-background-bg-accent text-v2-text-text-base": tab() === item.id,
-                    "text-v2-text-text-muted hover:bg-v2-overlay-simple-overlay-hover": tab() !== item.id,
+                    "bg-v2-background-bg-accent text-v2-text-text-base shadow-sm": tab() === item.id,
+                    "text-v2-text-text-muted hover:bg-v2-overlay-simple-overlay-hover hover:text-v2-text-text-base": tab() !== item.id,
                   }}
                   onClick={() => setTab(item.id)}
                 >
@@ -74,42 +108,41 @@ export function SettingsDialog() {
               )}
             </For>
           </div>
-          <Switch>
+          <SwitchCase>
             <Match when={tab() === "basic"}>
               <div class="flex flex-col gap-5">
-                <Card
-                  title="Advanced mode"
-                  hint="Off: only Auto and None show. On: every connection (WARP, Tor, Proxy, Route64, Mullvad, Windscribe) and the Advanced tab."
-                >
-                  <div>
-                    <button type="button" class={chip(advancedMode())} onClick={toggleAdvanced}>
-                      {advancedMode() ? "Hide advanced options" : "Show all options"}
-                    </button>
-                  </div>
+                <Card title="Advanced mode" hint="Off: only Auto and None show in the bottom bar.">
+                  <ToggleRow
+                    title="Show every connection"
+                    hint="Adds WARP, Tor, Proxy, SOCKS5, Route64, Mullvad and Windscribe, plus the Advanced tab."
+                    checked={advancedMode()}
+                    onChange={() => toggleAdvanced()}
+                  />
                 </Card>
                 <BasicSection />
-                <Card
-                  title="Status detail"
-                  hint="The text in the bottom-right corner. Off: only the connection and a one-word state (Working, Changing IP). On: the full detail with IP, timings and what was resumed."
-                >
-                  <div>
-                    <button type="button" class={chip(verboseStatus())} onClick={() => setVerboseStatus(!verboseStatus())}>
-                      {verboseStatus() ? "Detailed" : "Simple"}
-                    </button>
-                  </div>
+                <Card title="Status detail" hint="The text in the bottom-right corner of the bottom bar.">
+                  <ToggleRow
+                    title="Full detail"
+                    hint="On: IP, timings and what was resumed. Off: the connection and a one-word state."
+                    checked={verboseStatus()}
+                    onChange={(next) => setVerboseStatus(next)}
+                  />
                 </Card>
                 <Show when={usePlatform().infinite?.dictate}>
-                  <Card
-                    title="Voice dictation"
-                    hint="Adds a microphone next to Send. It opens Windows voice typing (Win+H) in the message box; talk and your words are typed there. Press Enter yourself to send."
-                  >
-                    <DictationSection />
+                  <Card title="Voice dictation" hint="Windows voice typing (Win+H) inside the message box. Press Enter yourself to send.">
+                    <ToggleRow
+                      title="Microphone next to Send"
+                      hint="Talk and your words are typed into the message you are writing."
+                      checked={dictation().on}
+                      onChange={(next) => setDictation({ on: next })}
+                    />
                   </Card>
                 </Show>
               </div>
             </Match>
             <Match when={tab() === "advanced"}>
               <div class="flex flex-col gap-5">
+                <WarpEngineSection />
                 <Card
                   title="Proxies"
                   hint="One proxy or a whole list: host:port, host:port:user:password or http://user:password@host:port, separated by lines, spaces or commas. HTTP proxies only; SOCKS5 goes in its own box below. A rotating proxy goes in the list too. Empty means the free list. Used by the Proxy choice in the bottom bar."
@@ -156,8 +189,15 @@ export function SettingsDialog() {
                 <Card title="Motion" hint="Turn off the moving parts of the interface.">
                   <MotionSection />
                 </Card>
+                <SoundsSection />
                 <Card title="Settings window" hint="How solid this window is. Lower shows more of what is behind it.">
                   <DialogOpacitySection />
+                </Card>
+                <Card
+                  title="Window size"
+                  hint="Width and height in pixels. Dragging any edge or corner of this window does the same."
+                >
+                  <WindowSizeSection />
                 </Card>
                 <Card title="Background" hint="Your own picture behind the window. It is shrunk and kept in this app only.">
                   <BackgroundSection />
@@ -167,19 +207,166 @@ export function SettingsDialog() {
                 </Card>
               </div>
             </Match>
-          </Switch>
+          </SwitchCase>
         </div>
       </DialogBody>
     </Dialog>
   )
 }
 
-function DictationSection() {
+type SoundChannel = Channel
+
+const channels: { id: SoundChannel; title: string; hint: string }[] = [
+  { id: "agent", title: "Response ready", hint: "The assistant finished answering." },
+  { id: "permissions", title: "Permission asked", hint: "A tool needs your approval." },
+  { id: "questions", title: "Question asked", hint: "The assistant is waiting for an answer." },
+  { id: "errors", title: "Error", hint: "A turn ended in an error." },
+]
+
+// A readable name for a bundled id: "bip-bop-03" reads "bip bop 03".
+const presetName = (label: string) =>
+  label
+    .replace(/^sound\.option\./, "")
+    .replace(/(\d+)$/, " $1")
+    .replace(/-/g, " ")
+    .replace(/^./, (first) => first.toUpperCase())
+
+// The four events that make a sound, each with its own switch, its own preset and its own file.
+function SoundsSection() {
+  const settings = useSettings()
+
   return (
-    <div>
-      <button type="button" class={chip(dictation().on)} onClick={() => setDictation({ on: !dictation().on })}>
-        {dictation().on ? "Microphone on" : "Show microphone"}
-      </button>
+    <section class="flex flex-col gap-5">
+      <Card title="Sound per event" hint="Each event has its own switch and its own sound. Everything stays on this computer.">
+        <div class="flex flex-col gap-3">
+          <For each={channels}>{(channel) => <SoundChannelRow channel={channel} settings={settings} />}</For>
+        </div>
+      </Card>
+      <Card title="Interface sounds" hint="The small blips of the interface itself, separate from the notifications above.">
+        <ToggleRow
+          title="Interface sounds"
+          hint="Clicks and confirmations inside the app."
+          checked={settings.sounds.interfaceEnabled()}
+          onChange={(next) => settings.sounds.setInterfaceEnabled(next)}
+        />
+      </Card>
+    </section>
+  )
+}
+
+function SoundChannelRow(props: {
+  channel: { id: SoundChannel; title: string; hint: string }
+  settings: ReturnType<typeof useSettings>
+}) {
+  const [note, setNote] = createSignal<{ ok: boolean; text: string } | undefined>()
+  let file: HTMLInputElement | undefined
+  const key = props.channel.id
+
+  const sounds = () => props.settings.sounds
+  const enabled = () => sounds()[`${key}Enabled`]()
+  const current = () => sounds()[key]()
+  const stored = () => (channelOf(current()) === key ? getCustomSound(key) : undefined)
+
+  const pick = async (picked: File | undefined) => {
+    if (!picked) return
+    try {
+      const sound = await storeCustomSound(key, picked)
+      sounds().setEnabled(key, true)
+      sounds().set(key, customId(key))
+      setNote({ ok: true, text: `Using ${sound.name}.` })
+      void playSoundById(customId(key))
+    } catch (error) {
+      setNote({ ok: false, text: error instanceof CustomSoundError ? error.message : "That file could not be used." })
+    }
+  }
+
+  return (
+    <div class="flex flex-col gap-3 rounded-xl bg-v2-background-bg-layer-02 px-4 py-3">
+      <div class="flex items-start justify-between gap-6">
+        <div class="flex min-w-0 flex-col gap-0.5">
+          <span class="text-13-medium text-v2-text-text-base">{props.channel.title}</span>
+          <span class="text-12-regular leading-relaxed text-v2-text-text-faint">{props.channel.hint}</span>
+        </div>
+        <Switch checked={enabled()} hideLabel onChange={(next) => sounds().setEnabled(key, next)}>
+          {props.channel.title}
+        </Switch>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="min-w-56 flex-1">
+          <Show
+            when={stored()}
+            fallback={
+              <Select
+                options={soundOptions}
+                current={soundOptions.find((option) => option.id === current())}
+                value={(option) => option.id}
+                label={(option) => (option.id === "none" ? "None" : presetName(option.label))}
+                onSelect={(option) => option && sounds().set(key, option.id)}
+                placement="bottom-start"
+                gutter={6}
+              />
+            }
+          >
+            {(sound) => (
+              <div class="flex items-center gap-2 rounded-xl border border-v2-border-border-muted bg-v2-background-bg-layer-01 px-3.5 py-2.5">
+                <span class="truncate text-13-regular text-v2-text-text-base">{sound().name}</span>
+                <span class="shrink-0 text-11-regular text-v2-text-text-faint">your file</span>
+              </div>
+            )}
+          </Show>
+        </div>
+        <button
+          type="button"
+          class={chip(false)}
+          title="Play this sound"
+          aria-label="Play this sound"
+          disabled={current() === "none"}
+          onClick={() => void playSoundById(current())}
+        >
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+            <path d="M3 1.5L10 6L3 10.5V1.5Z" fill="currentColor" />
+          </svg>
+        </button>
+        <button type="button" class={chip(false)} onClick={() => file?.click()}>
+          Pick a file…
+        </button>
+        <button type="button" class={chip(false)} disabled={!enabled()} onClick={() => void playSoundById(current())}>
+          Test
+        </button>
+        <Show when={stored()}>
+          <button
+            type="button"
+            class={chip(false)}
+            onClick={() => {
+              removeCustomSound(key)
+              sounds().set(key, "none")
+              sounds().setEnabled(key, false)
+              setNote({ ok: true, text: "Your file was removed." })
+            }}
+          >
+            Remove
+          </button>
+        </Show>
+        <input
+          ref={file}
+          type="file"
+          accept="audio/*"
+          class="hidden"
+          onChange={(event) => {
+            const picked = event.currentTarget.files?.[0]
+            event.currentTarget.value = ""
+            void pick(picked)
+          }}
+        />
+      </div>
+      <Show when={note()}>
+        {(item) => (
+          <span class="flex items-center gap-2 text-12-regular text-v2-text-text-muted" role="status">
+            <span class="size-2 shrink-0 rounded-full" classList={{ "bg-green-500": item().ok, "bg-v2-state-fg-danger": !item().ok }} />
+            <span class="truncate">{item().text}</span>
+          </span>
+        )}
+      </Show>
     </div>
   )
 }
@@ -322,6 +509,72 @@ function ProxySection() {
   )
 }
 
+// Which WARP the app drives: Cloudflare's own client, the tunnel built into OpenCode, or whichever is there.
+function WarpEngineSection() {
+  const infinite = usePlatform().infinite
+  const [engine, setEngine] = createSignal<"auto" | "client" | "builtin">("auto")
+  const [note, setNote] = createSignal<string>()
+
+  onMount(() =>
+    void infinite?.getOptions().then((options) => {
+      const value = options.warpEngine
+      setEngine(value === "client" || value === "builtin" ? value : "auto")
+    }),
+  )
+
+  const choose = async (next: "auto" | "client" | "builtin") => {
+    if (!infinite) return
+    try {
+      const saved = await infinite.setOptions({ ...(await infinite.getOptions()), warpEngine: next })
+      setEngine(saved.warpEngine === "client" || saved.warpEngine === "builtin" ? saved.warpEngine : "auto")
+      setNote(
+        next === "builtin"
+          ? "Built-in tunnel selected. Pick WARP in the bottom bar to use it."
+          : next === "client"
+            ? "Cloudflare app selected. It must be installed."
+            : "Saved. The app is used when it is installed, the tunnel otherwise.",
+      )
+    } catch (error) {
+      setNote(error instanceof Error ? error.message : String(error))
+    }
+  }
+
+  return (
+    <Card title="WARP" hint="Two ways to reach Cloudflare: their app, or the tunnel that ships inside OpenCode.">
+      <div class="flex flex-col gap-3">
+        <For
+          each={[
+            { id: "auto" as const, title: "Automatic", hint: "The Cloudflare app when it is installed, the built-in tunnel otherwise." },
+            { id: "builtin" as const, title: "Built into OpenCode", hint: "Nothing to install: the tunnel registers itself and changes the IP on rotation." },
+            { id: "client" as const, title: "Cloudflare app", hint: "Uses the installed WARP client and its proxy on port 40000." },
+          ]}
+        >
+          {(option) => (
+            <button
+              type="button"
+              class="flex items-start gap-3 rounded-xl bg-v2-background-bg-layer-02 px-4 py-3 text-left transition-colors hover:bg-v2-overlay-simple-overlay-hover"
+              onClick={() => void choose(option.id)}
+            >
+              <span
+                class="mt-0.5 size-4 shrink-0 rounded-full border"
+                classList={{
+                  "border-v2-background-bg-accent bg-v2-background-bg-accent": engine() === option.id,
+                  "border-v2-border-border-base": engine() !== option.id,
+                }}
+              />
+              <span class="flex min-w-0 flex-col gap-0.5">
+                <span class="text-13-medium text-v2-text-text-base">{option.title}</span>
+                <span class="text-12-regular leading-relaxed text-v2-text-text-faint">{option.hint}</span>
+              </span>
+            </button>
+          )}
+        </For>
+        <Show when={note()}>{(value) => <span class="text-12-regular text-v2-text-text-muted">{value()}</span>}</Show>
+      </div>
+    </Card>
+  )
+}
+
 function ChainSection() {
   const infinite = usePlatform().infinite
   const [chain, setChain] = createSignal("")
@@ -420,6 +673,94 @@ function SocksSection() {
         <Show when={note()}>{(value) => <span class="text-12-regular text-v2-text-text-muted">{value()}</span>}</Show>
       </div>
     </section>
+  )
+}
+
+// The settings window keeps its size per computer: the dragged grips write the same value these boxes show, and
+// typing a number applies it at once.
+const SIZE_KEY = "opencode.infinite.settings-size"
+const SIZE_DEFAULT = { width: 720, height: 640 }
+const SIZE_MIN = { width: 420, height: 320 }
+
+function readSize() {
+  try {
+    const raw = localStorage.getItem(SIZE_KEY)
+    if (!raw) return SIZE_DEFAULT
+    const parsed = JSON.parse(raw) as { width?: number; height?: number }
+    const width = Number(parsed.width)
+    const height = Number(parsed.height)
+    if (!Number.isFinite(width) || !Number.isFinite(height)) return SIZE_DEFAULT
+    return { width, height }
+  } catch {
+    return SIZE_DEFAULT
+  }
+}
+
+function WindowSizeSection() {
+  const [size, setSize] = createSignal(readSize())
+  const [note, setNote] = createSignal<string>()
+
+  const apply = (next: { width: number; height: number }, save = true) => {
+    const width = Math.max(SIZE_MIN.width, Math.round(next.width))
+    const height = Math.max(SIZE_MIN.height, Math.round(next.height))
+    setSize({ width, height })
+    const container = document.querySelector(".infinite-settings")
+    if (container instanceof HTMLElement) {
+      container.style.width = `${width}px`
+      container.style.height = `${height}px`
+    }
+    if (!save) return
+    try {
+      localStorage.setItem(SIZE_KEY, JSON.stringify({ width, height }))
+    } catch {
+      setNote("This size cannot be remembered on this computer.")
+    }
+  }
+
+  onMount(() => {
+    const saved = readSize()
+    if (saved !== SIZE_DEFAULT) apply(saved, false)
+  })
+
+  const field =
+    "w-24 rounded-lg border border-v2-border-border-muted bg-v2-background-bg-layer-02 px-3 py-2 text-13-regular text-v2-text-text-base outline-none focus:border-v2-border-border-focus"
+
+  return (
+    <div class="flex flex-col gap-2">
+      <div class="flex flex-wrap items-end gap-3">
+        <label class="flex flex-col gap-1 text-12-regular text-v2-text-text-faint">
+          Width
+          <input
+            type="number"
+            class={field}
+            min={SIZE_MIN.width}
+            value={size().width}
+            onInput={(event) => apply({ ...size(), width: Number(event.currentTarget.value) })}
+          />
+        </label>
+        <label class="flex flex-col gap-1 text-12-regular text-v2-text-text-faint">
+          Height
+          <input
+            type="number"
+            class={field}
+            min={SIZE_MIN.height}
+            value={size().height}
+            onInput={(event) => apply({ ...size(), height: Number(event.currentTarget.value) })}
+          />
+        </label>
+        <button
+          type="button"
+          class="px-3 py-2 rounded-lg text-13-regular bg-v2-background-bg-layer-02 text-v2-text-text-base hover:bg-v2-overlay-simple-overlay-hover"
+          onClick={() => apply(SIZE_DEFAULT)}
+        >
+          Reset size
+        </button>
+      </div>
+      <span class="text-12-regular text-v2-text-text-faint">
+        Minimum {SIZE_MIN.width} × {SIZE_MIN.height}. Dragging the window's edges works too.
+      </span>
+      <Show when={note()}>{(value) => <span class="text-12-regular text-v2-text-text-muted">{value()}</span>}</Show>
+    </div>
   )
 }
 

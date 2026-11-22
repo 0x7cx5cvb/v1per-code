@@ -5,7 +5,7 @@ import { expect, mock, test } from "bun:test"
 const electron = { app: { getPath: () => ".", once: () => undefined } }
 mock.module("electron", () => ({ ...electron, default: electron }))
 
-const { decide, limitRetry, limitSession } = await import("./infinite")
+const { decide, limitRetry, limitSession, lock, lockHolder } = await import("./infinite")
 
 const idle = { now: 100_000, last: 0, streak: 0, locked: false, pending: false }
 
@@ -52,4 +52,37 @@ test("a retry scheduled for the free limit asks for an IP change, nothing else d
   expect(limitRetry(block(failed("provider.free-limit")))).toBe(false)
   expect(limitSession(block(retry("provider.free-limit")))).toBeUndefined()
   expect(limitRetry("data: not json")).toBe(false)
+})
+
+test("a held lock reports what holds it and frees on release", () => {
+  const release = lock("changing the IP")
+  expect(release).toBeFunction()
+  expect(lockHolder()).toStartWith("changing the IP (")
+  // A second action is refused while the first holds it.
+  expect(lock("switching to WARP")).toBeUndefined()
+
+  release?.()
+  expect(lockHolder()).toBe("")
+  // Releasing twice must not free a lock somebody else already took.
+  const next = lock("resetting the limit")
+  release?.()
+  expect(lockHolder()).toStartWith("resetting the limit")
+  next?.()
+  expect(lockHolder()).toBe("")
+})
+
+test("a lock older than its limit is taken over instead of blocking the app", () => {
+  const release = lock("changing the IP")
+  const real = Date.now
+  // The holder never finished: two and a half minutes later the next click must still work.
+  Date.now = () => real() + 150_000
+  try {
+    const taken = lock("switching to TOR")
+    expect(taken).toBeFunction()
+    expect(lockHolder()).toStartWith("switching to TOR")
+    taken?.()
+  } finally {
+    Date.now = real
+    release?.()
+  }
 })

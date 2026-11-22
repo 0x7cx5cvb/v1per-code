@@ -127,8 +127,25 @@ function unreachable(reason: AIError["reason"]): SessionError.Error {
   const host = "url" in reason && reason.url !== undefined ? URL.parse(reason.url)?.hostname : undefined
   return {
     ...providerError("provider.transport", reason),
-    message: `Can't reach ${host || "the provider"}. Check the network connection. (${reason.message})`,
+    message: `Can't reach ${host || "the provider"}. ${plainNetworkError(reason.message)}`,
   }
+}
+
+/**
+ * Network failures arrive as `ECONNREFUSED: Unable to connect…` or a bare socket reset. The shell shows this text in
+ * the chat, so it says what happened and what the app is doing about it instead of quoting the syscall.
+ */
+export function plainNetworkError(message: string) {
+  if (/ECONNREFUSED|unable to connect|connect ECONN/i.test(message))
+    return "The connection was refused. A proxy or VPN may be off, or the provider is unreachable right now. Auto-rotate switches the route and tries again."
+  if (/ECONNRESET|socket connection was closed|socket hang up/i.test(message))
+    return "The connection dropped while the answer was arriving. The request is retried on its own; if it keeps happening, change the connection in Status."
+  if (/ENOTFOUND|EAI_AGAIN|getaddrinfo|dns/i.test(message))
+    return "The server name could not be resolved. Check the connection or the DNS, then try again."
+  if (/ETIMEDOUT|timed out|timeout/i.test(message)) return "The provider did not answer in time. Trying again usually works."
+  if (/ECONNABORTED|network is unreachable|ENETUNREACH/i.test(message))
+    return "The network is unreachable from this computer right now. Check the connection and try again."
+  return message
 }
 
 function providerError(type: string, reason: AIError["reason"]): SessionError.Error {
@@ -136,7 +153,9 @@ function providerError(type: string, reason: AIError["reason"]): SessionError.Er
   const retryAfterMs = "retryAfterMs" in reason ? reason.retryAfterMs : undefined
   return {
     type,
-    message: Object.entries(tokenSharingMessages).find(([code]) => reason.body?.includes(code))?.[1] ?? reason.message,
+    message:
+      Object.entries(tokenSharingMessages).find(([code]) => reason.body?.includes(code))?.[1] ??
+      (type === "provider.transport" ? plainNetworkError(reason.message) : reason.message),
     ...(status === undefined ? {} : { status }),
     ...(reason.body === undefined ? {} : { response: { body: reason.body } }),
     ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
