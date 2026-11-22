@@ -1610,6 +1610,31 @@ describe("current session timeline rows", () => {
     )
   })
 
+  test("hides the free-limit error row while Auto-rotate handles it", () => {
+    const error = { type: "provider.free-limit", message: "Free usage limit reached.", retryAfterMs: 60_000 }
+    const user = { id: "msg_user", type: "user", text: "prompt", time: { created: 1 } } satisfies SessionMessageInfo
+    const assistant = {
+      id: "msg_assistant",
+      type: "assistant",
+      agent: "build",
+      model: { id: "big-pickle", providerID: "opencode" },
+      content: [],
+      finish: "error",
+      error,
+      time: { created: 2, completed: 1_000 },
+    } satisfies SessionMessageAssistant
+    const input = { sessionMessages: [user, assistant], status: { type: "idle" as const }, reasoningMode: "compact" as const }
+    const hasError = (row: TimelineRow.TimelineRow) => Predicate.isTagged(row, "Error")
+
+    expect(createTimelineProjection(input).rows.some(hasError)).toBe(true)
+    expect(createTimelineProjection({ ...input, hideFreeLimit: true }).rows.some(hasError)).toBe(false)
+
+    const go = [user, { ...assistant, error: { ...error, type: "provider.go-limit" } }] satisfies SessionMessageInfo[]
+    expect(createTimelineProjection({ ...input, sessionMessages: go, hideFreeLimit: true }).rows.some(hasError)).toBe(
+      true,
+    )
+  })
+
   test("marks the free and Go usage limits and their reset times, whichever message records the failure", () => {
     const error = { type: "provider.free-limit", message: "Free usage limit reached.", retryAfterMs: 60_000 }
     const user = { id: "msg_user", type: "user", text: "prompt", time: { created: 1 } } satisfies SessionMessageInfo

@@ -452,9 +452,6 @@ export function serviceEnv(): Record<string, string> {
   const base = {
     ...proxyEnv(),
     OPENCODE_DISABLE_CHANNEL_DB: "1",
-    // The chat retries a spent free allowance instead of failing, and Auto-rotate changes the IP under that retry
-    // (see core session/runner/retry.ts).
-    ...(load().auto ? { OPENCODE_INFINITE_FREE_RETRY: "1" } : {}),
   }
   // A config the user passed in the environment themselves wins.
   if (process.env.OPENCODE_CONFIG_CONTENT) return base
@@ -1141,9 +1138,9 @@ export function probeIp(command: readonly string[]) {
 }
 
 /** Rotates until a probe on a throwaway session gets an answer, so the chat only ever meets a working IP. */
-export async function huntIp(command: readonly string[]): Promise<Result> {
-  const result = await hunt(command)
-  // A failure ends here; after a success the caller still has to send "continue" and reports that itself.
+export async function huntIp(command: readonly string[], forceProbe = false): Promise<Result> {
+  const result = await hunt(command, forceProbe)
+  // A failure ends here; after a success the caller still resumes the waiting chats and reports that itself.
   if (!result.ok) autoStatus(`auto-rotate failed: ${result.message}`, true)
   return result
 }
@@ -1153,7 +1150,7 @@ export function autoStatus(text: string, done = false) {
   autoNote = done ? `${text} (${new Date().toLocaleTimeString()})` : text
 }
 
-async function hunt(command: readonly string[]): Promise<Result> {
+async function hunt(command: readonly string[], forceProbe = false): Promise<Result> {
   const chain = [getMode(), ...failover()]
   // None has no IP to change: probing it again would only spend free messages.
   if (chain.length === 1 && getMode() === "NONE")
@@ -1177,6 +1174,8 @@ async function hunt(command: readonly string[]): Promise<Result> {
       refillPoolIfProxy()
     }
     autoStatus(`changing the IP (${attempt}/${max})…`)
+    // A registration can land on the shared exit the chat is already using: ask for another one before probing it.
+    const before = known[getMode()]
     const net = await rotateOnly()
     // One failed rotation can be a slow WARP registration; two in a row mean the network itself is down.
     if (!net.ok) {
@@ -1186,8 +1185,12 @@ async function hunt(command: readonly string[]): Promise<Result> {
       continue
     }
     rotateFails = 0
-    // Fast mode: the new IP is used at once. If it is already limited, the chat hits the limit again and rotates again.
-    if (load().fast) {
+    if (net.ip && (net.ip === before || isBurned(net.ip))) {
+      console.info(`[auto-rotate] try ${attempt} got an IP already used (${net.ip})`)
+      continue
+    }
+    // Fast mode: the new IP is used at once. A limit always proves it on the temporary chat instead.
+    if (load().fast && !forceProbe) {
       console.info(`[auto-rotate] fast mode: ${net.ip} used without a probe`)
       return { ...net, message: `${net.message} - not checked (fast mode)` }
     }
@@ -1269,21 +1272,22 @@ export function limitSession(block: string) {
 /** Chats that reached the limit and are waiting for the next working IP. */
 export const pending = new Set<string>()
 
-/** Sends "continue" to a session so the conversation goes on after the IP changed. True when the server took it. */
+/** Resumes a session after the IP changed. Synthetic input is hidden in the timeline, so no user "continue" appears. */
 export async function resumeSession(sessionID: string) {
   if (!sessionID) return false
-  const text = "continue"
+  const text =
+    "The free usage limit was hit. The IP has been changed and the limit is gone. Continue the previous request from where it stopped, without repeating completed work."
   resumedAt.set(sessionID, Date.now())
   // After a service restart the new one needs a moment before it accepts requests.
   for (let attempt = 0; attempt < 20; attempt++) {
     const sidecar = SidecarCredentials.get()
-    const url = sidecar && `${sidecar.url}/api/session/${encodeURIComponent(sessionID)}/prompt`
+    const url = sidecar && `${sidecar.url}/api/session/${encodeURIComponent(sessionID)}/synthetic`
     const auth = url && SidecarCredentials.authorization(sidecar, url)
     const res = url
       ? await fetch(url, {
           method: "POST",
           headers: { "content-type": "application/json", ...(auth ? { Authorization: auth } : {}) },
-          body: JSON.stringify({ text }),
+          body: JSON.stringify({ text, metadata: {} }),
         }).catch(() => undefined)
       : undefined
     if (res?.ok) return true

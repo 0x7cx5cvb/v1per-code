@@ -113,18 +113,20 @@ export const infiniteHandlers = InfiniteRpcs.toLayer(
     // The IPs are tried on throwaway probe sessions; the chat is only touched once one works.
     // The free allowance belongs to the stored account, not to the IP: probing a fresh exit with the same auth.json
     // answers "free usage limit" again, which is why a hunt alone burns IP after IP and never resumes the chat. This
-    // is the Reset limit sequence (stop, archive the session, rotate, start) plus "continue" to the waiting chats, so
-    // a limit that arrives on its own is answered exactly like the button.
+    // is the Reset limit sequence (stop, archive the session, rotate, start) plus a hidden resume, so a limit that
+    // arrives on its own is answered exactly like the button without putting "continue" in the chat.
     const limitFlow = (sessionID: string) =>
-      guarded("resetting the limit",
+      guarded("recovering from the free limit",
         Effect.gen(function* () {
           const started = Date.now()
+          autoStatus("free limit reached, changing the IP…")
           yield* stopService
           const archived = yield* Effect.promise(() => archiveAuth().catch(() => false))
           // The hunt probes with the CLI itself, so the fresh session is what gets tested: an IP that answers "limit"
           // is rejected and the next one is tried, instead of handing the chat an exit that is already spent.
           const cli = yield* desktopCli.resolve
-          const net = yield* Effect.tryPromise(() => huntIp(cli.command))
+          // A limit is always proved on a temporary chat, even in fast mode.
+          const net = yield* Effect.tryPromise(() => huntIp(cli.command, true))
           if (!net.ok) {
             // Nothing worked; the service still has to come back so the chat can be answered by hand.
             yield* startService
@@ -138,19 +140,19 @@ export const infiniteHandlers = InfiniteRpcs.toLayer(
           const seconds = ((Date.now() - started) / 1000).toFixed(1)
           const note = archived ? "Session saved and removed. " : ""
           if (!chats.length) {
-            autoStatus(`${note}new IP ${net.ip ?? ""} works in ${seconds}s, no chat to continue`, true)
+            autoStatus(`${note}new IP ${net.ip ?? ""} works in ${seconds}s, no chat to resume`, true)
             return { ...net, message: `${note}${net.message}` }
           }
-          autoStatus(`${note}new IP ${net.ip ?? ""} works, sending "continue" to ${chats.length} chat(s)…`)
+          autoStatus(`${note}new IP ${net.ip ?? ""} works, resuming ${chats.length} chat(s)…`)
           const results = yield* Effect.promise(() =>
             Promise.all(chats.map((id) => resumeSession(id).catch(() => false))),
           )
           const sent = results.filter(Boolean).length
-          console.info(`[auto-rotate] ${chats.length} chat(s) continued in ${seconds}s (${sent} sent)`)
+          console.info(`[auto-rotate] ${chats.length} chat(s) resumed in ${seconds}s (${sent} resumed)`)
           autoStatus(
             sent === chats.length
-              ? `${note}new IP ${net.ip ?? ""} in ${seconds}s, "continue" sent to ${sent} chat(s)`
-              : `${note}new IP ${net.ip ?? ""} in ${seconds}s, "continue" sent to ${sent} of ${chats.length} chat(s)`,
+              ? `${note}new IP ${net.ip ?? ""} in ${seconds}s, ${sent} chat(s) resumed`
+              : `${note}new IP ${net.ip ?? ""} in ${seconds}s, ${sent} of ${chats.length} chat(s) resumed`,
             true,
           )
           return { ...net, message: `${note}${net.message}` }

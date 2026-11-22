@@ -10,6 +10,7 @@ import { useLanguage } from "@/runtime/i18n/language"
 import { useSettings } from "@/settings/model"
 import { useWorkspaceLocation } from "@/workspaces/location"
 import { useTabs } from "@/shell/tabs/tabs"
+import { autoRotate } from "@/shell/infinite-state"
 import type { SessionModel } from "@/session/model"
 import { sessionTreeIDs } from "@/session/requests/session-request-tree"
 import { useServerSDK } from "@/runtime/server/client"
@@ -210,6 +211,7 @@ export function createTimelineController(input: { session: TimelineSessionSource
     pendingInputIDs,
     queuedCompactionIDs,
     turnDiffs: settings.general.showTurnDiffs,
+    hideFreeLimit: autoRotate,
   })
 
   const errorMessage = (cause: unknown) =>

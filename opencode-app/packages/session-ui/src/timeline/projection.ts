@@ -93,6 +93,8 @@ export type TimelineProjectionInput = {
   queuedCompactionIDs?: readonly string[]
   turnDiffs?: boolean
   previousRows?: TimelineRow.TimelineRow[]
+  /** Auto-rotate answers a free limit itself, so its error row is not shown while it is on. */
+  hideFreeLimit?: boolean
 }
 
 export function createTimelineProjection(input: TimelineProjectionInput) {
@@ -111,7 +113,9 @@ export function createTimelineProjection(input: TimelineProjectionInput) {
     input.turnDiffs,
   )
 
-  const rows = reuseTimelineRows(input.previousRows, projection.rows)
+  const rows = reuseTimelineRows(input.previousRows, projection.rows).filter(
+    (row) => !(input.hideFreeLimit && Predicate.isTagged(row, "Error") && row.kind === "free-limit"),
+  )
   const rowByKey = new Map(rows.map((row) => [TimelineRow.key(row), row] as const))
   const messageRowIndex = new Map<string, number>()
   const messageLastRowIndex = new Map<string, number>()
@@ -150,6 +154,8 @@ export function createReactiveTimelineProjection(input: {
   queuedCompactionIDs?: Accessor<readonly string[]>
   /** Summarize each finished turn's changed files after it. */
   turnDiffs?: Accessor<boolean>
+  /** Auto-rotate answers a free limit itself, so its error row is hidden while it is on. */
+  hideFreeLimit?: Accessor<boolean>
 }) {
   const sessionMessageByID = createMemo(
     () => new Map(input.sessionMessages().map((message) => [message.id, message] as const)),
@@ -213,7 +219,9 @@ export function createReactiveTimelineProjection(input: {
   })
 
   const rows = createMemo((previous: TimelineRow.TimelineRow[] | undefined) =>
-    reuseTimelineRows(previous, projection().rows),
+    reuseTimelineRows(previous, projection().rows).filter(
+      (row) => !(input.hideFreeLimit?.() && Predicate.isTagged(row, "Error") && row.kind === "free-limit"),
+    ),
   )
 
   const rowByKey = createMemo(() => new Map(rows().map((row) => [TimelineRow.key(row), row] as const)))
