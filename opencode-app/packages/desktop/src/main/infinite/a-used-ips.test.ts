@@ -36,8 +36,8 @@ test("a failover chain is normalised: known modes only, deduplicated, without th
   expect(I.getOptions().chain).toBe("TOR,PROXY")
 })
 
-test("Auto-rotate attempts are kept as a whole number from 1 to 50", async () => {
-  const cases: [number, number][] = [[25, 25], [99, 50], [0, 1], [3.6, 4], [Number.NaN, 10]]
+test("Auto-rotate attempts are kept as a whole number from 15 to 50", async () => {
+  const cases: [number, number][] = [[25, 25], [99, 50], [0, 15], [3.6, 15], [14, 15], [15, 15], [Number.NaN, 15]]
   for (const [given, kept] of cases) {
     await I.setOptions({ ...I.getOptions(), attempts: given })
     expect(I.getOptions().attempts).toBe(kept)

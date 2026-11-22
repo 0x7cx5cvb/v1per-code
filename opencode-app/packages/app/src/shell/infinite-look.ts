@@ -27,6 +27,8 @@ const KEY_TEXT = "infinite-text-color"
 const KEY_RAINBOW = "infinite-rainbow"
 const KEY_COMPOSER_COLOR = "infinite-composer-color"
 const KEY_COMPOSER_OPACITY = "infinite-composer-opacity"
+const KEY_RECOVERY_COLOR = "infinite-recovery-color"
+const KEY_RECOVERY_OPACITY = "infinite-recovery-opacity"
 export type RainbowTarget = "text" | "background"
 
 const read = (key: string) => {
@@ -99,6 +101,51 @@ export function setComposerOpacity(value: number) {
   paintComposer()
 }
 
+/** The color of the box that says the IP is changing, or "" for the theme's danger color. */
+export const getRecoveryColor = () => {
+  const value = read(KEY_RECOVERY_COLOR) ?? ""
+  return /^#[0-9a-f]{6}$/i.test(value) ? value : ""
+}
+
+/** How much of the changing-IP box stays visible, 0 (invisible) to 100. */
+export const getRecoveryOpacity = () => {
+  const value = Number(read(KEY_RECOVERY_OPACITY) ?? 100)
+  return Number.isFinite(value) ? Math.min(100, Math.max(0, Math.round(value))) : 100
+}
+
+function paintRecovery() {
+  const root = document.documentElement
+  const color = getRecoveryColor()
+  const opacity = getRecoveryOpacity()
+  if (!color && opacity === 100) {
+    root.style.removeProperty("--infinite-recovery-bg")
+    root.style.removeProperty("--infinite-recovery-border")
+    return
+  }
+  const base = color || "var(--v2-state-bg-danger)"
+  const border = color || "var(--v2-state-border-danger)"
+  const mix = (value: string) =>
+    opacity === 100 ? value : `color-mix(in srgb, ${value} ${opacity}%, transparent)`
+  root.style.setProperty("--infinite-recovery-bg", mix(base))
+  root.style.setProperty("--infinite-recovery-border", mix(border))
+}
+
+export function setRecoveryColor(color: string) {
+  try {
+    if (/^#[0-9a-f]{6}$/i.test(color)) localStorage.setItem(KEY_RECOVERY_COLOR, color)
+    else localStorage.removeItem(KEY_RECOVERY_COLOR)
+  } catch {}
+  paintRecovery()
+}
+
+export function setRecoveryOpacity(value: number) {
+  const next = Number.isFinite(value) ? Math.min(100, Math.max(0, Math.round(value))) : 100
+  try {
+    localStorage.setItem(KEY_RECOVERY_OPACITY, String(next))
+  } catch {}
+  paintRecovery()
+}
+
 // One color for every text weight; undefined gives the theme's colors back.
 function paintText(color: string | undefined) {
   const root = document.documentElement
@@ -120,6 +167,7 @@ export function setTextColor(color: string) {
 /** Paints the stored image (or removes it) and re-reads the surface colors, which change with the theme. */
 export function applyBackground() {
   paintComposer()
+  paintRecovery()
   const root = document.documentElement
   const { image, opacity } = getBackground()
   for (const name of SURFACES) root.style.removeProperty(name)
@@ -239,6 +287,7 @@ function tickRainbow() {
 export function initLook() {
   if (observer) return
   paintComposer()
+  paintRecovery()
   applyBackground()
   paintText(getTextColor() || undefined)
   observer = new MutationObserver(() => applyBackground())

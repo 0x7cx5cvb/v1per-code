@@ -508,7 +508,7 @@ the file to an issue.
 
 **Get it.** It is attached to the [latest release](https://gitlab.com/jekooo/opencode-infinite/-/releases/permalink/latest) as a link, because it is too big (about 268 MiB, 281 MB) for a release file. Direct link: `https://gitlab.com/jekooo/opencode-infinite/-/releases/permalink/latest/downloads/OpenCode-Infinite-Desktop.exe`. Check it against the SHA-256 below before you run it.
 
-SHA-256: `4f9309a480e5f8f5e51704509cd484ea53f1797fb6144e408efac588dc512241`
+SHA-256: `d29526a4653b1923fd166f77c4b837fc4b189404aafb3da93f0c15b9548e5b10`
 
 **Which CLI it runs.** The shell does not need to run its own CLI: at start it looks for `OPENCODE_DESKTOP_CLI_BINARY` (a full path), then the official app's `...\Programs\ai.opencode.desktop\resources\opencode-cli.exe`, then the newest version the official updater staged in `%APPDATA%\ai.opencode.desktop\cli\`, and if none of those is an official build it downloads one from `opencode.ai` for the version the official feed announces. The version is read by running `--version` on the candidate, never from a version file that may belong to a binary the path no longer points at, and an override that does not answer stops the start with a log line instead of quietly running something else. `OPENCODE_DESKTOP_CLI_AUTO=0` disables the search. See the 2.60.20 to 2.60.22 notes for why this exists.
 

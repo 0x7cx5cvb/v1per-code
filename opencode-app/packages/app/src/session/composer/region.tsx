@@ -635,6 +635,10 @@ export function ActiveSessionComposerRegion(props: {
                 role="status"
                 aria-live="polite"
                 class="mx-auto flex w-full items-center justify-center rounded-lg border border-v2-state-border-danger bg-v2-state-bg-danger px-3 py-2 text-sm text-v2-state-fg-danger"
+                style={{
+                  "background-color": "var(--infinite-recovery-bg, var(--v2-state-bg-danger))",
+                  "border-color": "var(--infinite-recovery-border, var(--v2-state-border-danger))",
+                }}
               >
                 {recoveryDetail()}
               </div>
