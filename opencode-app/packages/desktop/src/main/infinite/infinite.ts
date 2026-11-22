@@ -81,10 +81,13 @@ type Saved = {
   warpEngine: "auto" | "client" | "builtin"
 }
 let saved: Saved | undefined
-const HUNT_DEFAULT = 10
-/** IPs one Auto-rotate may try: a whole number from 1 to 50, the default when missing or invalid. */
+const HUNT_DEFAULT = 15
+const HUNT_MIN = 15
+/** IPs one Auto-rotate may try: a whole number from 15 to 50, the default when missing or invalid. */
 const attemptsOf = (value: unknown) =>
-  typeof value === "number" && Number.isFinite(value) ? Math.min(50, Math.max(1, Math.round(value))) : HUNT_DEFAULT
+  typeof value === "number" && Number.isFinite(value)
+    ? Math.min(50, Math.max(HUNT_MIN, Math.round(value)))
+    : HUNT_DEFAULT
 const MODES: Mode[] = ["WARP", "TOR", "PROXY", "SOCKS", "ROUTE64", "MULLVAD", "WINDSCRIBE"]
 
 function load(): Saved {
@@ -592,7 +595,7 @@ async function newWarpRegistration(): Promise<Connected> {
   dropGateTunnels()
   await warp("registration", "delete")
   // The delete returns before the daemon lets go; wait until `registration show` stops answering.
-  for (let i = 0; i < 15 && (await warp("registration", "show")).ok; i++) await sleep(300)
+  for (let i = 0; i < 15 && (await warp("registration", "show")).ok; i++) await sleep(100)
   return connect() // creates the new registration, with the back-off, before connecting
 }
 
@@ -1134,7 +1137,7 @@ const probing = new Set<string>()
  * account, model and proxy, so an IP that answers here is one the chat can use. (A standalone CLI process was tested
  * first, but it kept meeting the limit on IPs where the service answered, because it runs its own server.)
  */
-export async function probeIp(command: readonly string[], model = PROBE_MODEL) {
+export async function probeIp(command: readonly string[], model = PROBE_MODEL): Promise<"ok" | "limit" | "failed" | "retry"> {
   const sidecar = SidecarCredentials.get()
   if (!sidecar) return probeCli(command, model)
   const base = sidecar.url
@@ -1175,6 +1178,9 @@ export async function probeIp(command: readonly string[], model = PROBE_MODEL) {
         return error ? [error] : []
       })
       if (errors.some((error) => /free-limit/.test(error.type ?? "") || PROBE_LIMIT.test(error.message ?? ""))) return "limit"
+      // The tunnel just changed under the probe; the same IP is usually fine on the next request.
+      if (errors.some((error) => /transport/.test(error.type ?? "") || /ECONNRESET|ECONNREFUSED|network error/i.test(error.message ?? "")))
+        return "retry"
       if (errors.length) return "failed"
       const text = list
         .flatMap((item) => ((item as { content?: { type?: string; text?: string }[] })?.content ?? []))
@@ -1286,8 +1292,13 @@ async function hunt(command: readonly string[], forceProbe = false, model?: stri
     const probeStart = Date.now()
     // Two answers in a row, not one: shared WARP IPs often have a single free message left, which one probe spends,
     // and the chat's "continue" then meets the limit (seen 3 times out of 3 in a live run).
-    const first = await probeIp(command, model)
-    const state = first === "ok" ? await probeIp(command, model) : first
+    let state = await probeIp(command, model)
+    // A connection reset is the tunnel changing, not a spent IP: retry it once before spending an attempt.
+    if (state === "retry") {
+      await sleep(700)
+      state = await probeIp(command, model)
+      if (state === "retry") state = "failed"
+    }
     console.info(`[auto-rotate] try ${attempt} ${net.ip}: ${state} (probe ${((Date.now() - probeStart) / 1000).toFixed(1)}s)`)
     if (state === "ok") return { ...net, message: `${net.message} - works after ${attempt} ${attempt === 1 ? "try" : "tries"}` }
     if (state === "limit" && mode === "WARP" && warpTunnel && (await warp("status")).ok) {

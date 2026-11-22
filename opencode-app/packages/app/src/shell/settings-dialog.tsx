@@ -1077,13 +1077,13 @@ function FastField() {
 // How many IPs one Auto-rotate tries before it gives up (see infinite.ts hunt). Saved when the field is left.
 function AttemptsField() {
   const infinite = usePlatform().infinite
-  const [attempts, setAttempts] = createSignal(10)
+  const [attempts, setAttempts] = createSignal(15)
   onMount(() => void infinite?.getOptions().then((options) => setAttempts(options.attempts)))
 
   const save = async (value: string) => {
     const options = await infinite?.getOptions()
     if (!options) return
-    // The main process clamps it to 1-50; the field shows what was really kept.
+    // The main process clamps it to 15-50; the field shows what was really kept.
     const kept = await infinite?.setOptions({ ...options, attempts: Number(value) })
     if (kept) setAttempts(kept.attempts)
   }
@@ -1092,7 +1092,7 @@ function AttemptsField() {
     <label class="flex items-center gap-2 text-12-regular text-v2-text-text-muted">
       <input
         type="number"
-        min="1"
+        min="15"
         max="50"
         class={field.replace("w-full", "w-20")}
         value={attempts()}
@@ -1141,7 +1141,7 @@ function BasicSection() {
 
       <Card
         title="Auto-rotate attempts"
-        hint="How many new IPs Auto-rotate tries, each checked on a temporary session, before it stops and tells you. More attempts find a free IP more often but can take longer. 1 to 50, default 10."
+        hint="How many new IPs Auto-rotate tries, each checked on a temporary session, before it stops and tells you. More attempts find a free IP more often but can take longer. 15 to 50, default 15."
       >
         <AttemptsField />
       </Card>

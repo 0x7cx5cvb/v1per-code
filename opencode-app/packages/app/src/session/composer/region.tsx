@@ -20,7 +20,7 @@ import { showToast } from "@/shell/notifications/toast"
 import { errorMessage } from "@/shell/layout/helpers"
 import { useLocal } from "@/providers/models/selection"
 import { usePlatform } from "@/runtime/platform/platform"
-import { autoRotate, recovering, recoveryMessage, setRecoveryMessage } from "@/shell/infinite-state"
+import { autoRotate, recovering, recoveryMessage, setRecoveryMessage, verboseStatus } from "@/shell/infinite-state"
 import { uuid } from "@opencode/util/uuid"
 import { contextItemKey } from "@/composer/schema"
 import type { QuoteSource } from "@/composer/quote-source"
@@ -585,6 +585,23 @@ export function ActiveSessionComposerRegion(props: {
     return props.session.data.info()?.outcome
   }
 
+  // The chat shows a short "changing IP" line with the red notice under it. The exit address is only repeated when
+  // Settings → Advanced has long descriptions on; otherwise the attempt counter is all the detail it needs.
+  const recoveryTitle = () => (language.locale().startsWith("es") ? "Cambiando IP…" : "Changing IP…")
+  const recoveryDetail = () => {
+    const message = recoveryMessage().trim()
+    if (verboseStatus()) return message
+    const attempt = /attempt\s+(\d+)\s*\/\s*(\d+)/i.exec(message)
+    if (attempt) {
+      return language.locale().startsWith("es")
+        ? `Intento ${attempt[1]} de ${attempt[2]}`
+        : `Attempt ${attempt[1]} of ${attempt[2]}`
+    }
+    return language.locale().startsWith("es")
+      ? "Límite gratuito alcanzado. Probando otra IP…"
+      : "Free limit reached. Trying another IP…"
+  }
+
   return (
     <SessionComposerRegion
       controller={props.model.region}
@@ -605,13 +622,22 @@ export function ActiveSessionComposerRegion(props: {
       above={
         <Show when={!missing() && !props.session.data.isChild()}>
           <Show when={recovering()}>
-            <div
-              role="status"
-              aria-live="polite"
-              class="mx-auto mb-2 flex w-full items-center justify-center gap-2 rounded-lg border border-v2-state-border-danger bg-v2-state-bg-danger px-3 py-2 text-sm text-v2-state-fg-danger"
-            >
-              <span class="inline-block size-2 animate-pulse rounded-full bg-v2-state-fg-danger" />
-              {recoveryMessage()}
+            <div class="mx-auto mb-2 w-full space-y-1.5">
+              <div
+                role="status"
+                aria-live="polite"
+                class="flex items-center justify-center gap-2 text-sm font-medium text-v2-text-text-base"
+              >
+                <span class="inline-block size-2 animate-pulse rounded-full bg-v2-state-fg-danger" />
+                {recoveryTitle()}
+              </div>
+              <div
+                role="status"
+                aria-live="polite"
+                class="mx-auto flex w-full items-center justify-center rounded-lg border border-v2-state-border-danger bg-v2-state-bg-danger px-3 py-2 text-sm text-v2-state-fg-danger"
+              >
+                {recoveryDetail()}
+              </div>
             </div>
           </Show>
           <SessionComposerLane>
