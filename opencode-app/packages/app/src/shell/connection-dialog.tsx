@@ -59,22 +59,6 @@ export function ConnectionDialog(props: { autostart?: boolean }) {
     await refresh()
   }
 
-  // Installing needs the user's yes and, on Windows, administrator permission.
-  const install = async (row: Row) => {
-    if (!infinite || state.busy) return
-    const plan = await infinite.toolPlan("WARP")
-    if (plan.installed) return refresh()
-    const yes = window.confirm(
-      `WARP is not installed.\n\nInstall it now from ${plan.url} (signed by ${plan.publisher})? Windows will ask for administrator permission.`,
-    )
-    if (!yes) return
-    setState({ busy: true, ok: true, message: `Installing ${row.label}…` })
-    const done = await infinite.toolInstall("WARP", true).catch((error) => ({ ok: false, message: String(error) }))
-    setState({ busy: false, ok: done.ok, message: done.message })
-    await refresh()
-    if (done.ok) await fix(true)
-  }
-
   onMount(() => {
     void refresh().then(() => {
       if (props.autostart) void fix(true)
@@ -121,11 +105,6 @@ export function ConnectionDialog(props: { autostart?: boolean }) {
                     <Show when={row.state === "ready" && state.mode !== row.id}>
                       <button type="button" class={chip} disabled={state.busy} onClick={() => void use(row)}>
                         Use
-                      </button>
-                    </Show>
-                    <Show when={row.state === "install"}>
-                      <button type="button" class={chip} disabled={state.busy} onClick={() => void install(row)}>
-                        Install
                       </button>
                     </Show>
                     <Show when={row.state === "setup"}>

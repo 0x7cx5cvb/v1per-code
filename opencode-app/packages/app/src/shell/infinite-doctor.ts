@@ -30,10 +30,22 @@ export async function diagnose(infinite: Infinite): Promise<Row[]> {
     infinite.getOptions(),
     infinite.route64Status(),
   ])
+  // WARP has two engines. Built in (or Automatic) ships with the app and never needs an installation; only an explicit
+  // Cloudflare-app choice can be unavailable, and that is a settings problem, not something to install from here.
+  const warpRow: Row =
+    options.warpEngine === "client"
+      ? warp.installed
+        ? { id: "WARP", label: LABELS.WARP, state: "ready", detail: "Cloudflare app selected. Its proxy on port 40000.", advanced: false }
+        : {
+            id: "WARP",
+            label: LABELS.WARP,
+            state: "setup",
+            detail: "Cloudflare app selected but not installed. Switch to Built into OpenCode in Settings, Advanced.",
+            advanced: false,
+          }
+      : { id: "WARP", label: LABELS.WARP, state: "ready", detail: "Built into OpenCode. Nothing to install.", advanced: false }
   return [
-    warp.installed
-      ? { id: "WARP", label: LABELS.WARP, state: "ready", detail: "Installed. The fastest option.", advanced: false }
-      : { id: "WARP", label: LABELS.WARP, state: "install", detail: "Not installed. One click installs it (Windows asks for permission).", advanced: false },
+    warpRow,
     { id: "TOR", label: LABELS.TOR, state: "ready", detail: "Included in the app. Slower, a good fallback.", advanced: false },
     { id: "NONE", label: LABELS.NONE, state: "ready", detail: "Your own connection, no proxy.", advanced: false },
     options.custom
@@ -112,7 +124,8 @@ function busyText(message: string) {
 function plain(message: string) {
   const text = message.trim().replace(/\.$/, "")
   if (!text) return "no answer"
-  if (/warp-cli not found/i.test(text)) return "the Cloudflare app is not installed and the built-in tunnel is unavailable"
+  if (/warp is not available|warp-cli not found/i.test(text))
+    return "WARP is unavailable: the Cloudflare app is not installed and the built-in tunnel is missing"
   if (/does not answer|not answering/i.test(text)) return "it started but nothing came back"
   if (/could not create a warp registration/i.test(text)) return "Cloudflare refused a new registration for now"
   if (/tor/i.test(text) && /not|fail|missing/i.test(text)) return "Tor could not start"

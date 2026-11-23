@@ -25,6 +25,7 @@ import {
 } from "../infinite/infinite"
 import { voiceTyping } from "../infinite/dictate"
 import { install, plan } from "../infinite/install"
+import { wireResult } from "../infinite/ipc-result"
 import { bringUpRoute64, importRoute64, removeRoute64, route64Status } from "../infinite/route64"
 import { BackgroundService, customChannelFile, registrationFile } from "../service/background-service"
 import { DesktopCli } from "../service/desktop-cli"
@@ -197,25 +198,25 @@ export const infiniteHandlers = InfiniteRpcs.toLayer(
 
     return InfiniteRpcs.of({
       InfiniteGetMode: () => Effect.sync(getMode),
-      InfiniteSetMode: ({ mode }) => setModeFlow(mode),
-      InfiniteResetLimit: resetFlow,
-      InfiniteRestoreSession: restoreFlow,
+      InfiniteSetMode: ({ mode }) => setModeFlow(mode).pipe(Effect.map(wireResult)),
+      InfiniteResetLimit: () => resetFlow().pipe(Effect.map(wireResult)),
+      InfiniteRestoreSession: () => restoreFlow().pipe(Effect.map(wireResult)),
       InfiniteAutoRotate: ({ sessionID }) => Effect.sync(() => trigger("limit reached", sessionID)),
       InfiniteFetchList: ({ url }) => Effect.promise(() => fetchList(url)),
-      InfiniteDictate: () => Effect.promise(voiceTyping),
-      InfiniteClearBurned: () => Effect.promise(clearBurned),
-      InfiniteCheckIp: () => Effect.promise(checkIp),
+      InfiniteDictate: () => Effect.promise(voiceTyping).pipe(Effect.map(wireResult)),
+      InfiniteClearBurned: () => Effect.promise(clearBurned).pipe(Effect.map(wireResult)),
+      InfiniteCheckIp: () => Effect.promise(checkIp).pipe(Effect.map(wireResult)),
       InfiniteGetOptions: () => Effect.sync(getOptions),
       InfiniteSetOptions: (options) =>
         Effect.promise(() =>
           setOptions({ ...options, warpEngine: warpEngineOf(options.warpEngine) }).then(getOptions),
         ),
       InfiniteToolPlan: ({ tool }) => Effect.promise(() => plan(tool)),
-      InfiniteToolInstall: ({ tool, confirmed }) => Effect.promise(() => install(tool, confirmed)),
+      InfiniteToolInstall: ({ tool, confirmed }) => Effect.promise(() => install(tool, confirmed)).pipe(Effect.map(wireResult)),
       InfiniteRoute64Import: ({ text }) => Effect.promise(() => importRoute64(text)),
       InfiniteRoute64Status: () => Effect.promise(route64Status),
-      InfiniteRoute64Up: () => Effect.promise(bringUpRoute64),
-      InfiniteRoute64Remove: () => Effect.promise(removeRoute64),
+      InfiniteRoute64Up: () => Effect.promise(bringUpRoute64).pipe(Effect.map(wireResult)),
+      InfiniteRoute64Remove: () => Effect.promise(removeRoute64).pipe(Effect.map(wireResult)),
     })
   }),
 )

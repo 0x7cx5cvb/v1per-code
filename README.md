@@ -5,7 +5,7 @@ Infinite gets a new exit IP and carries on in the same chat.
 
 ## OpenCode Desktop Infinite (recommended on Windows)
 
-**`OpenCode-Infinite-Desktop.exe`** is the OpenCode desktop app (v2.2.23) with the
+**`OpenCode-Infinite-Desktop.exe`** is the OpenCode desktop app (v2.2.24) with the
 tools built in: one installer, no launcher, no terminal. A bar at the bottom of
 the window controls everything.
 
@@ -13,7 +13,7 @@ the window controls everything.
 
 - **Many routes, only for OpenCode:** Auto (WARP when it works, otherwise direct) and None by default; with Advanced mode also WARP, Tor (bundled), Proxy, SOCKS5, Route64 (WireGuard), Mullvad and Windscribe. Your browser and other apps stay direct, and the exit IP is shown in the bar.
 - **Reset limit:** one click gets a new IP after "You've used today's free messages".
-- **Auto-rotate:** when the free limit stops the chat, it changes the IP, tests it on a temporary session, and sends `continue` to your chat once an IP works (up to 10 tries).
+- **Auto-rotate:** when the free limit stops the chat, it changes the IP, tests it on a temporary session, and resumes the chat silently once an IP works (15 tries by default, up to 50).
 - **Providers:** DeepAI is in the provider list next to the others.
 - **Looks:** the Rainbow and pastel themes, one text color for any theme, and your own background image.
 - **Updates:** the app's update button installs the new Infinite build from this repository, so the bar is kept.
@@ -33,9 +33,9 @@ VPN Gate, which the desktop app does not.
 
 | File | Platform | What it is | Version |
 |---|---|---|---|
-| `OpenCode-Infinite-Desktop.exe` | Windows 10 / 11 (x64) | **The desktop app.** Installer of OpenCode (v2.2.23) with a bottom bar: Auto, None, WARP, Tor, Proxy, SOCKS5, Route64, Mullvad and Windscribe, Reset limit, Auto-rotate and three Settings tabs. Tor is bundled. See [section 14](#14-opencode-desktop-infinite) | 2.2.23 |
-| `OpenCode Infinite.bat` | Windows 10 / 11 (x64, ARM64, x86 limited) | Full launcher: WARP, Tor (portable), WireGuard (through wireproxy), VPN Gate (OpenVPN), proxies, IP hunt, deep reset, updates, 7 languages; single-instance lock that checks PID, start time, executable and .bat path | 2.60.22 |
-| `opencode-infinite.sh` | Linux (bash; Ubuntu 24.04 with apt; also dnf, pacman and zypper) | Full, including the desktop app, except the Windows-only items. See [Linux: what is different](#linux-what-is-different) | linux-0.4.7 |
+| `OpenCode-Infinite-Desktop.exe` | Windows 10 / 11 (x64) | **The desktop app.** Installer of OpenCode (v2.2.24) with a bottom bar: Auto, None, WARP, Tor, Proxy, SOCKS5, Route64, Mullvad and Windscribe, Reset limit, Auto-rotate and three Settings tabs. Tor is bundled. See [section 14](#14-opencode-desktop-infinite) | 2.2.24 |
+| `OpenCode Infinite.bat` | Windows 10 / 11 (x64, ARM64, x86 limited) | Full launcher: WARP, Tor (portable), WireGuard (through wireproxy), VPN Gate (OpenVPN), proxies, IP hunt, deep reset, updates, 7 languages; single-instance lock that checks PID, start time, executable and .bat path | 2.60.23 |
+| `opencode-infinite.sh` | Linux (bash; Ubuntu 24.04 with apt; also dnf, pacman and zypper) | Full, including the desktop app, except the Windows-only items. See [Linux: what is different](#linux-what-is-different) | linux-0.4.9 |
 
 The sections marked **Windows only** below are not on Linux.
 
@@ -502,13 +502,13 @@ the file to an issue.
 
 ## 14. OpenCode Desktop (Infinite)
 
-`OpenCode-Infinite-Desktop.exe` is the OpenCode desktop app (v2.2.23) with the launcher's tools built in, so you pick the exit IP from the app itself. No launcher is needed.
+`OpenCode-Infinite-Desktop.exe` is the OpenCode desktop app (v2.2.24) with the launcher's tools built in, so you pick the exit IP from the app itself. No launcher is needed.
 
 ![OpenCode Desktop with the Infinite bar](images/08-desktop.webp)
 
 **Get it.** It is attached to the [latest release](https://gitlab.com/jekooo/opencode-infinite/-/releases/permalink/latest) as a link, because it is too big (about 268 MiB, 281 MB) for a release file. Direct link: `https://gitlab.com/jekooo/opencode-infinite/-/releases/permalink/latest/downloads/OpenCode-Infinite-Desktop.exe`. Check it against the SHA-256 below before you run it.
 
-SHA-256: `d29526a4653b1923fd166f77c4b837fc4b189404aafb3da93f0c15b9548e5b10`
+SHA-256: `183dddcac685d7d727061a8d1ffa34fca24ecd0ffe80de2c410983ad688b58b1`
 
 **Which CLI it runs.** The shell does not need to run its own CLI: at start it looks for `OPENCODE_DESKTOP_CLI_BINARY` (a full path), then the official app's `...\Programs\ai.opencode.desktop\resources\opencode-cli.exe`, then the newest version the official updater staged in `%APPDATA%\ai.opencode.desktop\cli\`, and if none of those is an official build it downloads one from `opencode.ai` for the version the official feed announces. The version is read by running `--version` on the candidate, never from a version file that may belong to a binary the path no longer points at, and an override that does not answer stops the start with a log line instead of quietly running something else. `OPENCODE_DESKTOP_CLI_AUTO=0` disables the search. See the 2.60.20 to 2.60.22 notes for why this exists.
 
@@ -585,9 +585,17 @@ The `opencode-infinite` start screen replaces the normal one.
 
 ## Versions and status
 
-**Latest version:** launcher 2.60.22 (`.bat`), Linux script 0.4.8.
-**OpenCode Desktop (Infinite build):** 2.2.23, installer `OpenCode-Infinite-Desktop.exe` ([section 14](#14-opencode-desktop-infinite)).
-**Latest published release:** 2.60.21 (2026-11-22). **Previous:** 2.60.20 (2026-11-22).
+**Latest version:** launcher 2.60.23 (`.bat`), Linux script 0.4.9.
+**OpenCode Desktop (Infinite build):** 2.2.24, installer `OpenCode-Infinite-Desktop.exe` ([section 14](#14-opencode-desktop-infinite)).
+**Latest published release:** 2.60.23 (2026-11-23). **Previous:** 2.60.22 (2026-11-22).
+
+### 2.60.23
+
+- **First start no longer fails with `Desktop IPC handler failed` (desktop 2.2.24).** A startup check could send an `ip` key with an `undefined` value; the IPC schema accepts an absent key but rejects that, and the window showed a handler error until it was reopened. Every IPC result now drops an empty `ip`, and the bar retries its first calls while the main process finishes wiring.
+- **WARP works without Cloudflare WARP installed (desktop 2.2.24).** The bar, Auto and the Connection dialog no longer offer to install the client: Automatic and Built into OpenCode run the bundled tunnel. An explicit Cloudflare-app choice also falls back to the tunnel when the client is missing. Verified on 2.2.24: `wireproxy` started, the door on 18120 answered, and the trace returned an IPv6 exit with `warp=on`.
+- **`.bat` Auto crash fixed.** `T_WV_TLS` had literal parentheses expanded inside an `if ( ... )` block, which closed it early and exited 255; the two quoted `%PSX%` calls in `:auto_pick` and `:is_admin` were unquoted. Unexpected Auto failures now print `Auto failed, see launcher.log`.
+- **`.sh` WARP is optional.** It no longer offers or installs WARP in `ensure_deps`; Auto uses Tor or a proxy when `warp-cli` is absent, and the status/preset paths say so.
+- Versions: `.bat` 2.60.23, `.sh` 0.4.9, desktop 2.2.24. Installer SHA-256 `183dddcac685d7d727061a8d1ffa34fca24ecd0ffe80de2c410983ad688b58b1`.
 
 ### 2.60.22
 

@@ -15,7 +15,7 @@ type Result = { ok: boolean; message: string; ip?: string }
 
 const modes: { id: Choice; label: string; title: string }[] = [
   { id: "AUTO", label: "Auto", title: "WARP when it works, otherwise a direct connection. Installs nothing." },
-  { id: "WARP", label: "WARP", title: "Cloudflare WARP proxy. Asks before installing WARP." },
+  { id: "WARP", label: "WARP", title: "Cloudflare WARP, built into OpenCode. Nothing to install." },
   { id: "TOR", label: "Tor", title: "Tor network. Changes exit node on rotation." },
   { id: "PROXY", label: "Proxy", title: "Your proxy list, or the free list when it is empty." },
   { id: "SOCKS", label: "SOCKS5", title: "Your SOCKS5 servers, reached through a local bridge. Needs a list in Settings." },
@@ -80,25 +80,42 @@ export function InfiniteBar() {
     writeFlag(SHOW_ALL_KEY, next ? "1" : "0")
   }
 
+  // The window can load before the main-process handlers finish wiring on a first launch. A first call that fails for
+  // that reason is retried instead of surfacing "Desktop IPC handler failed" over the chat.
+  const initial = async <T,>(work: () => Promise<T>, tries = 3): Promise<T | undefined> => {
+    try {
+      return await work()
+    } catch (error) {
+      if (tries <= 1) {
+        console.warn("[infinite] a startup call did not answer", error)
+        return undefined
+      }
+      await new Promise((resolve) => setTimeout(resolve, 400))
+      return initial(work, tries - 1)
+    }
+  }
+
   onMount(() => {
     initLook()
-    void infinite?.getMode().then((current) => {
-      setMode(current)
-      setSelected(current)
-    })
-    void infinite?.getOptions().then((options) => setAuto(options.auto))
-    void infinite?.checkIp().then(setResult)
-    // The doctor (panel, first run or watchdog) changed the connection: show the new mode and IP.
+    if (!infinite) return
     const refresh = () => {
-      void infinite?.getMode().then((current) => {
+      void initial(() => infinite.getMode()).then((current) => {
+        if (!current) return
         setMode(current)
         setSelected(current)
       })
-      void infinite?.checkIp().then(setResult)
+      void initial(() => infinite.checkIp()).then((checked) => checked && setResult(checked))
     }
+    void initial(() => infinite.getMode()).then((current) => {
+      if (!current) return
+      setMode(current)
+      setSelected(current)
+    })
+    void initial(() => infinite.getOptions()).then((options) => options && setAuto(options.auto))
+    void initial(() => infinite.checkIp()).then((checked) => checked && setResult(checked))
     window.addEventListener("infinite-connection", refresh)
     // First run: set the connection up on its own and show what was found. Never again after that.
-    if (infinite && readFlag(SETUP_KEY) !== "1") {
+    if (readFlag(SETUP_KEY) !== "1") {
       writeFlag(SETUP_KEY, "1")
       dialog.show(() => <ConnectionDialog autostart />)
     }
@@ -107,8 +124,8 @@ export function InfiniteBar() {
     let lastHeal = 0
     const timer = setInterval(() => {
       if (busy()) return
-      void infinite?.checkIp().then((checked) => {
-        if (busy()) return
+      void initial(() => infinite.checkIp()).then((checked) => {
+        if (busy() || !checked) return
         setResult(checked)
         // Auto-rotate owns the chosen mode: the doctor switching to Tor in the middle of a limit recovery is what
         // used to leave WARP "connected" but never answering. Only heal when the user runs without Auto-rotate.
@@ -157,18 +174,9 @@ export function InfiniteBar() {
       return applied
     })
 
-  // Only the Cloudflare client has to be installed. The built-in tunnel ships inside the app, so choosing WARP with
-  // the engine set to built-in (or automatic) connects without a question or an administrator prompt.
-  const needsCloudflareClient = async () => {
-    const options = await infinite!.getOptions()
-    // Built in or Automatic both run the bundled tunnel, so there is nothing to install and nothing to ask. Only an
-    // explicit Cloudflare-app choice needs the client. No probe here: it would hold the one-action lock that the
-    // automatic rotation needs.
-    return options.warpEngine === "client"
-  }
-
-  // A missing client is installed only after the user says yes; installing needs administrator rights.
-  const ensureInstalled = async (tool: "WARP" | "WIREGUARD", name: string): Promise<boolean> => {
+  // WARP never asks to install: the tunnel ships inside the app and the Cloudflare app is only used when it is already
+  // there. WireGuard is the one tool Route64 may need, so it keeps its confirmation.
+  const ensureInstalled = async (tool: "WIREGUARD", name: string): Promise<boolean> => {
     const plan = await infinite!.toolPlan(tool)
     if (plan.installed) return true
     const yes = window.confirm(
@@ -184,15 +192,11 @@ export function InfiniteBar() {
     return installed.ok
   }
 
-  // Auto: WARP if it is installed and connects, otherwise a direct connection. It never installs WARP.
+  // Auto: WARP when it connects, otherwise a direct connection. WARP is built in, so there is nothing to install and
+  // a missing Cloudflare app simply means the bundled tunnel is used.
   const autoConnect = async () => {
     if (busy()) return
     setSelected("AUTO")
-    const options = await infinite!.getOptions()
-    if (options.warpEngine === "client") {
-      const warp = await infinite!.toolPlan("WARP")
-      if (!warp.installed) return apply("NONE", "None (the Cloudflare app is not installed)")
-    }
     setBusy(true)
     setResult({ ok: true, message: "Checking the connection (Auto)…" })
     try {
@@ -214,7 +218,6 @@ export function InfiniteBar() {
     if (busy()) return
     try {
       if (item.id === "AUTO") return await autoConnect()
-      if (item.id === "WARP" && (await needsCloudflareClient()) && !(await ensureInstalled("WARP", "WARP"))) return
       if (item.id === "ROUTE64") {
         if (!(await ensureInstalled("WIREGUARD", "WireGuard"))) return
         // Without a config the tunnel cannot start; say so here instead of failing inside the service.

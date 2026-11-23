@@ -5,12 +5,20 @@ import type { Platform } from "@/runtime/platform/platform"
 type Infinite = NonNullable<Platform["infinite"]>
 
 // A computer described by what it has; setMode answers ok only for the modes in `works`, and every call is recorded.
-function computer(input: { mode?: string; warp?: boolean; socks?: string; custom?: string; works: string[]; direct?: boolean }) {
+function computer(input: {
+  mode?: string
+  warp?: boolean
+  engine?: "auto" | "builtin" | "client"
+  socks?: string
+  custom?: string
+  works: string[]
+  direct?: boolean
+}) {
   const tried: string[] = []
   const infinite = {
     getMode: async () => input.mode ?? "NONE",
     checkIp: async () => (input.direct ? { ok: true, ip: "1.1.1.1", message: "" } : { ok: false, message: "down" }),
-    getOptions: async () => ({ socks: input.socks ?? "", custom: input.custom ?? "" }),
+    getOptions: async () => ({ socks: input.socks ?? "", custom: input.custom ?? "", warpEngine: input.engine ?? "auto" }),
     route64Status: async () => ({ imported: false, up: false }),
     toolPlan: async () => ({ installed: input.warp === true }),
     setMode: async (mode: string) => {
@@ -32,7 +40,13 @@ test("from scratch: WARP first, then Tor, and direct as the last resort", async 
   const warp = computer({ warp: true, works: ["WARP"] })
   expect((await fixConnection(warp.infinite, () => undefined, true)).mode).toBe("WARP")
 
-  const noWarp = computer({ warp: false, works: ["TOR"] })
+  // The built-in tunnel ships with the app: WARP is usable even when the Cloudflare client is absent.
+  const builtin = computer({ warp: false, works: ["WARP"] })
+  expect((await fixConnection(builtin.infinite, () => undefined, true)).mode).toBe("WARP")
+  expect(builtin.tried).toEqual(["WARP"])
+
+  // Only an explicit Cloudflare-app choice can make WARP unavailable.
+  const noWarp = computer({ warp: false, engine: "client", works: ["TOR"] })
   expect((await fixConnection(noWarp.infinite, () => undefined, true)).mode).toBe("TOR")
   expect(noWarp.tried).toEqual(["TOR"])
 
@@ -49,8 +63,8 @@ test("a dead current mode is retried first, and the user's own lists come before
 })
 
 test("when nothing connects, the outcome says why", async () => {
-  const pc = computer({ works: [] })
+  const pc = computer({ engine: "client", works: [] })
   const outcome = await fixConnection(pc.infinite, () => undefined, true)
   expect(outcome.ok).toBe(false)
-  expect(outcome.message).toContain("Tor: no")
+  expect(outcome.message).toContain("Tor could not connect: no")
 })

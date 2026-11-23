@@ -2,7 +2,7 @@
 # OpenCode Infinite for Linux: the Windows launcher's flow in bash.
 # Egress WARP / TOR / PROXY / NONE, target IP hunt, probe, resume when a limit stops the chat.
 # Needs: bash 4.3+, curl, node + opencode. Optional: warp-cli, tor, privoxy, jq (menus in other languages).
-VERSION="linux-0.4.8"
+VERSION="linux-0.4.9"
 REPO="https://gitlab.com/jekooo/opencode-infinite"
 REPO_RAW="https://gitlab.com/jekooo/opencode-infinite/-/raw/main"
 
@@ -634,7 +634,7 @@ auto_chain(){
 egress_up(){
   local t0; PROXY_URL=""; t0=$(date +%s%3N)
   case $EGRESS in
-    WARP) warp_up && PROXY_URL="http://127.0.0.1:$PROXY_PORT";;
+    WARP) method_installed WARP || { log 'WARP is not installed'; return 1; }; warp_up && PROXY_URL="http://127.0.0.1:$PROXY_PORT";;
     TOR) tor_start && PROXY_URL="http://127.0.0.1:$TOR_HTTP_PORT";;
     PROXY) proxy_pick;;
     *) return 0;;
@@ -645,7 +645,7 @@ egress_up(){
 }
 egress_rotate(){ # one new route for the current egress; 0 when it is up
   case $EGRESS in
-    WARP) warp_rotate && PROXY_URL="http://127.0.0.1:$PROXY_PORT";;
+    WARP) method_installed WARP || { log 'WARP is not installed'; return 1; }; warp_rotate && PROXY_URL="http://127.0.0.1:$PROXY_PORT";;
     TOR) tor_rotate && PROXY_URL="http://127.0.0.1:$TOR_HTTP_PORT";;
     PROXY) proxy_pick;;
     *) return 1;;
@@ -1145,9 +1145,10 @@ install_opencode(){ # npm into ~/.local first, then the official installer; neit
   say err "opencode could not be installed. Log: $INSTALL_LOG"; return 1
 }
 ensure_deps(){ # installs what is missing, each step on its own: a failed step never stops the next one
-  local m want=() warp_need=0 priv_new=0 did=0
+  # WARP is optional. The launcher never installs it: without it, Auto simply uses Tor or a proxy, exactly like the
+  # desktop app uses its built-in tunnel without asking for the Cloudflare client.
+  local m want=() priv_new=0 did=0
   m=$(pkg_mgr)
-  command -v warp-cli >/dev/null || warp_need=1
   command -v curl >/dev/null || want+=(curl)
   command -v tor >/dev/null || [ "$TOR_AUTO_INSTALL" = 0 ] || want+=(tor)
   command -v privoxy >/dev/null || [ "$TOR_AUTO_INSTALL" = 0 ] || { want+=(privoxy); priv_new=1; }
@@ -1157,22 +1158,21 @@ ensure_deps(){ # installs what is missing, each step on its own: a failed step n
   command -v xdg-user-dir >/dev/null || want+=(xdg-user-dirs)
   local oc_need=0 what
   find_real_opencode || oc_need=1
-  if [ "$warp_need" = 1 ] || [ ${#want[@]} -gt 0 ] || [ "$oc_need" = 1 ]; then
+  if [ ${#want[@]} -gt 0 ] || [ "$oc_need" = 1 ]; then
     # v2.60.1: ask before anything is installed. Auto and quiet runs never install on their own.
-    what="${want[*]}"; [ "$warp_need" = 1 ] && what="WARP $what"; [ "$oc_need" = 1 ] && what="$what opencode"
+    what="${want[*]}"; [ "$oc_need" = 1 ] && what="$what opencode"
     if [ "$OPT_AUTO" = 1 ] || [ "${OPT_QUIET:-0}" = 1 ]; then say warn "missing, not installed in auto or quiet mode: ${what# }"; return 0; fi
     if ! confirm "Install what is missing: ${what# }?"; then say warn "skipped, nothing installed: ${what# }"; return 0; fi
   fi
-  if [ "$warp_need" = 1 ] || [ ${#want[@]} -gt 0 ]; then
+  if [ ${#want[@]} -gt 0 ]; then
     did=1
-    if [ -z "$m" ]; then say err "no apt, dnf, pacman or zypper here. Install by hand: WARP ${want[*]}"
+    if [ -z "$m" ]; then say err "no apt, dnf, pacman or zypper here. Install by hand: ${want[*]}"
     elif sudo_ok; then
       say warn "installing what is missing. Keep this window open. Log: $INSTALL_LOG"
       pkg_refresh
       if [ ${#want[@]} -gt 0 ]; then pkg_install "${want[@]}" || say err 'some packages failed. The log has the details.'; fi
       if [ "$priv_new" = 1 ] && command -v systemctl >/dev/null; then with_tty "${SUDO[@]}" systemctl disable --now privoxy >>"$INSTALL_LOG" 2>&1; fi
-      if [ "$warp_need" = 1 ]; then install_warp; fi
-    else say err "no sudo for this user. Install by hand: WARP ${want[*]}"; fi
+    else say err "no sudo for this user. Install by hand: ${want[*]}"; fi
   fi
   if ! find_real_opencode; then did=1; say warn 'installing opencode...'; install_opencode; fi
   if [ "$SETUP_DONE" != 1 ] && find_real_opencode; then apply_setup; fi
@@ -1190,6 +1190,9 @@ connect_setup(){
   menu "$(tx 'Connect with opencode')" ''
   [ "$MRES" -ge 0 ] && [ "$MRES" -lt 5 ] || return 0
   OC_EGRESS_DEFAULT=${opts[MRES]}; EGRESS=$OC_EGRESS_DEFAULT; [ "$EGRESS" = ASK ] && EGRESS=NONE
+  if [ "$OC_EGRESS_DEFAULT" = WARP ] && ! method_installed WARP; then
+    say warn 'WARP is not installed. It is optional: Auto will use Tor or a proxy, and you can install WARP yourself later.'
+  fi
   OC_REAL=""; OC_LINK=""
   find_real_opencode
   if [ -z "$OC_REAL" ]; then say err "opencode was not found. Install it first: npm i -g opencode-ai"; pause; return 0; fi
@@ -1409,6 +1412,10 @@ auto_home(){ auto_run || pause; OPT_AUTO=0; }  # back to the menu: questions are
 preset_run(){
   local m=${1^^}; shift
   case $m in WARP|TOR|PROXY) ;; *) say err "unknown route: $m (use warp, tor or proxy)"; return 2;; esac
+  if [ "$m" = WARP ] && ! method_installed WARP; then
+    say err 'WARP is not installed. It is optional; use tor or proxy, or install Cloudflare WARP yourself.'
+    return 1
+  fi
   [ "$SETUP_DONE" = 1 ] || { say err 'Connect with opencode first (Commands menu).'; return 1; }
   EGRESS=$m; OC_MODE_DEFAULT=CLI; OPT_AUTO=0; ROUTE_READY=0
   if [ "$NEWIP" = 1 ]; then egress_new || { say err "no new route on $m."; return 1; }
@@ -1441,11 +1448,11 @@ method_help(){
     PROXY) echo 'A free HTTP proxy list. Nothing to install.';;
   esac
 }
-# install_method <WARP|TOR>: Enter on a missing route. Installs only with sudo -n (no password prompt).
+# install_method <WARP|TOR>: Enter on a missing route. WARP is never installed by the launcher; Tor only with sudo -n.
 install_method(){
   local had_privoxy
   case $1 in
-    WARP) sudo_ok && install_warp;;
+    WARP) say warn 'WARP is optional and is not installed by this launcher. Install Cloudflare WARP yourself if you want it.'; pause; return 0;;
     TOR) had_privoxy=$(command -v privoxy)
          if sudo_ok; then pkg_refresh; pkg_install tor privoxy
            [ -z "$had_privoxy" ] && command -v systemctl >/dev/null && with_tty "${SUDO[@]}" systemctl disable --now privoxy >>"$INSTALL_LOG" 2>&1
@@ -1454,7 +1461,7 @@ install_method(){
   if method_installed "$1"; then say ok "$1 is installed."; else say err "$1 was not installed. Log: $INSTALL_LOG"; fi
   pause
 }
-# status_menu: which routes are installed and the last measured time of each. Enter on a missing one installs it
+# status_menu: which routes are installed and the last measured time of each. Enter installs the optional Tor tools; WARP is never installed here
 status_menu(){
   local -a names=(WARP TOR PROXY); local m st ms
   while :; do

@@ -494,7 +494,12 @@ const warpDirect = async () => {
     if (status.ok && /Status update: Connected/i.test(status.out) && (await reachable(WARP_PROXY))) return false
     return WarpDirect.available()
   }
-  if (engine === "client") return false
+  if (engine === "client") {
+    // The choice names the app, but a missing or stopped app must not leave WARP dead: the bundled tunnel still ships
+    // with the build, so use it instead of asking for an installation.
+    if ((await warp("status")).ok) return false
+    return WarpDirect.available()
+  }
   // Auto: the installed app when it answers, the built-in tunnel otherwise.
   if ((await warp("status")).ok) return false
   return WarpDirect.available()
@@ -545,7 +550,11 @@ async function connect(): Promise<Connected> {
       ? { ok: true, ip: found.ip, loc: found.loc, message: "WARP active (built in)" }
       : { ok: false, message: "The built-in WARP tunnel started but does not answer." }
   }
-  if (!(await warp("status")).ok) return { ok: false, message: "warp-cli not found (is Cloudflare WARP installed?)." }
+  if (!(await warp("status")).ok)
+    return {
+      ok: false,
+      message: "WARP is not available: the Cloudflare app is not installed and the built-in tunnel is missing.",
+    }
   // A rotation that lost its new registration (or a fresh install) leaves WARP unable to connect: make one first.
   if (!(await ensureRegistration()))
     return { ok: false, message: "Could not create a WARP registration (Cloudflare is refusing new ones for now)." }
@@ -1081,7 +1090,8 @@ export async function checkIp(): Promise<Result> {
   const last = known[mode]
   // While a rotation holds the lock the network is down on purpose. Reporting a failure here makes the window's
   // watchdog "heal" the connection and restart the service in the middle of the rotation, which is what broke it.
-  if (locked) return { ok: true, ip: last, message: autoNote || "changing the IP…" }
+  if (locked)
+    return { ok: true, ...(last ? { ip: last } : {}), message: autoNote || "changing the IP…" }
   return last ? { ok: false, ip: last, message: "not answering right now" } : { ok: false, message: "connecting…" }
 }
 

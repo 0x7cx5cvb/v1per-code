@@ -2,7 +2,7 @@
 setlocal EnableExtensions
 title opencode-infinity
 REM ============================================================
-REM  OpenCode launcher  (v2.60.22)
+REM  OpenCode launcher  (v2.60.23)
 REM  Multi-egress (WARP / TOR / free HTTP) + dependency bootstrap
 REM  + auto-resume.
 REM  v2.22 - v2.29: every fixed bug carries an inline "REM v2.2x:"
@@ -665,7 +665,7 @@ set "T_WP_FAIL=%%C_WARN%%  [warp] WARP does not answer on 127.0.0.1:%%PROXY_PORT
 set "T_WB_START=  [warp] port %%PROXY_PORT%% speaks SOCKS5 only: starting the HTTP bridge on 127.0.0.1:%%PROXY_BR_PORT%% ^> SOCKS5 127.0.0.1:%%PROXY_PORT%%."
 set "T_WB_FAIL=%%C_WARN%%  [warp] the HTTP bridge did not start on 127.0.0.1:%%PROXY_BR_PORT%%. Its log: %%STATE_DIR%%\warp_bridge.log%%C_RST%%"
 set "T_WV_OK=%%C_OK%%  [warp] tunnel verified through %%PROXY%%: warp=%%WV_FLAG%%, exit IP %%WV_IP%%.%%C_RST%%"
-set "T_WV_TLS=%%C_WARN%%  [warp] this egress reaches the trace over HTTP but not the gateway over TLS (SSL handshake failed). Rotating instead of launching into an error.%%C_RST%%"
+set "T_WV_TLS=%%C_WARN%%  [warp] this egress reaches the trace over HTTP but not the gateway over TLS: SSL handshake failed. Rotating instead of launching into an error.%%C_RST%%"
 set "T_WV_FAIL=%%C_WARN%%  [warp] the trace through %%PROXY%% did not report warp=on - got warp=%%WV_FLAG%% and ip=%%WV_IP%%. Checked twice. Next: warp-cli status, then restart the WARP service.%%C_RST%%"
 set "T_WB_REFUSE=%%C_WARN%%  [warp] not starting OpenCode on the real IP. Start the launcher with --allow-direct to allow it.%%C_RST%%"
 set "T_249=  [proxy] process-only: %%ACTIVE_PROXY%%"
@@ -920,7 +920,7 @@ REM path) would reach launcher.log in clear and the support report masks no free
 set "LOG_ARGS=redacted"
 set "LOG_OSV="
 for /f "tokens=*" %%v in ('ver') do if not defined LOG_OSV set "LOG_OSV=%%v"
-call :log "start v2.60.22 args=[%LOG_ARGS%] cwd=%CD% arch=%PROCESSOR_ARCHITECTURE% %LOG_OSV%" boot
+call :log "start v2.60.23 args=[%LOG_ARGS%] cwd=%CD% arch=%PROCESSOR_ARCHITECTURE% %LOG_OSV%" boot
 REM v2.30: one official copy. Setup copies this file to STATE_DIR\app and the opencode
 REM command runs that copy. A duplicate (a second download, "(1)") hands over to it, or
 REM replaces it when it is the newer one.
@@ -3181,6 +3181,8 @@ call :now_cs
 set "AUTO_T0=%NOW_CS%"
 call :auto_connect >>"%AUTO_LOG%" 2>&1
 if not errorlevel 1 goto :auto_ok
+REM A parse error or a killed helper is not a plain "did not connect" (exit 1): say it instead of retrying in silence.
+if errorlevel 2 call :auto_unexpected %errorlevel%
 REM v2.60 (A3): this method did not connect: take the next one of the chain (every 3rd failure waits 5 s first).
 :auto_next
 set /a AUTO_FAILS+=1
@@ -3269,7 +3271,7 @@ REM (WARP 5 s, PROXY 8 s, TOR 120 s). A method counts as installed when its prog
 REM The times and the Tor folder are shared by every window, so they live in the base folder, not in STATE_DIR.
 :auto_pick
 set "OC_EGRESS_DEFAULT="
-for /f "usebackq delims=" %%M in (`"%PSX%" -NoProfile -Command "$s=$env:LOCALAPPDATA+'\opencode-infinite';$t=@{WARP=5000;PROXY=8000;TOR=120000}; foreach($m in @($t.Keys)){ $f=Join-Path $s ('method_'+$m+'.ms'); if(Test-Path -LiteralPath $f){ $v=0; if([int]::TryParse((Get-Content -LiteralPath $f -Raw).Trim(),[ref]$v)){ $t[$m]=$v } } }; $w=$false; foreach($b in @($env:ProgramFiles,${env:ProgramFiles(x86)},$env:ProgramW6432,$env:LOCALAPPDATA)){ if($b -and (Test-Path -LiteralPath (Join-Path $b 'Cloudflare\Cloudflare WARP\warp-cli.exe'))){ $w=$true } }; $tor=$false; $td=Join-Path $s 'tor'; if(Test-Path -LiteralPath $td){ if(Get-ChildItem -LiteralPath $td -Recurse -Filter tor.exe -ErrorAction SilentlyContinue | Select-Object -First 1){ $tor=$true } }; $ok=@{PROXY=$true;WARP=$w;TOR=$tor}; $t.Keys | Where-Object { $ok[$_] } | Sort-Object { $t[$_] } | Select-Object -First 1"`) do set "OC_EGRESS_DEFAULT=%%M"
+for /f "usebackq delims=" %%M in (`%PSX% -NoProfile -Command "$s=$env:LOCALAPPDATA+'\opencode-infinite';$t=@{WARP=5000;PROXY=8000;TOR=120000}; foreach($m in @($t.Keys)){ $f=Join-Path $s ('method_'+$m+'.ms'); if(Test-Path -LiteralPath $f){ $v=0; if([int]::TryParse((Get-Content -LiteralPath $f -Raw).Trim(),[ref]$v)){ $t[$m]=$v } } }; $w=$false; foreach($b in @($env:ProgramFiles,${env:ProgramFiles(x86)},$env:ProgramW6432,$env:LOCALAPPDATA)){ if($b -and (Test-Path -LiteralPath (Join-Path $b 'Cloudflare\Cloudflare WARP\warp-cli.exe'))){ $w=$true } }; $tor=$false; $td=Join-Path $s 'tor'; if(Test-Path -LiteralPath $td){ if(Get-ChildItem -LiteralPath $td -Recurse -Filter tor.exe -ErrorAction SilentlyContinue | Select-Object -First 1){ $tor=$true } }; $ok=@{PROXY=$true;WARP=$w;TOR=$tor}; $t.Keys | Where-Object { $ok[$_] } | Sort-Object { $t[$_] } | Select-Object -First 1"`) do set "OC_EGRESS_DEFAULT=%%M"
 if not defined OC_EGRESS_DEFAULT set "OC_EGRESS_DEFAULT=WARP"
 call :log "auto picks %OC_EGRESS_DEFAULT% (fastest installed)" boot
 exit /b 0
@@ -3292,6 +3294,14 @@ REM v2.60 (A3): the only console lines of auto: short and plain, also written to
 :asay
 call :log "%~1" auto
 echo   %~1
+exit /b 0
+
+REM An unexpected :auto_connect failure (parse error, killed helper) prints one clear line; Auto keeps its normal chain.
+:auto_unexpected
+call :log "auto: unexpected failure (errorlevel %~1)" auto
+if defined AUTO_UNEXP exit /b 0
+set "AUTO_UNEXP=1"
+call :asay "Auto failed, see launcher.log"
 exit /b 0
 
 REM v2.43: RPX = proxy handed to the child (user:pass@ hidden), RAUTH = auth.json present (yes/no).
@@ -4406,7 +4416,7 @@ goto :node_msi
 REM v2.60.4: the winget and MSI installers run elevated by themselves, so they run only in an administrator window.
 :is_admin
 set "IS_ADMIN=0"
-for /f "usebackq delims=" %%a in (`"%PSX%" -NoProfile -Command "([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)" `) do if /i "%%a"=="True" set "IS_ADMIN=1"
+for /f "usebackq delims=" %%a in (`%PSX% -NoProfile -Command "([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)" `) do if /i "%%a"=="True" set "IS_ADMIN=1"
 exit /b 0
 :node_winget
 call :msg %T_169%
@@ -7669,7 +7679,7 @@ function Hue-Rgb([double]$h) {
 $Langs = @('en', 'es', 'fr', 'de', 'pt', 'it', 'tr', 'ru')
 $LangBase = if ($env:OC_LANG_BASE) { $env:OC_LANG_BASE } else { 'https://gitlab.com/jekooo/opencode-infinite/-/raw/main/langs' }
 # a cached language file is refreshed when it was downloaded by another launcher version (its .ver file)
-$LangVer = '2.60.22'
+$LangVer = '2.60.23'
 # T looks a text up in the selected language; no entry means the English text is shown. Leading
 # icons and spaces are kept. Tf fills {0} {1} after translating. OC_TUI_I18N_DUMP=<file> lists the misses.
 $script:TrCache = @{}
@@ -9089,7 +9099,7 @@ function New-Report {
   $total = 6
   & $A 'OpenCode Infinite - support report'
   & $A ('Generated   ' + (Get-Date).ToString('o'))
-  & $A 'Launcher    v2.60.22'
+  & $A 'Launcher    v2.60.23'
   & $A ('File        ' + $Self)
   try { $fi = Get-Item -LiteralPath $Self; & $A ('Size/date   ' + $fi.Length + ' bytes, ' + $fi.LastWriteTime.ToString('s')); & $A ('SHA-256     ' + (Get-FileHash -LiteralPath $Self -Algorithm SHA256).Hash) } catch { }
   & $A 'Personal data (user name, PC name, e-mails, tokens, passwords, and by default public IPs) is removed from this file. Read it before sharing.'
@@ -9284,7 +9294,7 @@ function Menu-Main {
     @{ L = ($script:I.back + ' Back'); C = 10; H = 'Return to the home screen.' },
     @{ L = ($script:I.err + ' Exit'); C = 6; H = 'Close the launcher.' })
   $head = Header-Lines
-  $r = Show-Menu 'OpenCode' $items ('v2.60.22   ' + $Repo) $head 0
+  $r = Show-Menu 'OpenCode' $items ('v2.60.23   ' + $Repo) $head 0
   if ($r -eq -1) { exit 10 }
   exit $items[$r].C
 }
@@ -9491,7 +9501,7 @@ function Home-Loop {
       $head += ''
     }
     if ($script:Notice) { $head += (P (Style $script:Notice[0]) ($script:I.warn + ' ' + (T $script:Notice[1]))); $head += ''; $script:Notice = $null }
-    $r = Show-Menu 'Main menu' $items ('v2.60.22   ' + $Self) $head $pos $true
+    $r = Show-Menu 'Main menu' $items ('v2.60.23   ' + $Self) $head $pos $true
     if ($r -eq -1) { continue }
     $pos = $r
     Log ('home -> ' + $acts[$r])

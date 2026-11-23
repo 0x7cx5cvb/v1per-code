@@ -537,7 +537,7 @@ function WarpEngineSection() {
         next === "builtin"
           ? "Built-in tunnel selected. Pick WARP in the bottom bar to use it."
           : next === "client"
-            ? "Cloudflare app selected. It must be installed."
+            ? "Cloudflare app selected. It is used when installed; otherwise the built-in tunnel is used."
             : "Saved. The app is used when it is installed, the tunnel otherwise.",
       )
     } catch (error) {
@@ -552,7 +552,7 @@ function WarpEngineSection() {
           each={[
             { id: "auto" as const, title: "Automatic", hint: "The Cloudflare app when it is installed, the built-in tunnel otherwise." },
             { id: "builtin" as const, title: "Built into OpenCode", hint: "Nothing to install: the tunnel registers itself and changes the IP on rotation." },
-            { id: "client" as const, title: "Cloudflare app", hint: "Uses the installed WARP client and its proxy on port 40000." },
+            { id: "client" as const, title: "Cloudflare app", hint: "Uses the installed WARP client and its proxy on port 40000; falls back to the built-in tunnel if it is absent." },
           ]}
         >
           {(option) => (
