@@ -2,7 +2,7 @@
 setlocal EnableExtensions
 title opencode-infinity
 REM ============================================================
-REM  OpenCode launcher  (v2.60.23)
+REM  OpenCode launcher  (v2.60.24)
 REM  Multi-egress (WARP / TOR / free HTTP) + dependency bootstrap
 REM  + auto-resume.
 REM  v2.22 - v2.29: every fixed bug carries an inline "REM v2.2x:"
@@ -589,7 +589,7 @@ set "T_171=    winget failed - trying the MSI installer from nodejs.org..."
 set "T_172=    downloading %%NODE_MSI_URL%% ..."
 set "T_173=    direct download failed - retrying through the Windows proxy settings..."
 set "T_174=    installing..."
-set "T_175=  opencode update available: %%OCUPD_CUR%% -^> %%OCUPD_LAT%%"
+set "T_175=  opencode update available: %%OCUPD_CUR%% to %%OCUPD_LAT%%"
 set "T_176=  It closes every running opencode process first."
 set "T_177=  [update] npm i -g @opencode/cli@latest"
 set "T_178=  [update] official standalone build %%OCUPD_LAT%%"
@@ -612,7 +612,7 @@ set "T_194=%%C_WARN%%  [*] the bundle unpacked but tor.exe was not found in "%%T
 set "T_195=  [tor] a Tor is already running on :%%TOR_SOCKS_PORT%% - using it as it is."
 set "T_196=  [tor] starting tor (hidden window, log: "%%OC_TORLOG%%")..."
 set "T_197=%%C_WARN%%  [*] tor could not be started - see "%%OC_TORERR%%" and "%%OC_TORLOG%%".%%C_RST%%"
-set "T_198=  [tor] starting the built-in HTTP-^>SOCKS bridge on :%%TOR_HTTP_PORT%% (no Privoxy needed)..."
+set "T_198=  [tor] starting the built-in HTTP to SOCKS bridge on :%%TOR_HTTP_PORT%% (no Privoxy needed)..."
 set "T_199=  [tor] bootstrapping, up to %%TOR_BOOTSTRAP_WAIT%%s (the first run takes longer)..."
 set "T_200=  [tor] Tor is up and routing through the bridge."
 set "T_201=  [tor] still not up after %%TOR_BOOTSTRAP_WAIT%%s."
@@ -630,7 +630,7 @@ set "T_212=  exit IP: %%CUR%%"
 set "T_213=  no new IP after %%ROTATE_TRIES_MAX%% tries, launching on the current one."
 set "T_214=  [note] opencode log not found: "%%LOGFILE%%""
 set "T_215=         auto-detect stays off until the log appears."
-set "T_216=  OpenCode desktop update available: %%DVER%% -^> %%OCA_VER%%"
+set "T_216=  OpenCode desktop update available: %%DVER%% to %%OCA_VER%%"
 set "T_217=  It closes every OpenCode process first, the app and its service included."
 set "T_218=  downloading the OpenCode desktop installer %%OCA_VER%%, about 250 MB..."
 set "T_219=  [*] checksum mismatch - the download is not the official file."
@@ -662,7 +662,7 @@ set "T_244=  [*] the auth.json copy did not verify - tokens are left in place."
 set "T_245=  [*] could not copy auth.json - tokens are left in place."
 set "T_246=  [*] no archive folder for this reset - auth.json is left in place."
 set "T_WP_FAIL=%%C_WARN%%  [warp] WARP does not answer on 127.0.0.1:%%PROXY_PORT%%. Checked: HTTP through the port with curl, and SOCKS5 with socks5h. Next: warp-cli status, then warp-cli connect.%%C_RST%%"
-set "T_WB_START=  [warp] port %%PROXY_PORT%% speaks SOCKS5 only: starting the HTTP bridge on 127.0.0.1:%%PROXY_BR_PORT%% ^> SOCKS5 127.0.0.1:%%PROXY_PORT%%."
+set "T_WB_START=  [warp] port %%PROXY_PORT%% speaks SOCKS5 only: starting the HTTP bridge on 127.0.0.1:%%PROXY_BR_PORT%% to SOCKS5 127.0.0.1:%%PROXY_PORT%%."
 set "T_WB_FAIL=%%C_WARN%%  [warp] the HTTP bridge did not start on 127.0.0.1:%%PROXY_BR_PORT%%. Its log: %%STATE_DIR%%\warp_bridge.log%%C_RST%%"
 set "T_WV_OK=%%C_OK%%  [warp] tunnel verified through %%PROXY%%: warp=%%WV_FLAG%%, exit IP %%WV_IP%%.%%C_RST%%"
 set "T_WV_TLS=%%C_WARN%%  [warp] this egress reaches the trace over HTTP but not the gateway over TLS: SSL handshake failed. Rotating instead of launching into an error.%%C_RST%%"
@@ -920,7 +920,7 @@ REM path) would reach launcher.log in clear and the support report masks no free
 set "LOG_ARGS=redacted"
 set "LOG_OSV="
 for /f "tokens=*" %%v in ('ver') do if not defined LOG_OSV set "LOG_OSV=%%v"
-call :log "start v2.60.23 args=[%LOG_ARGS%] cwd=%CD% arch=%PROCESSOR_ARCHITECTURE% %LOG_OSV%" boot
+call :log "start v2.60.24 args=[%LOG_ARGS%] cwd=%CD% arch=%PROCESSOR_ARCHITECTURE% %LOG_OSV%" boot
 REM v2.30: one official copy. Setup copies this file to STATE_DIR\app and the opencode
 REM command runs that copy. A duplicate (a second download, "(1)") hands over to it, or
 REM replaces it when it is the newer one.
@@ -1021,7 +1021,7 @@ if defined OPT_AUTO (
   if defined OPT_NOPROBE set "PROBE=0"
   if defined OPT_NOUPDATE set "UPDATE_CHECK=0"
   if not defined OPT_VERBOSE set "CONSOLE_MODE=quiet"
-  call :log "auto: folder=%CD% egress=%OC_EGRESS_DEFAULT%" boot
+  call :log "auto: folder=%CD% egress=%%OC_EGRESS_DEFAULT%%" boot
   REM Same road as a preset: the lock check runs, then :ps_go skips the update prompt.
   goto :ps_locked
 )
@@ -1069,6 +1069,7 @@ if defined OPT_AUTO goto :folder_ok
 REM Once per start: check the repo for a newer launcher. Silent when
 REM nothing to do or offline; asks before ever replacing this file.
 if "%UPDATE_CHECK%"=="1" if /i not "%UPDATE_ASK%"=="never" call :self_update
+if defined OC_UPD_HAND exit /b 0
 
 REM ============================================================
 REM  00) HOME SCREEN (v2.29) and quick start
@@ -2416,10 +2417,6 @@ REM after a short backoff; the chat resumes with --continue. More than 2 crashes
 REM minutes stop the launcher instead of restarting OpenCode in a loop. Limits and the
 REM watcher still rotate the IP as before.
 :crash_retry
-REM A database from another OpenCode, or one cut off mid-write, fails the
-REM bootstrap with "Database is not empty and has no session table" before any
-REM session can start: no IP in the world fixes that. Move the file aside once
-REM and start clean. The old file is kept, never deleted.
 call :db_quarantine
 if defined DBFIXED (
   set "CRASH_STREAK=0"
@@ -2435,9 +2432,27 @@ if defined CRASH_LAST_S call :crash_age
 set "CRASH_LAST_S=%CRASH_NOW%"
 set /a CRASH_STREAK+=1
 call :log "opencode crashed: code %EC% streak %CRASH_STREAK% egress=%EGRESS%" run
-if %CRASH_STREAK% GTR 2 goto REM Detects the foreign-database bootstrap failure in the run log, then renames
-REM opencode.db and its sidecars with a timestamp. Sets DBFIXED=1 when the file
-REM is gone, so :crash_retry relaunches at once instead of counting a crash streak.
+if %CRASH_STREAK% GTR 2 goto :crash_stop
+if /i "%EGRESS%"=="NONE" goto :eof
+set /a CRASH_WAIT=CRASH_STREAK*2
+call :msg %T_350%
+set /a CRASH_PING=CRASH_WAIT+1
+ping -n %CRASH_PING% 127.0.0.1 >nul
+set "RESUME=1"
+set "COLD=0"
+set "CRASH_RETRY=1"
+goto :eof
+:crash_stop
+if defined OPT_AUTO (set "CRASH_STREAK=0" & goto :eof)
+set "CRASH_STOP=1"
+call echo %T_349%
+call :pause_key
+goto :eof
+:crash_age
+set /a CRASH_AGE=CRASH_NOW-CRASH_LAST_S
+if %CRASH_AGE% LSS 0 set /a CRASH_AGE+=86400
+if %CRASH_AGE% GTR 600 set "CRASH_STREAK=0"
+goto :eof
 :db_quarantine
 set "DBFIXED="
 if not exist "%LOGFILE%" goto :eof
@@ -2451,27 +2466,6 @@ call echo %T_DBQ%
 call :log "database without a session table moved aside as opencode.db.incompatible-*" run
 goto :eof
 
-:crash_stop
-if /i "%EGRESS%"=="NONE" goto :eof
-set /a CRASH_WAIT=CRASH_STREAK*2
-call :msg %T_350%
-timeout /t %CRASH_WAIT% /nobreak >nul 2>&1
-set "RESUME=1"
-set "COLD=0"
-set "CRASH_RETRY=1"
-goto :eof
-:crash_stop
-REM v2.60 (A3): auto does not stop on a crash streak: it clears it and the caller rotates the IP (:exit_rotate).
-if defined OPT_AUTO (set "CRASH_STREAK=0" & goto :eof)
-set "CRASH_STOP=1"
-call echo %T_349%
-call :pause_key
-goto :eof
-:crash_age
-set /a CRASH_AGE=CRASH_NOW-CRASH_LAST_S
-if %CRASH_AGE% LSS 0 set /a CRASH_AGE+=86400
-if %CRASH_AGE% GTR 600 set "CRASH_STREAK=0"
-goto :eof
 :exit_rotate
 set "WHY=exit"
 
@@ -2644,7 +2638,7 @@ if errorlevel 1 (
     set "TUNNEL_WAIT=10"
     call :warp_poll BASEIP BASEFLAG
     set "TUNNEL_WAIT=%TW_PREV%"
-    if defined BASEIP set "IP=%BASEIP%"
+    if defined BASEIP call set "IP=%%BASEIP%%"
 )
 call set "HUNT_GOAL=%T_340%"
 if defined TARGET_PREFIX call set "HUNT_GOAL=%T_341%"
@@ -3195,7 +3189,7 @@ if /i "%EGRESS%"=="TOR" set "ACTIVE_PROXY=http://127.0.0.1:%TOR_HTTP_PORT%"
 if /i "%EGRESS%"=="TOR" set "TOR_TRIES=0"
 set "PROXY_ROT=0"
 set /a AUTO_M=AUTO_FAILS%%3
-if "%AUTO_M%"=="0" timeout /t 5 /nobreak >nul 2>&1
+if "%AUTO_M%"=="0" ping -n 6 127.0.0.1 >nul
 REM v2.60 (A3): once OpenCode has been open, the new connection also sends the resume message (same chat).
 if defined AUTO_STARTED set "AUTO_SENDRESUME=1"
 call :asay "Trying %EGRESS%..."
@@ -3218,7 +3212,7 @@ set /a QUOTA_STREAK=0
 set /a TOR_TRIES=0
 set /a VPN_TRIES=0
 set "PROXY_ROT=0"
-timeout /t 5 /nobreak >nul 2>&1
+ping -n 6 127.0.0.1 >nul
 if %AUTO_GIVEUPS% GEQ 2 (set "AUTO_GIVEUPS=0" & goto :auto_next)
 set "WHY=stop"
 goto :quota_rotate
@@ -3622,8 +3616,12 @@ if exist "%STATE_DIR%\chat_result.txt" del /f /q "%STATE_DIR%\chat_result.txt" >
 set "OC_CHAT_ACT=%~1"
 set "OC_EXE=%OC_CMD%"
 set "OC_STATE=%STATE_DIR%"
+set "CHAT_RC="
 "%PSX%" -NoProfile -Command "$l=Get-Content -LiteralPath $env:OCI_SELF; $i=[Array]::IndexOf($l,'#>>>OC_CHAT_PS'); $e=[Array]::IndexOf($l,'#>>>OC_ENDCHAT'); if(($i -lt 0) -or ($e -le $i)){exit 90}; Invoke-Expression (($l[($i+1)..($e-1)]) -join [Environment]::NewLine)"
-if exist "%STATE_DIR%\chat_result.txt" for /f "usebackq tokens=1* delims==" %%a in ("%STATE_DIR%\chat_result.txt") do set "CHAT_%%a=%%b"
+set "CHAT_RC=%errorlevel%"
+if "%CHAT_RC%"=="90" call :log "chat module missing from the launcher file, action %OC_CHAT_ACT% skipped" chat
+if not "%CHAT_RC%"=="0" if not "%CHAT_RC%"=="90" call :log "chat helper failed with exit code %CHAT_RC%, action %OC_CHAT_ACT%" chat
+if "%CHAT_RC%"=="0" if exist "%STATE_DIR%\chat_result.txt" for /f "usebackq tokens=1* delims==" %%a in ("%STATE_DIR%\chat_result.txt") do set "CHAT_%%a=%%b"
 exit /b 0
 
 REM What the resume sends: continue = RESUME_MSG, last = your last real message again, custom = RESUME_TEXT.
@@ -4891,7 +4889,7 @@ findstr /i /b /c:"%~1" "%WW_F%" >nul 2>&1
 if not errorlevel 1 goto :ww_ok
 set /a WW_I+=1
 if %WW_I% GEQ %~2 goto :ww_no
-timeout /t 1 /nobreak >nul 2>&1
+ping -n 2 127.0.0.1 >nul
 goto :ww_loop
 :ww_ok
 del /f /q "%WW_F%" >nul 2>&1
@@ -4970,7 +4968,7 @@ call :wcli registration new
 if not errorlevel 1 goto :rn_ok
 REM v3.1 (N80): "Old registration is still around" means the daemon has not finished
 REM tearing down. Wait for it and try once more before the operator message.
-timeout /t 5 /nobreak >nul 2>&1
+ping -n 6 127.0.0.1 >nul
 call :wcli registration new
 if errorlevel 1 goto :rn_done
 :rn_ok
@@ -5725,8 +5723,8 @@ goto :eof
 :log
 if "%LOG_ENABLED%"=="0" goto :eof
 if not exist "%STATE_DIR%" goto :eof
-setlocal EnableDelayedExpansion
 set "LM=%~1"
+setlocal EnableDelayedExpansion
 >>"%STATE_DIR%\launcher.log" echo [%DATE% %TIME%] [%OC_SID%] [%~2] !LM!
 endlocal
 REM v3.1 (N72): the log is bounded while it grows, not only at start.
@@ -6302,7 +6300,7 @@ call :proxy_ok
 if not errorlevel 1 goto :ep_probed
 if %EP_T0% GEQ %WARP_WAIT% (call echo %T_WP_FAIL% & exit /b 1)
 set /a EP_T0+=1
-timeout /t 1 /nobreak >nul 2>&1
+ping -n 2 127.0.0.1 >nul
 goto :ep_probe
 :ep_probed
 REM OpenCode (Bun) speaks HTTP only. A SOCKS5-only WARP port gets the launcher's own
@@ -6355,7 +6353,7 @@ start "" /b "%PSX%" -NoProfile -Command "$l=Get-Content -LiteralPath $env:OCI_SE
 set "OURWBRIDGE=1"
 set /a WB_TRY=0
 :wbu_wait
-timeout /t 1 /nobreak >nul 2>&1
+ping -n 2 127.0.0.1 >nul
 call :port_up %PROXY_BR_PORT%
 if not errorlevel 1 goto :wbu_ok
 set /a WB_TRY+=1
@@ -6398,13 +6396,23 @@ del /f /q "%WV_FILE%" >nul 2>&1
 if /i "%WV_FLAG%"=="plus" set "WV_FLAG=on"
 if /i "%WV_FLAG%"=="on" goto :wv_ok
 if %WV_TRY% GEQ 2 goto :wv_fail
-timeout /t 2 /nobreak >nul 2>&1
+ping -n 3 127.0.0.1 >nul
 goto :wv_try
 :wv_ok
 REM An exit that answers the trace but fails TLS to the gateway is a dead route: the chat would die seconds later
 REM with "SSL handshake failed ... net_error -202". Probe the gateway through the same proxy before launching.
+set "WV_TLS_TRY=0"
+:wv_tls_again
+set /a WV_TLS_TRY+=1
 call :wv_gateway_tls
-if errorlevel 1 (call echo %T_WV_TLS% & exit /b 1)
+if not errorlevel 1 goto :wv_tls_ok
+if %WV_TLS_TRY% LSS 2 (
+  ping -n 3 127.0.0.1 >nul
+  goto :wv_tls_again
+)
+call echo %T_WV_TLS%
+exit /b 1
+:wv_tls_ok
 if not defined OPT_AUTO call echo %T_WV_OK%
 exit /b 0
 :wv_gateway_tls
@@ -6439,10 +6447,10 @@ if defined OC_NODE_OPTIONS_SET set "NODE_OPTIONS=%OC_NODE_OPTIONS_PREV%"
 goto :eof
 
 REM - can the proxy actually carry an https request?
-REM With curl: try the HTTP proxy, then SOCKS5. Without curl: only check
-REM that the port accepts a TCP connection (the 1.5 second wait).
+REM With curl: try the HTTP proxy, then SOCKS5. Without curl: connect to the
+REM port and read the SOCKS5 greeting reply to tell SOCKS5 from HTTP.
 :proxy_ok
-REM v2.22: PROXY_KIND records WHICH form answered: http, socks or tcp.
+REM v2.22: PROXY_KIND records WHICH form answered: http or socks.
 REM :export_proxy needs it to hand opencode a URL that actually works.
 set "PROXY_KIND="
 if not "%HAVE_CURL%"=="1" goto :proxy_ok_tcp
@@ -6458,11 +6466,15 @@ exit /b 0
 set "PROXY_KIND=socks"
 exit /b 0
 
-REM TCP-only check, used when curl is missing.
+REM Port probe used when curl is missing: tells a SOCKS5 port from an HTTP one.
 :proxy_ok_tcp
-"%PSX%" -NoProfile -Command "try{$c=New-Object Net.Sockets.TcpClient;$a=$c.BeginConnect('127.0.0.1',%PROXY_PORT%,$null,$null);if(-not $a.AsyncWaitHandle.WaitOne(1500)){exit 1};$c.EndConnect($a);$c.Close();exit 0}catch{exit 1}" >nul 2>&1
+"%PSX%" -NoProfile -Command "try{$c=New-Object Net.Sockets.TcpClient;$a=$c.BeginConnect('127.0.0.1',%PROXY_PORT%,$null,$null);if(-not $a.AsyncWaitHandle.WaitOne(1500)){exit 1};$c.EndConnect($a);$s=$c.GetStream();$s.ReadTimeout=1500;$s.Write([byte[]](5,1,0),0,3);$r=-1;try{$r=$s.ReadByte()}catch{};$c.Close();if($r -eq 5){exit 2};exit 0}catch{exit 1}" >nul 2>&1
+if errorlevel 2 goto :pok_tcp_socks
 if errorlevel 1 exit /b 1
-set "PROXY_KIND=tcp"
+set "PROXY_KIND=http"
+exit /b 0
+:pok_tcp_socks
+set "PROXY_KIND=socks"
 exit /b 0
 
 REM - can this proxy URL still carry the trace request? (v2.22)
@@ -6803,6 +6815,7 @@ REM unreachable: the launcher never blocks its start on GitHub.
 
 :self_update
 call :trace upd_start
+set "OC_UPD_HAND="
 set "SU_TMP=%STATE_DIR%\upd_remote.bat"
 if exist "%SU_TMP%" del /f /q "%SU_TMP%" >nul 2>&1
 call :have_exe curl.exe
@@ -6942,8 +6955,13 @@ call :trace upd_launch
 set "OC_UPD_NEW=%SU_TMP%"
 set "OC_UPD_DST=%~f0"
 set "OC_UPD_SHA=%SU_SHA%"
-REM v2.42: start and exit share one line, so cmd has already read exit before the helper can touch this file (no timeout here).
-start "OpenCode update" "%SU_HELP%" & exit
+REM v2.42: the helper waits 2 s before touching this file; the launcher ends with exit /b and the caller leaves at once, so the terminal stays open and no line is read from the swapped file.
+set "OC_UPD_HAND=1"
+call :ui_reset
+if defined POPPED popd
+if defined OC_OLDCP chcp %OC_OLDCP% >nul 2>&1
+start "OpenCode update" "%SU_HELP%"
+exit /b 0
 :su_nofile
 call echo %T_352%
 call :pause_key
@@ -7679,7 +7697,7 @@ function Hue-Rgb([double]$h) {
 $Langs = @('en', 'es', 'fr', 'de', 'pt', 'it', 'tr', 'ru')
 $LangBase = if ($env:OC_LANG_BASE) { $env:OC_LANG_BASE } else { 'https://gitlab.com/jekooo/opencode-infinite/-/raw/main/langs' }
 # a cached language file is refreshed when it was downloaded by another launcher version (its .ver file)
-$LangVer = '2.60.23'
+$LangVer = '2.60.24'
 # T looks a text up in the selected language; no entry means the English text is shown. Leading
 # icons and spaces are kept. Tf fills {0} {1} after translating. OC_TUI_I18N_DUMP=<file> lists the misses.
 $script:TrCache = @{}
@@ -9099,7 +9117,7 @@ function New-Report {
   $total = 6
   & $A 'OpenCode Infinite - support report'
   & $A ('Generated   ' + (Get-Date).ToString('o'))
-  & $A 'Launcher    v2.60.23'
+  & $A 'Launcher    v2.60.24'
   & $A ('File        ' + $Self)
   try { $fi = Get-Item -LiteralPath $Self; & $A ('Size/date   ' + $fi.Length + ' bytes, ' + $fi.LastWriteTime.ToString('s')); & $A ('SHA-256     ' + (Get-FileHash -LiteralPath $Self -Algorithm SHA256).Hash) } catch { }
   & $A 'Personal data (user name, PC name, e-mails, tokens, passwords, and by default public IPs) is removed from this file. Read it before sharing.'
@@ -9294,7 +9312,7 @@ function Menu-Main {
     @{ L = ($script:I.back + ' Back'); C = 10; H = 'Return to the home screen.' },
     @{ L = ($script:I.err + ' Exit'); C = 6; H = 'Close the launcher.' })
   $head = Header-Lines
-  $r = Show-Menu 'OpenCode' $items ('v2.60.23   ' + $Repo) $head 0
+  $r = Show-Menu 'OpenCode' $items ('v2.60.24   ' + $Repo) $head 0
   if ($r -eq -1) { exit 10 }
   exit $items[$r].C
 }
@@ -9501,7 +9519,7 @@ function Home-Loop {
       $head += ''
     }
     if ($script:Notice) { $head += (P (Style $script:Notice[0]) ($script:I.warn + ' ' + (T $script:Notice[1]))); $head += ''; $script:Notice = $null }
-    $r = Show-Menu 'Main menu' $items ('v2.60.23   ' + $Self) $head $pos $true
+    $r = Show-Menu 'Main menu' $items ('v2.60.24   ' + $Self) $head $pos $true
     if ($r -eq -1) { continue }
     $pos = $r
     Log ('home -> ' + $acts[$r])

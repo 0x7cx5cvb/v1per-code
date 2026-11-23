@@ -5,7 +5,7 @@ Infinite gets a new exit IP and carries on in the same chat.
 
 ## OpenCode Desktop Infinite (recommended on Windows)
 
-**`OpenCode-Infinite-Desktop.exe`** is the OpenCode desktop app (v2.2.24) with the
+**`OpenCode-Infinite-Desktop.exe`** is the OpenCode desktop app (v2.2.25) with the
 tools built in: one installer, no launcher, no terminal. A bar at the bottom of
 the window controls everything.
 
@@ -33,8 +33,8 @@ VPN Gate, which the desktop app does not.
 
 | File | Platform | What it is | Version |
 |---|---|---|---|
-| `OpenCode-Infinite-Desktop.exe` | Windows 10 / 11 (x64) | **The desktop app.** Installer of OpenCode (v2.2.24) with a bottom bar: Auto, None, WARP, Tor, Proxy, SOCKS5, Route64, Mullvad and Windscribe, Reset limit, Auto-rotate and three Settings tabs. Tor is bundled. See [section 14](#14-opencode-desktop-infinite) | 2.2.24 |
-| `OpenCode Infinite.bat` | Windows 10 / 11 (x64, ARM64, x86 limited) | Full launcher: WARP, Tor (portable), WireGuard (through wireproxy), VPN Gate (OpenVPN), proxies, IP hunt, deep reset, updates, 7 languages; single-instance lock that checks PID, start time, executable and .bat path | 2.60.23 |
+| `OpenCode-Infinite-Desktop.exe` | Windows 10 / 11 (x64) | **The desktop app.** Installer of OpenCode (v2.2.25) with a bottom bar: Auto, None, WARP, Tor, Proxy, SOCKS5, Route64, Mullvad and Windscribe, Reset limit, Auto-rotate and three Settings tabs. Tor is bundled. See [section 14](#14-opencode-desktop-infinite) | 2.2.25 |
+| `OpenCode Infinite.bat` | Windows 10 / 11 (x64, ARM64, x86 limited) | Full launcher: WARP, Tor (portable), WireGuard (through wireproxy), VPN Gate (OpenVPN), proxies, IP hunt, deep reset, updates, 7 languages; single-instance lock that checks PID, start time, executable and .bat path | 2.60.24 |
 | `opencode-infinite.sh` | Linux (bash; Ubuntu 24.04 with apt; also dnf, pacman and zypper) | Full, including the desktop app, except the Windows-only items. See [Linux: what is different](#linux-what-is-different) | linux-0.4.9 |
 
 The sections marked **Windows only** below are not on Linux.
@@ -502,13 +502,13 @@ the file to an issue.
 
 ## 14. OpenCode Desktop (Infinite)
 
-`OpenCode-Infinite-Desktop.exe` is the OpenCode desktop app (v2.2.24) with the launcher's tools built in, so you pick the exit IP from the app itself. No launcher is needed.
+`OpenCode-Infinite-Desktop.exe` is the OpenCode desktop app (v2.2.25) with the launcher's tools built in, so you pick the exit IP from the app itself. No launcher is needed.
 
 ![OpenCode Desktop with the Infinite bar](images/08-desktop.webp)
 
 **Get it.** It is attached to the [latest release](https://gitlab.com/jekooo/opencode-infinite/-/releases/permalink/latest) as a link, because it is too big (about 268 MiB, 281 MB) for a release file. Direct link: `https://gitlab.com/jekooo/opencode-infinite/-/releases/permalink/latest/downloads/OpenCode-Infinite-Desktop.exe`. Check it against the SHA-256 below before you run it.
 
-SHA-256: `183dddcac685d7d727061a8d1ffa34fca24ecd0ffe80de2c410983ad688b58b1`
+SHA-256: `2e33f81caf63c0a36cae61f70513ad25362a16dd12f60ce1fae6f19025ebc3bb`
 
 **Which CLI it runs.** The shell does not need to run its own CLI: at start it looks for `OPENCODE_DESKTOP_CLI_BINARY` (a full path), then the official app's `...\Programs\ai.opencode.desktop\resources\opencode-cli.exe`, then the newest version the official updater staged in `%APPDATA%\ai.opencode.desktop\cli\`, and if none of those is an official build it downloads one from `opencode.ai` for the version the official feed announces. The version is read by running `--version` on the candidate, never from a version file that may belong to a binary the path no longer points at, and an override that does not answer stops the start with a log line instead of quietly running something else. `OPENCODE_DESKTOP_CLI_AUTO=0` disables the search. See the 2.60.20 to 2.60.22 notes for why this exists.
 
@@ -518,7 +518,7 @@ SHA-256: `183dddcac685d7d727061a8d1ffa34fca24ecd0ffe80de2c410983ad688b58b1`
 |---|---|---|
 | **Auto** | WARP when it works, otherwise a direct connection | Nothing; it never installs anything |
 | **None** | Direct connection (no IP to change) | Nothing |
-| **WARP** | Cloudflare WARP as the route for OpenCode | [Cloudflare WARP](https://one.one.one.one) (`warp-cli`). If it is missing the app offers to install it from Cloudflare (publisher checked; Windows asks for administrator) |
+| **WARP** | Cloudflare WARP as the route for OpenCode | Nothing: the tunnel is built into the desktop app (`wireproxy`). The explicit Cloudflare-app engine uses `warp-cli` when it is installed and falls back to the built-in tunnel when it is not |
 | **Tor** | A new Tor circuit for each new IP | Nothing: a portable Tor is bundled |
 | **Proxy** | Your own proxy or a whole list, or a free list | Nothing |
 | **SOCKS5** | The SOCKS5 servers you list in Settings > Advanced | The servers (`host:port`, `socks5://host:port` or with `user:password@`) |
@@ -537,16 +537,16 @@ VPN Gate is only in the `.bat` and the `.sh`.
 |---|---|
 | **Connection** | Route for OpenCode (the table above). Only OpenCode goes through it; your browser and other apps stay direct. The exit IP is shown on the right |
 | **Fix connection** | Tests what works on this computer and puts the best connection in place: WARP, your own SOCKS5 and proxy lists, Tor, then direct. It never uses Route64, Mullvad or Windscribe on its own |
-| **Status** | What each connection needs and whether this computer has it, with **Use**, **Install** (WARP, with your confirmation) and **Settings** buttons |
+| **Status** | What each connection needs and whether this computer has it, with **Use** and **Settings** buttons. WARP is built in, so there is nothing to install |
 | **Reset limit** | Gets a new IP after "You've used today's free messages" and lets you send again |
-| **Auto-rotate** | On by default. When the free usage limit stops the chat, the chat waits and resends by itself while the app changes the IP under it (the IP that hit the limit is remembered as used), so no `continue` is needed: about 4 s per IP with WARP. Works with WARP, Proxy, Tor, SOCKS5, Mullvad and Windscribe; Route64 has a fixed IP. After 10 resends it falls back to trying IPs on a temporary session and sending one `continue` (up to 10 IPs by default, set in **Settings > Basic > Auto-rotate attempts**). It also rotates when the connection stays down for about 30 s |
+| **Auto-rotate** | On by default. When the free usage limit stops the chat, the chat waits and resends by itself while the app changes the IP under it (the IP that hit the limit is remembered as used), so no `continue` is needed: about 4 s per IP with WARP. Works with WARP, Proxy, Tor, SOCKS5, Mullvad and Windscribe; Route64 has a fixed IP. Every IP is checked on a temporary chat that is deleted afterwards, and the chat is resumed with a hidden message, so no visible `continue` appears (15 IPs by default, set in **Settings > Basic > Auto-rotate attempts**). It also rotates when the connection stays down for about 30 s |
 | **Settings** | Three tabs, below |
 
 **Settings.**
 
 | Tab | What is in it |
 |---|---|
-| **Basic** | **Advanced mode**; **Exit country** (two letters, for proxies from that country); **Speed** (**Fast mode**, off by default: it sends `continue` as soon as the IP changes, without checking it first, about 3 to 4 s instead of about 7 s, and if that IP is already limited the chat rotates again); **Auto-rotate attempts** (how many IPs one rotation tries, 1 to 50, default 10); **Recent connection changes** (the last ten, kept only on this computer); **Reset** |
+| **Basic** | **Advanced mode**; **Exit country** (two letters, for proxies from that country); **Speed** (**Fast mode**, off by default: it sends `continue` as soon as the IP changes, without checking it first, about 3 to 4 s instead of about 7 s, and if that IP is already limited the chat rotates again); **Auto-rotate attempts** (how many IPs one rotation tries, 15 to 50, default 15); **Recent connection changes** (the last ten, kept only on this computer); **Reset** |
 | **Advanced** (with Advanced mode) | **Proxies** (one or a list, from text, a file or a URL, with an optional change-IP URL); **SOCKS5 servers**; **Failover chain** (the modes Auto-rotate falls back to, in order, when the chosen one cannot get a fresh IP, for example `TOR,PROXY`); **route64 tunnel**; **VPN locations** for Mullvad or Windscribe, separated by commas |
 | **Personalization** | **Theme** (Rainbow and the pastel ones first), **Rainbow moves**, **Font**, **Size**, **Motion**, **Background** image, **Settings window** opacity (how solid this window is) and **Text color** |
 
@@ -575,9 +575,9 @@ The `opencode-infinite` start screen replaces the normal one.
   never one opened by hand, and starts it again. The chat is not resumed with a
   message, as on Windows. The probe still uses the CLI, so opencode must be installed
   too.
-- **Different:** the launcher installs WARP, Tor, privoxy and opencode with your
-  package manager (apt, dnf, pacman or zypper). On pacman, WARP is an AUR package
-  and is installed by hand.
+- **Different:** the launcher installs Tor, privoxy and opencode with your
+  package manager (apt, dnf, pacman or zypper). WARP is optional: it uses `warp-cli`
+  only when it is already installed.
 - **Rotation in TOR mode:** the launcher restarts only the Tor it started. If you
   use a Tor that is already running, the IP may not change between tries.
 - **Terminal:** colors and box drawing need a UTF-8 locale with 256 or true color.
@@ -585,9 +585,15 @@ The `opencode-infinite` start screen replaces the normal one.
 
 ## Versions and status
 
-**Latest version:** launcher 2.60.23 (`.bat`), Linux script 0.4.9.
-**OpenCode Desktop (Infinite build):** 2.2.24, installer `OpenCode-Infinite-Desktop.exe` ([section 14](#14-opencode-desktop-infinite)).
-**Latest published release:** 2.60.23 (2026-11-23). **Previous:** 2.60.22 (2026-11-22).
+**Latest version:** launcher 2.60.24 (`.bat`), Linux script 0.4.9.
+**OpenCode Desktop (Infinite build):** 2.2.25, installer `OpenCode-Infinite-Desktop.exe` ([section 14](#14-opencode-desktop-infinite)).
+**Latest published release:** 2.60.24 (2026-11-23). **Previous:** 2.60.23 (2026-11-23).
+
+### 2.60.24
+
+- **The temporary IP-check chats are deleted (desktop 2.2.25).** The probe used to archive its throwaway session; the chat list kept growing with `IP probe` entries. The probe now deletes the session when it finishes, and every service start removes the ones left by earlier versions. Only the exact title `IP probe` is touched, so real chats are never deleted. Added `probe-cleanup.test.ts`.
+- **Tester fixes in the `.bat` (2.60.24).** `:wv_ok` no longer dies with `2 was unexpected` and retries the gateway TLS check once; `:crash_retry` no longer calls a duplicated `:db_quarantine`/`:crash_stop` block; `timeout` waits in Auto and WARP were replaced with `ping` so redirected stdin cannot kill the rotation; unescaped `<SOCKS>`/`>` text was removed; `:chat_run` reads the helper's exit code (90 = chat module missing) and only trusts the result file on success; the no-curl proxy probe reads the SOCKS5 greeting and marks the port `socks` or `http` correctly; `:su_apply` uses `exit /b` and leaves the terminal open; smaller label/goto/parenthesis and log-delayed-expansion fixes.
+- Versions: `.bat` 2.60.24, `.sh` 0.4.9, desktop 2.2.25. Installer SHA-256 `2e33f81caf63c0a36cae61f70513ad25362a16dd12f60ce1fae6f19025ebc3bb`.
 
 ### 2.60.23
 

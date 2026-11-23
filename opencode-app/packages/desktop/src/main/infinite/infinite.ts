@@ -1173,8 +1173,12 @@ export async function probeIp(command: readonly string[], model = PROBE_MODEL): 
   const id = (created.body as { data?: { id?: string } } | undefined)?.data?.id
   if (!created.ok || !id) return "failed"
   probing.add(id)
-  const archive = () =>
-    call(`/api/session/${encodeURIComponent(id)}`, { archived: true }, "PATCH").catch(() => undefined)
+  // A probe is disposable: delete it instead of leaving an archived session behind. If the server refuses the delete,
+  // fall back to archiving so a failure never leaves the probe visible in the chat list.
+  const discard = async () => {
+    const removed = await call(`/api/session/${encodeURIComponent(id)}`, undefined, "DELETE")
+    if (!removed.ok) await call(`/api/session/${encodeURIComponent(id)}`, { archived: true }, "PATCH").catch(() => undefined)
+  }
   try {
     const sent = await call(`/api/session/${encodeURIComponent(id)}/prompt`, { text: "Reply with exactly the word: pong" })
     if (!sent.ok) return "failed"
@@ -1201,9 +1205,50 @@ export async function probeIp(command: readonly string[], model = PROBE_MODEL): 
     }
     return "failed"
   } finally {
-    await archive()
+    await discard()
     probing.delete(id)
   }
+}
+
+let probesCleaned = false
+
+/**
+ * Removes probe sessions left by earlier versions (archived but still stored). Only the exact throwaway title is
+ * touched, so real chats are never deleted. Runs once per service connection, off the chat path.
+ */
+export async function cleanupProbeSessions(): Promise<number> {
+  if (probesCleaned) return 0
+  const sidecar = SidecarCredentials.get()
+  if (!sidecar) return 0
+  const base = sidecar.url
+  const auth = SidecarCredentials.authorization(sidecar, `${base}/api/session`)
+  const headers = { "content-type": "application/json", ...(auth ? { Authorization: auth } : {}) }
+  // The list endpoint's `archived` filter is not uniform across server versions: ask for archived and for the normal
+  // list, then de-duplicate. A probe created by a crashed run can be in either one.
+  const lists = await Promise.all(
+    ["?archived=true&limit=1000", "?limit=1000"].map((query) =>
+      fetch(`${base}/api/session${query}`, { headers, signal: AbortSignal.timeout(15_000) })
+        .then(async (response) =>
+          response.ok
+            ? ((await response.json().catch(() => undefined)) as { data?: { id?: string; title?: string }[] } | undefined)
+            : undefined,
+        )
+        .catch(() => undefined),
+    ),
+  )
+  const found = lists.flatMap((body) => body?.data ?? [])
+  const stale = [...new Map(found.map((item) => [item.id, item])).values()].filter(
+    (item) => item.title === "IP probe" && item.id && !probing.has(item.id),
+  )
+  probesCleaned = true
+  let removed = 0
+  for (const item of stale) {
+    const url = `${base}/api/session/${encodeURIComponent(item.id!)}`
+    const response = await fetch(url, { method: "DELETE", headers, signal: AbortSignal.timeout(15_000) }).catch(() => undefined)
+    if (response?.ok) removed++
+  }
+  if (removed) console.info(`[probe] removed ${removed} temporary IP-check session(s)`)
+  return removed
 }
 
 /** Fallback when no service is running yet: the standalone CLI, with its own server, through the same proxy. */

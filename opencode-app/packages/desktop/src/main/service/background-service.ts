@@ -2,7 +2,7 @@ import { app } from "electron"
 import type { Endpoint } from "@opencode/client/service"
 import nodePath from "node:path"
 import { Context, Effect, FileSystem, Layer, Option, Path, Schema } from "effect"
-import { prepareMode, serviceEnv } from "../infinite/infinite"
+import { cleanupProbeSessions, prepareMode, serviceEnv } from "../infinite/infinite"
 import { SidecarChanged } from "../../shared/ipc-rpc/events"
 import { CHANNEL } from "../constants"
 import { emitIpcEvent } from "../ipc-events"
@@ -38,6 +38,8 @@ export const layer = Layer.effect(
         ensure: (mode) => ensure(mode).pipe(Effect.provide(context)),
         publish: (data) => {
           SidecarCredentials.set(data)
+          // Probe chats are temporary: clear the ones left by earlier versions as soon as a service answers.
+          void cleanupProbeSessions().catch(() => undefined)
           // Every window moves its requests and event stream to the new origin, not only the one that reconnected.
           const event = new SidecarChanged({ url: data.url })
           getMainWindows().forEach((win) => emitIpcEvent(win.webContents, event))
