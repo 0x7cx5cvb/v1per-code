@@ -28,7 +28,7 @@ import { voiceTyping } from "../infinite/dictate"
 import { install, plan } from "../infinite/install"
 import { wireResult } from "../infinite/ipc-result"
 import { bringUpRoute64, importRoute64, removeRoute64, route64Status } from "../infinite/route64"
-import { providerStatus, saveProviders } from "../infinite/providers"
+import { deepaiLogin, providerStatus, saveProviders } from "../infinite/providers"
 import { BackgroundService, customChannelFile, registrationFile } from "../service/background-service"
 import { DesktopCli } from "../service/desktop-cli"
 
@@ -208,16 +208,40 @@ export const infiniteHandlers = InfiniteRpcs.toLayer(
         ),
     )
 
+    // A provider file that is unreadable, a network failure or a rejected sign-in is an answer, not an IPC defect:
+    // the dialog shows the message instead of the window's "Desktop IPC handler failed" page.
+    const recover = <A>(effect: Effect.Effect<A>, fallback: A) =>
+      effect.pipe(Effect.catchCause(() => Effect.succeed(fallback)))
+    const emptyProviders = {
+      deepai: false,
+      deepaiKey: false,
+      omniroute: false,
+      omnirouteKey: false,
+      omnirouteUrl: "",
+    }
+
     return InfiniteRpcs.of({
       InfiniteGetMode: () => Effect.sync(getMode),
       InfiniteSetMode: ({ mode }) => setModeFlow(mode).pipe(Effect.map(wireResult)),
       InfiniteResetLimit: () => resetFlow().pipe(Effect.map(wireResult)),
-      InfiniteProvidersStatus: () => Effect.promise(() => providerStatus()),
+      InfiniteProvidersStatus: () => recover(Effect.promise(() => providerStatus()), emptyProviders),
       InfiniteProvidersSave: (input: { deepaiKey: string; omnirouteUrl: string; omnirouteKey: string }) =>
         Effect.gen(function* () {
-          const saved = yield* Effect.promise(() => saveProviders(input))
-          if (saved.ok) yield* background.reconnect
+          const saved = yield* recover(
+            Effect.promise(() => saveProviders(input)),
+            { ok: false, message: "The provider settings could not be saved." } satisfies Result,
+          )
+          if (saved.ok) yield* background.reconnect.pipe(Effect.catchCause(() => Effect.void))
           return saved
+        }),
+      InfiniteProvidersDeepAILogin: () =>
+        Effect.gen(function* () {
+          const result = yield* recover(
+            Effect.promise(() => deepaiLogin()),
+            { ok: false, message: "The DeepAI sign-in could not be completed." } satisfies Result,
+          )
+          if (result.ok) yield* background.reconnect.pipe(Effect.catchCause(() => Effect.void))
+          return result
         }),
       InfiniteStop: () =>
         Effect.gen(function* () {

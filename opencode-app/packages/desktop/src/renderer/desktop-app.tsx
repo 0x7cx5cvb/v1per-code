@@ -229,11 +229,30 @@ function createStartupDriver(input: {
         () => dispatch({ type: "locale.settled", locale: undefined }),
       )
 
-    if (effect.type === "await-sidecar")
-      return void input.api.awaitInitialization().then(
-        (data) => dispatch({ type: "sidecar.ready", data }),
-        (error) => dispatch({ type: "startup.failed", error: localServerStartupError(error) }),
-      )
+    if (effect.type === "await-sidecar") {
+      let settled = false
+      const ask = () =>
+        void input.api.awaitInitialization().then(
+          (data) => {
+            settled = true
+            dispatch({ type: "sidecar.ready", data })
+          },
+          (error) => {
+            // A lost or slow IPC answer must not strand the splash. A second call joins the same attempt in main;
+            // if the service was published but the first reply was lost, it returns the known endpoint at once.
+            if (settled) return
+            settled = true
+            dispatch({ type: "startup.failed", error: localServerStartupError(error) })
+          },
+        )
+
+      ask()
+      const retry = setTimeout(() => {
+        if (!settled) ask()
+      }, 15_000)
+      timers.add(retry)
+      return
+    }
 
     // A route that fails to preload loads again when it renders.
     if (effect.type === "preload-route")
@@ -255,6 +274,17 @@ function createStartupDriver(input: {
   onCleanup(() => dispatch({ type: "disposed" }))
 
   initial.effects.forEach(run)
+
+  // A last-resort guard for a renderer that loses an IPC answer or a phase timer: never leave the logo up
+  // indefinitely. A missing service becomes the normal error page; a known service reveals the app and lets the
+  // request queue recover in the background.
+  const watchdog = setTimeout(() => {
+    const current = state()
+    if (current.status !== "booting" && current.status !== "hydrating") return
+    console.warn("[desktop-startup] watchdog: startup did not settle", { status: current.status })
+    dispatch(current.status === "booting" && !current.sidecar ? { type: "sidecar.timed-out" } : { type: "hydration.timed-out" })
+  }, 60_000)
+  onCleanup(() => clearTimeout(watchdog))
 
   return { state, dispatch }
 }

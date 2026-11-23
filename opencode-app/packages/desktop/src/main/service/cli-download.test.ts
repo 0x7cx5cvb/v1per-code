@@ -1,4 +1,8 @@
 import { describe, expect, test } from "bun:test"
+import { Effect, Exit } from "effect"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import nodePath from "node:path"
 import { deflateRawSync } from "node:zlib"
 import { CliDownload } from "./cli-download"
 
@@ -82,5 +86,51 @@ describe("feed", () => {
     expect(CliDownload.target("linux", "arm64")).toEqual({ os: "linux", arch: "arm64" })
     expect(CliDownload.target("freebsd", "x64")).toBeUndefined()
     expect(CliDownload.target("win32", "ia32")).toBeUndefined()
+  })
+})
+
+describe("startup fallback", () => {
+  test("a refused proxy is a recoverable download failure, not a defect", async () => {
+    const original = globalThis.fetch
+    globalThis.fetch = (async () => {
+      throw new TypeError("fetch failed", { cause: Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:40000"), { code: "ECONNREFUSED" }) })
+    }) as typeof fetch
+    try {
+      const result = await Effect.runPromiseExit(
+        CliDownload.ensure({ directory: "C:/Users/Jeko/AppData/Local/Temp/oc-cli-feed-test", platform: "win32", arch: "x64", timeout: 50 }),
+      )
+      expect(Exit.isSuccess(result)).toBe(true)
+      if (Exit.isSuccess(result)) expect(result.value).toBeUndefined()
+    } finally {
+      globalThis.fetch = original
+    }
+  })
+})
+
+describe("cache", () => {
+  test("re-downloads a cached CLI whose recorded hash no longer matches", async () => {
+    const directory = mkdtempSync(nodePath.join(tmpdir(), "oc-cli-cache-"))
+    const version = "9.9.9"
+    const binary = nodePath.join(directory, version, "opencode.exe")
+    mkdirSync(nodePath.dirname(binary), { recursive: true })
+    writeFileSync(binary, "planted")
+    writeFileSync(`${binary}.sha256`, "0".repeat(64) + "\n")
+    const original = globalThis.fetch
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith("latest.yml")) return new Response(`version: ${version}\n`)
+      return new Response(zip([{ name: "opencode.exe", body: "official" }], 8))
+    }) as typeof fetch
+    try {
+      const result = await Effect.runPromise(
+        CliDownload.ensure({ directory, platform: "win32", arch: "x64", timeout: 5_000 }),
+      )
+      expect(result?.downloaded).toBe(true)
+      expect(readFileSync(binary).toString("utf8")).toBe("official")
+      expect(existsSync(`${binary}.sha256`)).toBe(true)
+    } finally {
+      globalThis.fetch = original
+      rmSync(directory, { recursive: true, force: true })
+    }
   })
 })

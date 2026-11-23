@@ -1,5 +1,6 @@
 import { expect, mock, test } from "bun:test"
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { createServer } from "node:http"
 import os from "node:os"
 import path from "node:path"
 
@@ -22,9 +23,12 @@ writeFileSync(
 )
 process.env.XDG_CONFIG_HOME = path.join(root, "config")
 process.env.OPENCODE_DEEPAI_MACHINE = "test-machine"
-const electron = { app: { getAppPath: () => root, getPath: () => root, once: () => undefined } }
+const electron = {
+  app: { getAppPath: () => root, getPath: () => root, once: () => undefined },
+  shell: { openExternal: async () => undefined },
+}
 mock.module("electron", () => ({ ...electron, default: electron }))
-const { ensureProviders, providerStatus, saveProviders } = await import("./providers")
+const { deepaiLogin, ensureProviders, providerStatus, saveProviders } = await import("./providers")
 
 const file = path.join(root, "config", "opencode", "opencode.json")
 const read = () => JSON.parse(readFileSync(file, "utf8"))
@@ -59,7 +63,7 @@ test("saving adds the keys to the plural providers map and keeps the shipped mod
     deepaiKey: "deepai-key",
     omnirouteUrl: "https://gateway.example/v1/",
     omnirouteKey: "omni-key",
-  })
+  }, { refreshOmni: false })
   expect(saved.ok).toBe(true)
   const config = read()
   expect(config.provider).toBeUndefined()
@@ -97,4 +101,68 @@ test("a config written by 2.2.26 with singular provider is migrated without losi
     omnirouteKey: false,
     omnirouteUrl: "https://old.example/v1",
   })
+})
+
+test("DeepAI browser login exchanges the callback and stores the OAuth key", async () => {
+  let resolveOpened!: (url: string) => void
+  const opened = new Promise<string>((resolve) => {
+    resolveOpened = resolve
+  })
+  const realFetch = globalThis.fetch
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).includes("/desktop_auth/exchange/"))
+      return new Response(JSON.stringify({ api_key: "oauth-key", username: "tester" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      })
+    return realFetch(input, init)
+  }) as typeof fetch
+  try {
+    const login = deepaiLogin(async (url: string) => resolveOpened(url))
+    const auth = new URL(await opened)
+    const callback = new URL("http://127.0.0.1/auth-callback")
+    callback.port = auth.searchParams.get("port") ?? ""
+    callback.searchParams.set("code", "one-time-code")
+    callback.searchParams.set("state", auth.searchParams.get("state") ?? "")
+    await new Promise<void>((resolve, reject) => {
+      const request = require("node:http").get(callback, (response: { resume: () => void; on: (event: string, fn: () => void) => void }) => {
+        response.resume()
+        response.on("end", () => resolve())
+      })
+      request.on("error", reject)
+    })
+    expect(await login).toEqual({ ok: true, message: "DeepAI connected (tester)." })
+    expect(read().providers.deepai.settings.apiKey).toBe("oauth-key")
+    expect(read().providers.deepai.headers["api-key"]).toBe("oauth-key")
+  } finally {
+    globalThis.fetch = realFetch
+  }
+})
+
+test("OmniRoute accepts a local address without /v1 and reads its models", async () => {
+  const server = createServer((request, response) => {
+    if (request.url === "/v1/models") {
+      response.writeHead(200, { "content-type": "application/json" })
+      response.end(JSON.stringify({ data: [{ id: "local-model", context_length: 32000 }] }))
+      return
+    }
+    response.writeHead(404).end()
+  })
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()))
+  const address = server.address()
+  if (!address || typeof address === "string") throw new Error("no test port")
+  try {
+    const saved = await saveProviders({
+      deepaiKey: "",
+      omnirouteUrl: `http://127.0.0.1:${address.port}`,
+      omnirouteKey: "local-key",
+    })
+    expect(saved.ok).toBe(true)
+    const omniroute = read().providers.omniroute
+    expect(omniroute.settings.baseURL).toBe(`http://127.0.0.1:${address.port}/v1`)
+    expect(omniroute.settings.apiKey).toBe("local-key")
+    expect(omniroute.models["local-model"].limit.context).toBe(32000)
+  } finally {
+    server.close()
+  }
 })

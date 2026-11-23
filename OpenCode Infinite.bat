@@ -3,7 +3,7 @@ setlocal EnableExtensions
 set "OC_QUITTING="
 title opencode-infinity
 REM ============================================================
-REM  OpenCode launcher  (v2.60.26)
+REM  OpenCode launcher  (v2.60.27)
 REM  Multi-egress (WARP / TOR / free HTTP) + dependency bootstrap
 REM  + auto-resume.
 REM  v2.22 - v2.29: every fixed bug carries an inline "REM v2.2x:"
@@ -922,7 +922,7 @@ REM path) would reach launcher.log in clear and the support report masks no free
 set "LOG_ARGS=redacted"
 set "LOG_OSV="
 for /f "tokens=*" %%v in ('ver') do if not defined LOG_OSV set "LOG_OSV=%%v"
-call :log "start v2.60.26 args=[%LOG_ARGS%] cwd=%CD% arch=%PROCESSOR_ARCHITECTURE% %LOG_OSV%" boot
+call :log "start v2.60.27 args=[%LOG_ARGS%] cwd=%CD% arch=%PROCESSOR_ARCHITECTURE% %LOG_OSV%" boot
 REM v2.30: one official copy. Setup copies this file to STATE_DIR\app and the opencode
 REM command runs that copy. A duplicate (a second download, "(1)") hands over to it, or
 REM replaces it when it is the newer one.
@@ -7700,7 +7700,7 @@ function Hue-Rgb([double]$h) {
 $Langs = @('en', 'es', 'fr', 'de', 'pt', 'it', 'tr', 'ru')
 $LangBase = if ($env:OC_LANG_BASE) { $env:OC_LANG_BASE } else { 'https://gitlab.com/jekooo/opencode-infinite/-/raw/main/langs' }
 # a cached language file is refreshed when it was downloaded by another launcher version (its .ver file)
-$LangVer = '2.60.26'
+$LangVer = '2.60.27'
 # T looks a text up in the selected language; no entry means the English text is shown. Leading
 # icons and spaces are kept. Tf fills {0} {1} after translating. OC_TUI_I18N_DUMP=<file> lists the misses.
 $script:TrCache = @{}
@@ -9120,7 +9120,7 @@ function New-Report {
   $total = 6
   & $A 'OpenCode Infinite - support report'
   & $A ('Generated   ' + (Get-Date).ToString('o'))
-  & $A 'Launcher    v2.60.26'
+  & $A 'Launcher    v2.60.27'
   & $A ('File        ' + $Self)
   try { $fi = Get-Item -LiteralPath $Self; & $A ('Size/date   ' + $fi.Length + ' bytes, ' + $fi.LastWriteTime.ToString('s')); & $A ('SHA-256     ' + (Get-FileHash -LiteralPath $Self -Algorithm SHA256).Hash) } catch { }
   & $A 'Personal data (user name, PC name, e-mails, tokens, passwords, and by default public IPs) is removed from this file. Read it before sharing.'
@@ -9315,7 +9315,7 @@ function Menu-Main {
     @{ L = ($script:I.back + ' Back'); C = 10; H = 'Return to the home screen.' },
     @{ L = ($script:I.err + ' Exit'); C = 6; H = 'Close the launcher.' })
   $head = Header-Lines
-  $r = Show-Menu 'OpenCode' $items ('v2.60.26   ' + $Repo) $head 0
+  $r = Show-Menu 'OpenCode' $items ('v2.60.27   ' + $Repo) $head 0
   if ($r -eq -1) { exit 10 }
   exit $items[$r].C
 }
@@ -9522,7 +9522,7 @@ function Home-Loop {
       $head += ''
     }
     if ($script:Notice) { $head += (P (Style $script:Notice[0]) ($script:I.warn + ' ' + (T $script:Notice[1]))); $head += ''; $script:Notice = $null }
-    $r = Show-Menu 'Main menu' $items ('v2.60.26   ' + $Self) $head $pos $true
+    $r = Show-Menu 'Main menu' $items ('v2.60.27   ' + $Self) $head $pos $true
     if ($r -eq -1) { continue }
     $pos = $r
     Log ('home -> ' + $acts[$r])
@@ -9841,7 +9841,21 @@ function Fin([string]$status, [string]$ip = '', [string]$loc = '', [string]$name
 function Get-Wp {
   if ($env:OC_WP_EXE) { if (Test-Path -LiteralPath $env:OC_WP_EXE) { return $env:OC_WP_EXE }; return $null }
   $exe = Join-Path $BinDir 'wireproxy.exe'
-  if (Test-Path -LiteralPath $exe) { return $exe }
+  $exeSha = Join-Path $BinDir 'wireproxy.exe.sha256'
+  if (Test-Path -LiteralPath $exe) {
+    # v3.1 (N92): $WpSha pins the archive, so an existing exe cannot be compared with it directly.
+    # The hash of the exe that the verified archive produced is recorded beside it, and reuse
+    # requires that exact hash. Anything else (missing record, tampered or stale exe) is deleted
+    # and downloaded again instead of being run.
+    $have = ''
+    try { $have = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLower() } catch { $have = '' }
+    $want = ''
+    try { if (Test-Path -LiteralPath $exeSha) { $want = ([string](Get-Content -LiteralPath $exeSha -TotalCount 1)).Trim().ToLower() } } catch { $want = '' }
+    if ($want -and $have -and $have -eq $want) { return $exe }
+    VLog ('wireproxy.exe hash ' + $have + ' is not the verified ' + $want + '; downloading it again')
+    Remove-Item -LiteralPath $exe -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $exeSha -Force -ErrorAction SilentlyContinue
+  }
   $tgz = Join-Path $BinDir 'wireproxy.tar.gz'
   try {
     New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
@@ -9854,6 +9868,10 @@ function Get-Wp {
     if ($h -ne $WpSha) { VLog ('wireproxy archive hash ' + $h + ' is not ' + $WpSha); return $null }
     & (Join-Path $env:SystemRoot 'System32\tar.exe') -xzf $tgz -C $BinDir wireproxy.exe
     if ($LASTEXITCODE -ne 0) { VLog 'tar could not unpack wireproxy'; return $null }
+    # v3.1 (N92): the exe came out of the archive that just matched the pinned hash; its own hash
+    # is recorded here so the next run can prove it is still that exe before reusing it.
+    if (-not (Test-Path -LiteralPath $exe)) { return $null }
+    [IO.File]::WriteAllText($exeSha, (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLower())
     VLog ('wireproxy ' + $WpVer + ' installed')
   } catch { VLog ('wireproxy download failed: ' + $_.Exception.Message); return $null }
   finally { Remove-Item -LiteralPath $tgz -Force -ErrorAction SilentlyContinue }

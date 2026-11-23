@@ -32,6 +32,7 @@ ESC=$'\e'
 PATH="$PATH:/usr/sbin:/sbin"  # tor and privoxy live here on Debian and Ubuntu
 MARG=""
 mkdir -p "$STATE_DIR"
+chmod 700 "$STATE_DIR" 2>/dev/null || true
 
 # ---------------------------------------------------------------- settings table
 # key|group|type|default|label|help|options: enum a,b / num min:max / bool and text leave it empty
@@ -556,7 +557,7 @@ tor_start(){
   command -v privoxy >/dev/null || { log 'privoxy missing'; return 1; }
   if ! tor_running; then
     : > "$STATE_DIR/tor.log"  # a log left by an earlier run would end the wait below at once
-    tor --SocksPort "$TOR_SOCKS_PORT" --DataDirectory "$STATE_DIR/tor" --Log "notice file $STATE_DIR/tor.log" >/dev/null 2>&1 &
+    tor --SocksPort "127.0.0.1:$TOR_SOCKS_PORT" --DataDirectory "$STATE_DIR/tor" --Log "notice file $STATE_DIR/tor.log" >/dev/null 2>&1 &
     echo $! > "$STATE_DIR/tor.pid"
     local i; for i in $(seq 1 "$TOR_BOOTSTRAP_WAIT"); do grep -q 'Bootstrapped 100%' "$STATE_DIR/tor.log" 2>/dev/null && break; sleep 1; done
   fi
@@ -779,9 +780,11 @@ token_guard(){ # the logins survive restarts: a copy of auth.json is kept; if it
   local auth="$DATA_DIR/auth.json" snap="$AUTH_SNAP_DIR/auth.json"
   if [ -e "$auth" ]; then
     [ "$(stat -c%s "$auth")" -ge 3 ] || return 0
-    mkdir -p "$AUTH_SNAP_DIR" && cp -f "$auth" "$snap" 2>/dev/null
+    mkdir -p "$AUTH_SNAP_DIR" && chmod 700 "$AUTH_SNAP_DIR" 2>/dev/null || true
+    (umask 077; cp -f "$auth" "$snap" 2>/dev/null) && chmod 600 "$snap" 2>/dev/null
   elif [ -s "$snap" ]; then
     mkdir -p "$DATA_DIR" && cp -f "$snap" "$auth" || return 0
+    chmod 600 "$auth" 2>/dev/null
     log "tokens: auth.json was missing, restored from the launcher snapshot"
     say warn "auth.json had disappeared; it was restored from the launcher copy. No login needed."
   fi
@@ -1372,7 +1375,8 @@ check_updates(){ # auto = at start (silent when offline or equal); manual = from
 # ---------------------------------------------------------------- support
 support_report(){
   local dir="$STATE_DIR/reports" f
-  mkdir -p "$dir"; f="$dir/support-$(date +%Y%m%d-%H%M%S).txt"
+  mkdir -p "$dir"; chmod 700 "$dir" 2>/dev/null || true
+  f="$dir/support-$(date +%Y%m%d-%H%M%S).txt"
   oc_runner
   {
     echo "OpenCode Infinite $VERSION"
@@ -1384,9 +1388,26 @@ support_report(){
     echo "--- config (no tokens)"; grep -v -i 'token\|password' "$CONF" 2>/dev/null
     echo "--- launcher.log (last 200 lines, IPs masked)"
     if [ "$LOG_MASK_IP" = 1 ]; then tail -n 200 "$LOG" 2>/dev/null | sed -E 's/([0-9]+\.[0-9]+\.[0-9]+)\.[0-9]+/\1.x/g'; else tail -n 200 "$LOG" 2>/dev/null; fi
-  } > "$f"
+  } | redact_stream > "$f"
+  chmod 600 "$f" 2>/dev/null
   say ok "support report: $f"
   pause
+}
+
+# Same redaction goals as the .bat Redact helper: never hand a report with credentials,
+# tokens, e-mail addresses or IPv6 addresses to someone who is helping with a bug.
+redact_stream(){
+  sed -E \
+    -e 's#^([[:space:]]*(Proxy-)?Authorization:[[:space:]]*).*#\1<redacted>#I' \
+    -e 's#(://)[^/@[:space:]]+:[^/@[:space:]]+@#\1***@#g' \
+    -e 's#([[:alnum:]._%+-]+):[^/@[:space:]]+@#***@#g' \
+    -e 's/[[:alnum:]._%+-]+@[[:alnum:].-]+\.[[:alpha:]]{2,}/<email>/g' \
+    -e 's/([Bb]earer[[:space:]]+)[A-Za-z0-9._~+/=-]{12,}/\1<token>/g' \
+    -e 's/\b(sk|pk|ghp|gho|ghu|ghs|xox[bap])[-_][A-Za-z0-9_-]{16,}\b/<token>/g' \
+    -e 's/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/<jwt>/g' \
+    -e 's/([?&](key|token|api_key|apikey|auth|password|pass|secret)=)[^&"[:space:]]+/\1***/Ig' \
+    -e 's/\b([0-9A-Fa-f]{1,4}:){5,7}[0-9A-Fa-f]{1,4}\b/<ipv6>/g' \
+    -e 's/\b([0-9A-Fa-f]{1,4}:){1,6}:[0-9A-Fa-f]{0,4}\b/<ipv6>/g'
 }
 
 # ---------------------------------------------------------------- auto, direct commands, status, commands menu

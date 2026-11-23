@@ -7,7 +7,6 @@ import { addHistory } from "@/shell/infinite-history"
 import { diagnose, fixConnection, type Mode, type Row } from "@/shell/infinite-doctor"
 import { advancedMode } from "@/shell/infinite-state"
 import { SettingsDialog } from "@/shell/settings-dialog"
-import { ProviderDialog } from "@/shell/provider-dialog"
 
 const chip =
   "px-3.5 py-1.5 rounded-xl text-13-regular transition-colors disabled:opacity-50 bg-v2-background-bg-layer-02 text-v2-text-text-base hover:bg-v2-overlay-simple-overlay-hover"
@@ -103,14 +102,6 @@ export function ConnectionDialog(props: { autostart?: boolean }) {
                 onClick={() => void stop()}
               >
                 {state.stopping ? "Stopping…" : "Stop"}
-              </button>
-              <button
-                type="button"
-                class={chip}
-                title="DeepAI and OmniRoute account keys for this computer."
-                onClick={() => dialog.show(() => <ProviderDialog />)}
-              >
-                Providers
               </button>
               <Show when={state.message}>
                 <span

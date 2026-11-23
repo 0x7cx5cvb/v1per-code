@@ -23,7 +23,16 @@ export const appHandlers = AppRpcs.toLayer(
     const logging = yield* DesktopLogging.Service
 
     return AppRpcs.of({
-      AppAwaitInitialization: () => background.connection.pipe(Effect.map(SidecarCredentials.ready)),
+      AppAwaitInitialization: () =>
+        Effect.gen(function* () {
+          // The service can be published before this window's connection waiter settles (a reloaded window or a
+          // lost IPC answer). Returning the known endpoint is enough to mount the app; the normal reconnect path
+          // still moves it if the service changes later.
+          const known = SidecarCredentials.get()
+          if (known) return SidecarCredentials.ready(known)
+
+          return yield* background.connection.pipe(Effect.map(SidecarCredentials.ready))
+        }),
       AppReconnectService: () => background.reconnect.pipe(Effect.map(SidecarCredentials.ready)),
       AppReadyDeepLinks: (_request, context) =>
         Effect.sync(() => {

@@ -3,7 +3,6 @@ import type { Endpoint } from "@opencode/client/service"
 import nodePath from "node:path"
 import { Context, Effect, FileSystem, Layer, Option, Path, Schema } from "effect"
 import { cleanupProbeSessions, prepareMode, serviceEnv } from "../infinite/infinite"
-import { ensureProviders } from "../infinite/providers"
 import { SidecarChanged } from "../../shared/ipc-rpc/events"
 import { CHANNEL } from "../constants"
 import { emitIpcEvent } from "../ipc-events"
@@ -32,15 +31,6 @@ export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
     const context = yield* Effect.context<FileSystem.FileSystem | Path.Path | DesktopCli.Service>()
-
-    // The official CLI has no DeepAI/OmniRoute plugins. Put the shipped definitions in opencode.json before the
-    // service reads it, so both rows exist on every computer; keys and user changes are left alone.
-    yield* Effect.tryPromise(() => ensureProviders()).pipe(
-      Effect.tap((result) =>
-        result.added.length ? Effect.logInfo("provider profiles installed", { added: result.added, file: result.file }) : Effect.void,
-      ),
-      Effect.catch((error) => Effect.logWarning("could not install provider profiles", { error })),
-    )
 
     return Service.of(
       yield* BackgroundServiceMachine.make({

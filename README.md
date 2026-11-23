@@ -181,6 +181,8 @@ bun run typecheck
 - Removed the separate **Providers** button from the Status window.
 - The bundled CLI is the default, so the DeepAI/OmniRoute integrations work on a fresh install. `OPENCODE_DESKTOP_CLI_AUTO=1` still opts into the vendor CLI.
 - Provider settings errors are reported in the dialog instead of crashing the window.
+- The startup splash has a 60-second watchdog and one IPC retry, so a lost connection answer cannot leave the logo on screen forever.
+- The updater no longer auto-downgrades a newer local build (2.2.28) to the older published release (2.2.27).
 
 ### 2.60.26 / desktop 2.2.27
 

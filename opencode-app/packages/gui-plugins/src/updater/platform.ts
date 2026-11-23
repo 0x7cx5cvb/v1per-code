@@ -25,7 +25,10 @@ export const make = Effect.fn("Updater.platform")(function* (channel: string) {
   updateClient.channel = "latest"
   updateClient.requestHeaders = { "User-Agent": userAgent }
   updateClient.allowPrerelease = false
-  updateClient.allowDowngrade = true
+  // A published feed can be older than a local preview (for example 2.2.28 while 2.2.27 is still the latest
+  // release). Auto-downgrading there replaces the fixed build with the old one on the next start; only an explicit
+  // opt-in may move backwards.
+  updateClient.allowDowngrade = process.env.OPENCODE_ALLOW_DOWNGRADE === "1"
   updateClient.autoDownload = false
   updateClient.autoInstallOnAppQuit = process.platform === "darwin"
   yield* Effect.logInfo("auto updater configured", {

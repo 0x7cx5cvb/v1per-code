@@ -32,6 +32,8 @@ export const InfiniteProvidersSave = Rpc.make("InfiniteProvidersSave", {
   success: Result,
 })
 
+export const InfiniteProvidersDeepAILogin = Rpc.make("InfiniteProvidersDeepAILogin", { success: Result })
+
 export const InfiniteCheckIp = Rpc.make("InfiniteCheckIp", { success: Result })
 
 export const InfiniteRestoreSession = Rpc.make("InfiniteRestoreSession", { success: Result })
@@ -113,6 +115,7 @@ export const InfiniteRpcs = RpcGroup.make(
   InfiniteStop,
   InfiniteProvidersStatus,
   InfiniteProvidersSave,
+  InfiniteProvidersDeepAILogin,
   InfiniteCheckIp,
   InfiniteRestoreSession,
   InfiniteAutoRotate,

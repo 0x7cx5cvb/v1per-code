@@ -265,10 +265,20 @@ export const make = Effect.fn("BackgroundServiceMachine.make")(function* (input:
   const initial = initialTransition()
   const current = { state: initial.state }
 
+  const runCommand = (command: Command) => {
+    try {
+      perform(command)
+    } catch (error) {
+      // A window can close while `publish` is walking the renderer list. That must not skip the `resolve` commands
+      // after it, or the window that is still loading never hears that the service is ready.
+      void run(Effect.logError("background service command failed", { command: command.type, error }))
+    }
+  }
+
   const dispatch = (event: Event) => {
     const next = transition(current.state, event)
     current.state = next.state
-    next.commands.forEach(perform)
+    next.commands.forEach(runCommand)
   }
 
   // A failure of `ensure` can be a defect (`DesktopCli.resolve` dies), so every exit reports back as an event. An
@@ -342,7 +352,7 @@ export const make = Effect.fn("BackgroundServiceMachine.make")(function* (input:
     })
 
   yield* Effect.addFinalizer(() => Effect.sync(() => dispatch({ type: "disposed" })))
-  initial.commands.forEach(perform)
+  initial.commands.forEach(runCommand)
 
   return {
     connection: request("connection.requested"),

@@ -86,12 +86,13 @@ const resolveBundledCli = Effect.fn("DesktopCli.resolveBundled")(function* (isol
   const path = yield* Path.Path
   const paths = yield* DesktopPaths.resolve
 
-  // The free tier refuses some self-built binaries at the edge while the official one answers, so the shell
-  // prefers a CLI that is not ours: OPENCODE_DESKTOP_CLI_BINARY when set, otherwise the official app's own
-  // copy, then the newest one its updater staged. OPENCODE_DESKTOP_CLI_AUTO=0 turns the search off and keeps
-  // the bundled build. The version is read from the binary, never from a version file that may belong to a
-  // build the path no longer points at.
-  if (process.env.OPENCODE_DESKTOP_CLI_AUTO !== "0") {
+  // The bundled build is the one that carries the DeepAI and OmniRoute provider integrations and their normal
+  // account flow. Keep it as the default; OPENCODE_DESKTOP_CLI_AUTO=1 opts into the vendor CLI instead
+  // (OPENCODE_DESKTOP_CLI_BINARY still overrides both). The version is read from the binary, never from a version
+  // file that may belong to a build the path no longer points at.
+  const vendorCli =
+    process.env.OPENCODE_DESKTOP_CLI_AUTO === "1" || Boolean(process.env.OPENCODE_DESKTOP_CLI_BINARY?.trim())
+  if (vendorCli && process.env.OPENCODE_DESKTOP_CLI_AUTO !== "0") {
     const found = CliSource.candidates({
       platform: process.platform,
       env: process.env,

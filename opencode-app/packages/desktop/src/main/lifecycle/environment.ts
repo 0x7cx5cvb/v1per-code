@@ -8,6 +8,7 @@ import { registerRendererProtocol, setDockIcon, setProtocolReporter } from "../w
 import { scoped } from "../native/logging"
 import { applySpellcheck, spellcheckMenuItems } from "../native/spellcheck"
 import { nativeT } from "../native/translations"
+import { dropManagedProxyFromControlPlane } from "./proxy-environment"
 
 // electron-context-menu attaches to every existing and future window, so it can load once the first
 // window is up instead of holding up startup with its dependency tree.
@@ -72,6 +73,10 @@ export const prepareDesktop = Effect.gen(function* () {
 
 export const loadProxyEnvironment = Effect.gen(function* () {
   yield* Effect.try(() => {
+    const dropped = dropManagedProxyFromControlPlane()
+    if (dropped.length) {
+      console.warn("[proxy] ignoring an app-managed proxy for the desktop itself", { variables: dropped })
+    }
     ensureLoopbackNoProxy()
     // SAFETY: Electron 41.2 ships a Node with http.setGlobalProxyFromEnv, which the current @types/node lacks.
     const proxyAwareHttp = http as typeof http & { setGlobalProxyFromEnv(): void }
@@ -90,7 +95,7 @@ const loadSystemCertificates = Effect.try({
 function ensureLoopbackNoProxy() {
   const noProxy = [
     ...new Set(
-      [process.env.NO_PROXY, process.env.no_proxy, "127.0.0.1,localhost,::1"].flatMap((value) =>
+      [process.env.NO_PROXY, process.env.no_proxy, "127.0.0.1,localhost,::1,0.0.0.0"].flatMap((value) =>
         (value ?? "").split(",").flatMap((entry) => entry.trim() || []),
       ),
     ),

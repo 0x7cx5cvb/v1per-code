@@ -1,6 +1,7 @@
 export * as CliDownload from "./cli-download"
 
-import { chmodSync, existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { createHash } from "node:crypto"
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import nodePath from "node:path"
 import { inflateRawSync } from "node:zlib"
 import { Effect } from "effect"
@@ -12,6 +13,9 @@ import { Effect } from "effect"
 const ORIGIN = "https://opencode.ai"
 const FEED = `${ORIGIN}/update/api/latest/desktop/opencode`
 const DefaultTimeout = 10 * 60 * 1000
+// A hard ceiling keeps a compromised feed or a zip bomb from filling memory or disk before the app starts.
+const MAX_ARCHIVE_BYTES = 300 * 1024 * 1024
+const MAX_BINARY_BYTES = 500 * 1024 * 1024
 
 export interface Target {
   readonly os: "windows" | "linux" | "darwin"
@@ -70,6 +74,8 @@ export function unzipEntry(archive: Buffer, wanted: string): Buffer {
 
     if (name === wanted) {
       if (compressed === 0xffffffff || uncompressed === 0xffffffff) throw new ZipError("ZIP64 entries are not handled")
+      if (uncompressed > MAX_BINARY_BYTES) throw new ZipError("entry is larger than the download limit")
+      if (compressed > MAX_ARCHIVE_BYTES) throw new ZipError("compressed entry is larger than the download limit")
       if (localOffset + 30 > archive.length) throw new ZipError("local header is out of range")
       if (archive.readUInt32LE(localOffset) !== 0x04034b50) throw new ZipError("bad local header signature")
 
@@ -125,7 +131,8 @@ export const ensure = Effect.fn("CliDownload.ensure")(function* (input: {
     return undefined as Downloaded | undefined
   }
 
-  const yaml = yield* Effect.result(fetchText(`${FEED}/${feedName(wanted)}`, timeout))
+  // The feed is a small YAML file: a dead proxy must not hold the first window for the full download timeout.
+  const yaml = yield* Effect.result(fetchText(`${FEED}/${feedName(wanted)}`, Math.min(timeout, 15_000)))
   if (yaml._tag === "Failure") {
     yield* Effect.logWarning("official CLI feed unavailable", { reason: String(yaml.failure) })
     return undefined as Downloaded | undefined
@@ -140,8 +147,28 @@ export const ensure = Effect.fn("CliDownload.ensure")(function* (input: {
   const executable = executableName(wanted)
   const directory = nodePath.join(input.directory, version)
   const destination = nodePath.join(directory, executable)
+  const digestFile = `${destination}.sha256`
 
-  if (existsSync(destination)) return { version, binary: destination, downloaded: false } satisfies Downloaded
+  if (existsSync(destination)) {
+    // The official feed does not publish a hash for this asset, so a cache is trusted only when the hash written
+    // after our own download still matches. A file planted at this path is removed and fetched again.
+    let cached = false
+    try {
+      const expected = existsSync(digestFile) ? readFileSync(digestFile, "utf8").trim().toLowerCase() : ""
+      const size = statSync(destination).size
+      const actual = size <= MAX_BINARY_BYTES ? createHash("sha256").update(readFileSync(destination)).digest("hex") : ""
+      cached = /^[0-9a-f]{64}$/.test(expected) && expected === actual
+    } catch {
+      cached = false
+    }
+    if (cached) return { version, binary: destination, downloaded: false } satisfies Downloaded
+    try {
+      rmSync(destination, { force: true })
+      rmSync(digestFile, { force: true })
+    } catch {
+      // The download below writes the destination again; a failed cleanup is not a reason to abort startup.
+    }
+  }
 
   const url = assetUrl(version, wanted)
   yield* Effect.logInfo("official CLI download started", { url, version })
@@ -151,15 +178,22 @@ export const ensure = Effect.fn("CliDownload.ensure")(function* (input: {
     yield* Effect.logWarning("official CLI download failed", { url, reason: String(archive.failure) })
     return undefined as Downloaded | undefined
   }
+  if (archive.success.length > MAX_ARCHIVE_BYTES) {
+    yield* Effect.logWarning("official CLI download is too large", { url, bytes: archive.success.length })
+    return undefined as Downloaded | undefined
+  }
 
   const written = yield* Effect.result(Effect.try({
     try: () => {
       const binary = unzipEntry(archive.success, executable)
+      if (binary.length > MAX_BINARY_BYTES) throw new Error("unpacked CLI is larger than the limit")
       mkdirSync(directory, { recursive: true })
       const temporary = `${destination}.${process.pid}.tmp`
       writeFileSync(temporary, binary)
       if (platform !== "win32") chmodSync(temporary, 0o755)
       renameSync(temporary, destination)
+      // Record our own hash: without it the next start cannot tell this binary from one planted in the cache.
+      writeFileSync(digestFile, `${createHash("sha256").update(binary).digest("hex")}\n`)
       return statSync(destination).size
     },
     catch: (error) => new Error(`unpack failed: ${String(error)}`),
@@ -175,19 +209,33 @@ export const ensure = Effect.fn("CliDownload.ensure")(function* (input: {
   return { version, binary: destination, downloaded: true } satisfies Downloaded
 })
 
+// A rejected fetch is a normal, recoverable failure here: the caller keeps the bundled CLI. Effect.promise would turn
+// it into a defect, which bypasses the `Effect.result` branches and reaches the startup error page as
+// "Desktop IPC handler failed" (seen as ECONNREFUSED 127.0.0.1:40000 when the launcher exported WARP's proxy).
 const request = (url: string, timeout: number) =>
-  Effect.promise(() => fetch(url, { signal: AbortSignal.timeout(timeout), redirect: "follow" }))
+  Effect.tryPromise({
+    try: () => fetch(url, { signal: AbortSignal.timeout(timeout), redirect: "follow" }),
+    catch: (cause) => new Error(`CLI feed unreachable: ${url}`, { cause }),
+  })
+
+const body = <A>(url: string, read: () => Promise<A>) =>
+  Effect.tryPromise({
+    try: read,
+    catch: (cause) => new Error(`CLI download interrupted: ${url}`, { cause }),
+  })
 
 const fetchText = (url: string, timeout: number) =>
   request(url, timeout).pipe(
     Effect.flatMap((response) =>
-      response.ok ? Effect.promise(() => response.text()) : Effect.fail(new Error(`${url} answered HTTP ${response.status}`)),
+      response.ok ? body(url, () => response.text()) : Effect.fail(new Error(`${url} answered HTTP ${response.status}`)),
     ),
   )
 
 const fetchBytes = (url: string, timeout: number) =>
   request(url, timeout).pipe(
     Effect.flatMap((response) =>
-      response.ok ? Effect.promise(() => response.arrayBuffer()).pipe(Effect.map((body) => Buffer.from(body))) : Effect.fail(new Error(`${url} answered HTTP ${response.status}`)),
+      response.ok
+        ? body(url, () => response.arrayBuffer()).pipe(Effect.map((bytes) => Buffer.from(bytes)))
+        : Effect.fail(new Error(`${url} answered HTTP ${response.status}`)),
     ),
   )
