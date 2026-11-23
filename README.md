@@ -2,18 +2,34 @@
 
 OpenCode Infinite keeps an OpenCode chat working after the free-tier limit: it changes the exit IP, checks the new IP on a throwaway session, and resumes the same chat without showing a visible `continue`.
 
-There are two ways to use it:
+## Which file is for which system
 
-- **OpenCode Infinite Desktop** (Windows): the full OpenCode desktop app with the Infinite controls built in. Recommended for most people.
-- **Launcher** (`OpenCode Infinite.bat` on Windows, `opencode-infinite.sh` on Linux): the terminal version, with the same rotation core and extra networking options.
+The release tag **v2.60.27** is the release/launcher line. The desktop app inside every desktop package reports **2.2.28** in **Settings › About**. The Linux terminal launcher has its own version, **linux-0.4.9**.
+
+| System | File | What it is | Version |
+|---|---|---|---|
+| **Windows 10/11 x64** | `OpenCode-Infinite-Desktop.exe` | Desktop app installer (recommended) | desktop **2.2.28** |
+| **Windows 10/11 x64** | `OpenCode Infinite.bat` | Terminal launcher, one file | launcher **2.60.27** |
+| **Linux x64 (glibc)** | `opencode-desktop-linux-x86_64.AppImage` | Portable desktop app | desktop **2.2.28** |
+| **Debian / Ubuntu x64** | `opencode-desktop-linux-amd64.deb` | Desktop app package | desktop **2.2.28** |
+| **Fedora / RHEL x64** | `opencode-desktop-linux-x86_64.rpm` | Desktop app package | desktop **2.2.28** |
+| **Linux x64** | `opencode-infinite.sh` | Terminal launcher | **linux-0.4.9** |
+| **macOS 13+ Apple Silicon** | `opencode-desktop-mac-arm64.app.tar` | Desktop app bundle | desktop **2.2.28** |
+| **macOS 13+ Intel** | `opencode-desktop-mac-x64.app.tar` | Desktop app bundle | desktop **2.2.28** |
+
+There is no Windows ARM64, Linux ARM64 or macOS terminal launcher in this release. The macOS desktop bundles are ad-hoc signed, not notarized; the Windows installer is not Authenticode-signed.
 
 **Download:** [latest release](https://gitlab.com/jekooo/opencode-infinite/-/releases/permalink/latest) · verify files with the **SHA-256** checksums in `SHA256SUMS`.
 
-Published release: **desktop 2.2.28**, launcher **2.60.27**, Linux script **linux-0.4.9**. macOS builds are published as signed ad-hoc `.app.tar` files.
+The desktop app is available for Windows, Linux and macOS. The terminal launcher is available for Windows and Linux. macOS users should use the desktop app.
 
 ---
 
 ## Desktop (recommended)
+
+Every desktop package below contains the same app; only the installer format and the bundled native helpers differ. The desktop app reports **2.2.28**.
+
+### Windows
 
 `OpenCode-Infinite-Desktop.exe` installs the desktop app. It does not need a terminal, the Cloudflare WARP app, WireGuard or administrator rights.
 
@@ -21,10 +37,25 @@ Published release: **desktop 2.2.28**, launcher **2.60.27**, Linux script **linu
 2. Use the bottom bar: **Auto**, **None**, **Advanced** (more routes), **Status**, **Reset limit**, **Auto-rotate**, **Settings**.
 3. On the first limit, Infinite changes the IP and continues the chat by itself.
 
-### What it includes
+### Linux
+
+- **AppImage (any x64 glibc distribution):** `chmod +x opencode-desktop-linux-x86_64.AppImage`, then run it.
+- **Debian / Ubuntu:** `sudo apt install ./opencode-desktop-linux-amd64.deb`.
+- **Fedora / RHEL:** `sudo dnf install ./opencode-desktop-linux-x86_64.rpm`.
+
+The Linux desktop packages are x64 only. They use the system `warp-cli`, `tor` and `wg-quick` when those modes are selected; the built-in WARP tunnel needs no driver.
+
+### macOS
+
+- **Apple Silicon:** `opencode-desktop-mac-arm64.app.tar`.
+- **Intel:** `opencode-desktop-mac-x64.app.tar`.
+- Extract with `tar -xf`, move `OpenCode.app` to **Applications**, then open it.
+- macOS 13 or newer. The app is ad-hoc signed, not notarized: right-click → **Open** the first time, or remove the quarantine flag with `xattr -dr com.apple.quarantine OpenCode.app`.
+
+### What the desktop includes
 
 - **Auto** uses the installed Cloudflare WARP client when it answers, otherwise the WARP tunnel built into the app.
-- **Built-in WARP, Tor, HTTP proxy, SOCKS5, Route64, Mullvad and Windscribe.** Only OpenCode uses the chosen route; the browser and other apps stay direct.
+- **Built-in WARP, Tor, HTTP proxy, SOCKS5, Route64, Mullvad and Windscribe.** Only OpenCode uses the chosen route; the browser and other apps stay direct. On Linux and macOS, Tor, Route64, Mullvad and Windscribe use their matching system tools when selected.
 - **Reset limit:** new IP without deleting the conversation.
 - **Auto-rotate:** after a free limit, new IPs are tried on a temporary chat. The default is **15 attempts** (configurable from 15 to 50); the first IP that answers is used, then the waiting chats resume.
 - **Stop:** releases the network lock immediately if an attempt hangs.
@@ -47,7 +78,7 @@ DeepAI follows the same wire contract as DeepAI Code: the same `https://api.deep
 
 The desktop reports its version in **Settings › About**. The update button installs the next Infinite build from this repository, so the bar and providers stay installed.
 
-If an update says **"Desktop IPC handler failed"** or shows `ECONNREFUSED 127.0.0.1:40000`, it is the old startup bug. Update to desktop **2.2.28 or newer** as soon as it is published. In 2.2.28:
+If an update says **"Desktop IPC handler failed"** or shows `ECONNREFUSED 127.0.0.1:40000`, it is the old startup bug. Update to desktop **2.2.28 or newer**. In 2.2.28:
 
 - the desktop no longer sends its own update/CLI traffic through WARP's local proxy;
 - a failed optional CLI download is a recoverable warning, not a fatal error;
@@ -59,7 +90,7 @@ If an update says **"Desktop IPC handler failed"** or shows `ECONNREFUSED 127.0.
 
 ## Launcher (terminal)
 
-`OpenCode Infinite.bat` runs the normal OpenCode with WARP, Tor, free proxies, SOCKS5, Route64, WireGuard/VPN Gate, IP search, automatic resume and a portable configuration. It is one file and needs no installation.
+`OpenCode Infinite.bat` runs the normal OpenCode on Windows with WARP, Tor, free proxies, SOCKS5, Route64, WireGuard/VPN Gate, IP search, automatic resume and a portable configuration. It is one file and needs no installation. `opencode-infinite.sh` is the equivalent Linux launcher. There is no macOS launcher; use the desktop app.
 
 Windows quick start:
 
@@ -79,6 +110,8 @@ bash ~/.local/share/opencode-infinite/opencode-infinite.sh
 ```
 
 The launcher asks before installing anything. The desktop app does not need these extra dependencies.
+
+macOS: use the desktop `.app.tar` from the table above; this release has no terminal launcher for macOS.
 
 ### Launcher modes
 
@@ -160,7 +193,9 @@ cd ../desktop && OPENCODE_CHANNEL=prod bun run build
 OPENCODE_CHANNEL=prod bun run pack
 ```
 
-The unpacked app is in `packages/desktop/dist/win-unpacked`. Release checksums are published as **SHA-256** in `SHA256SUMS`.
+The unpacked app is in `packages/desktop/dist/win-unpacked` on Windows. Release checksums are published as **SHA-256** in `SHA256SUMS`.
+
+`OPENCODE_TARGET` selects the package: `win32-x64` (Windows), `linux-x64` (Linux AppImage/deb/rpm), `darwin-arm64` (Apple Silicon) or `darwin-x64` (Intel macOS). Use the target that matches the host or the macOS workflow.
 
 Tests:
 
