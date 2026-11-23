@@ -119,6 +119,10 @@ type PlatformBase = {
     getMode(): Promise<"WARP" | "TOR" | "PROXY" | "SOCKS" | "ROUTE64" | "MULLVAD" | "WINDSCRIBE" | "NONE">
     setMode(mode: "WARP" | "TOR" | "PROXY" | "SOCKS" | "ROUTE64" | "MULLVAD" | "WINDSCRIBE" | "NONE"): Promise<{ ok: boolean; message: string; ip?: string }>
     resetLimit(): Promise<{ ok: boolean; message: string; ip?: string }>
+    /** Cancels the action holding the connection lock, so another connection can be chosen at once. */
+    stop(): Promise<{ ok: boolean; message: string; ip?: string }>
+    providersStatus(): Promise<{ deepai: boolean; omniroute: boolean; omnirouteUrl: string }>
+    providersSave(input: { deepaiKey: string; omnirouteUrl: string; omnirouteKey: string }): Promise<{ ok: boolean; message: string; ip?: string }>
     getOptions(): Promise<{ auto: boolean; country: string; custom: string; fast: boolean; attempts: number; rotateUrl: string; vpnLocations: string; socks: string; chain: string; warpEngine: string; burned: number }>
     setOptions(options: { auto: boolean; country: string; custom: string; fast: boolean; attempts: number; rotateUrl: string; vpnLocations: string; socks: string; chain: string; warpEngine: string; burned: number }): Promise<{ auto: boolean; country: string; custom: string; fast: boolean; attempts: number; rotateUrl: string; vpnLocations: string; socks: string; chain: string; warpEngine: string; burned: number }>
     checkIp(): Promise<{ ok: boolean; message: string; ip?: string }>

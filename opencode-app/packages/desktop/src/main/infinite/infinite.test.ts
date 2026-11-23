@@ -5,7 +5,7 @@ import { expect, mock, test } from "bun:test"
 const electron = { app: { getPath: () => ".", once: () => undefined } }
 mock.module("electron", () => ({ ...electron, default: electron }))
 
-const { decide, limitRetry, limitSession, lock, lockHolder } = await import("./infinite")
+const { decide, forceUnlock, limitRetry, limitSession, lock, lockHolder } = await import("./infinite")
 
 const idle = { now: 100_000, last: 0, streak: 0, locked: false, pending: false }
 
@@ -67,6 +67,18 @@ test("a held lock reports what holds it and frees on release", () => {
   const next = lock("resetting the limit")
   release?.()
   expect(lockHolder()).toStartWith("resetting the limit")
+  next?.()
+  expect(lockHolder()).toBe("")
+})
+
+test("Stop frees the lock and the old release cannot free the next action", () => {
+  const release = lock("changing the IP")
+  expect(forceUnlock()).toStartWith("changing the IP (")
+  expect(lockHolder()).toBe("")
+  // The interrupted action finishes later; its release must not clear the action the user started after Stop.
+  const next = lock("switching to TOR")
+  release?.()
+  expect(lockHolder()).toStartWith("switching to TOR")
   next?.()
   expect(lockHolder()).toBe("")
 })

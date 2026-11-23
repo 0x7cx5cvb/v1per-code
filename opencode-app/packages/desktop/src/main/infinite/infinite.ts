@@ -1100,6 +1100,7 @@ export async function checkIp(): Promise<Result> {
 let locked = false
 let lockedSince = 0
 let lockedBy = ""
+let lockEpoch = 0
 let autoNote = ""
 
 // A held lock has to expire: if the window that started the action is closed, or the app quits while a probe hangs,
@@ -1113,17 +1114,30 @@ export function lock(by = "an action") {
     // The holder never finished; take it over instead of blocking the app until a restart.
     console.warn(`infinite: releasing a stale lock held by ${lockedBy} for ${Math.round((Date.now() - lockedSince) / 1000)}s`)
   }
+  lockEpoch += 1
+  const epoch = lockEpoch
   locked = true
   lockedSince = Date.now()
   lockedBy = by
   let released = false
   return () => {
-    if (released) return
+    if (released || epoch !== lockEpoch) return
     released = true
     locked = false
     lockedSince = 0
     lockedBy = ""
   }
+}
+
+/** Stops owning the lock even when the action that took it cannot finish. The next click is free at once. */
+export function forceUnlock() {
+  if (!locked) return ""
+  const holder = lockHolder()
+  lockEpoch += 1
+  locked = false
+  lockedSince = 0
+  lockedBy = ""
+  return holder
 }
 
 /** What is holding the lock, for the message and the log. Empty when nothing is. */

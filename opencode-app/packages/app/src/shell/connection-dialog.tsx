@@ -7,6 +7,7 @@ import { addHistory } from "@/shell/infinite-history"
 import { diagnose, fixConnection, type Mode, type Row } from "@/shell/infinite-doctor"
 import { advancedMode } from "@/shell/infinite-state"
 import { SettingsDialog } from "@/shell/settings-dialog"
+import { ProviderDialog } from "@/shell/provider-dialog"
 
 const chip =
   "px-3.5 py-1.5 rounded-xl text-13-regular transition-colors disabled:opacity-50 bg-v2-background-bg-layer-02 text-v2-text-text-base hover:bg-v2-overlay-simple-overlay-hover"
@@ -21,6 +22,7 @@ export function ConnectionDialog(props: { autostart?: boolean }) {
     rows: [] as Row[],
     mode: "" as Mode | "",
     busy: false,
+    stopping: false,
     message: "",
     ok: true,
   })
@@ -40,6 +42,20 @@ export function ConnectionDialog(props: { autostart?: boolean }) {
       setState({ ok: false, message: error instanceof Error ? error.message : String(error) })
     }
     setState({ busy: false })
+    window.dispatchEvent(new Event("infinite-connection"))
+    await refresh()
+  }
+
+  const stop = async () => {
+    if (!infinite || state.stopping) return
+    setState({ stopping: true, ok: true, message: "Stopping the current action…" })
+    try {
+      const stopped = await infinite.stop()
+      setState({ ok: stopped.ok, message: stopped.message })
+    } catch (error) {
+      setState({ ok: false, message: error instanceof Error ? error.message : String(error) })
+    }
+    setState({ stopping: false })
     window.dispatchEvent(new Event("infinite-connection"))
     await refresh()
   }
@@ -76,8 +92,25 @@ export function ConnectionDialog(props: { autostart?: boolean }) {
         <DialogBody class="min-h-0">
           <div class="flex-1 min-h-0 overflow-y-auto flex flex-col gap-5 px-6 pb-6 pt-2">
             <div class="flex flex-wrap items-center gap-3">
-              <button type="button" class={primary} disabled={state.busy} onClick={() => void fix(true)}>
+              <button type="button" class={primary} disabled={state.busy || state.stopping} onClick={() => void fix(true)}>
                 Fix connection
+              </button>
+              <button
+                type="button"
+                class={chip}
+                disabled={state.stopping}
+                title="Stops the running connection change so another WARP, Tor or proxy can be chosen without waiting for the four-minute lock."
+                onClick={() => void stop()}
+              >
+                {state.stopping ? "Stopping…" : "Stop"}
+              </button>
+              <button
+                type="button"
+                class={chip}
+                title="DeepAI and OmniRoute account keys for this computer."
+                onClick={() => dialog.show(() => <ProviderDialog />)}
+              >
+                Providers
               </button>
               <Show when={state.message}>
                 <span

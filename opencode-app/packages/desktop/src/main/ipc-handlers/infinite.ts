@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import { Effect, Exit, Fiber } from "effect"
 import { InfiniteRpcs } from "../../shared/ipc-rpc/infinite"
 import {
   applyMode,
@@ -11,6 +11,7 @@ import {
   autoStatus,
   huntIp,
   leaveMode,
+  forceUnlock,
   lock,
   lockHolder,
   restoreSession,
@@ -27,6 +28,7 @@ import { voiceTyping } from "../infinite/dictate"
 import { install, plan } from "../infinite/install"
 import { wireResult } from "../infinite/ipc-result"
 import { bringUpRoute64, importRoute64, removeRoute64, route64Status } from "../infinite/route64"
+import { providerStatus, saveProviders } from "../infinite/providers"
 import { BackgroundService, customChannelFile, registrationFile } from "../service/background-service"
 import { DesktopCli } from "../service/desktop-cli"
 
@@ -61,10 +63,13 @@ export const infiniteHandlers = InfiniteRpcs.toLayer(
 
     // One action at a time: the lock is taken before anything is stopped. The name goes into the message, so a busy
     // answer says what is busy, and the timeout guarantees the lock is released even if the body never settles.
+    // The action currently owning the lock, so Stop can interrupt it instead of only waiting for the four-minute
+    // timeout. Interruption runs the finalizers, including the lock release.
+    let active: Fiber.Fiber<Result, unknown> | undefined
     const guarded = (name: string, body: Effect.Effect<Result, unknown>): Effect.Effect<Result> => {
       const release = lock(name)
       if (!release) return Effect.succeed({ ok: false, message: `Another action is still running: ${lockHolder()}.` })
-      return body.pipe(
+      const run = body.pipe(
         Effect.timeoutOrElse({
           duration: "4 minutes",
           orElse: () =>
@@ -75,6 +80,13 @@ export const infiniteHandlers = InfiniteRpcs.toLayer(
         ),
         Effect.ensuring(Effect.sync(release)),
       )
+      return Effect.gen(function* () {
+        const fiber = yield* Effect.forkChild(run, { startImmediately: true })
+        active = fiber
+        const exit = yield* Fiber.await(fiber)
+        if (active === fiber) active = undefined
+        return Exit.isSuccess(exit) ? exit.value : { ok: false, message: `${name} stopped.` }
+      })
     }
 
     const setModeFlow = (mode: Parameters<typeof applyMode>[0]) =>
@@ -200,6 +212,21 @@ export const infiniteHandlers = InfiniteRpcs.toLayer(
       InfiniteGetMode: () => Effect.sync(getMode),
       InfiniteSetMode: ({ mode }) => setModeFlow(mode).pipe(Effect.map(wireResult)),
       InfiniteResetLimit: () => resetFlow().pipe(Effect.map(wireResult)),
+      InfiniteProvidersStatus: () => Effect.promise(() => providerStatus()),
+      InfiniteProvidersSave: (input: { deepaiKey: string; omnirouteUrl: string; omnirouteKey: string }) =>
+        Effect.gen(function* () {
+          const saved = yield* Effect.promise(() => saveProviders(input))
+          if (saved.ok) yield* background.reconnect
+          return saved
+        }),
+      InfiniteStop: () =>
+        Effect.gen(function* () {
+          const fiber = active
+          active = undefined
+          const holder = forceUnlock()
+          if (fiber) yield* Fiber.interrupt(fiber)
+          return { ok: true, message: holder ? `Stopped ${holder}.` : "Nothing was running." }
+        }).pipe(Effect.map(wireResult)),
       InfiniteRestoreSession: () => restoreFlow().pipe(Effect.map(wireResult)),
       InfiniteAutoRotate: ({ sessionID }) => Effect.sync(() => trigger("limit reached", sessionID)),
       InfiniteFetchList: ({ url }) => Effect.promise(() => fetchList(url)),

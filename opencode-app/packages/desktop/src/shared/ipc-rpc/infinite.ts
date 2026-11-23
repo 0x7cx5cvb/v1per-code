@@ -15,6 +15,21 @@ export const InfiniteSetMode = Rpc.make("InfiniteSetMode", { payload: { mode: Mo
 
 export const InfiniteResetLimit = Rpc.make("InfiniteResetLimit", { success: Result })
 
+export const InfiniteStop = Rpc.make("InfiniteStop", { success: Result })
+
+export const InfiniteProvidersStatus = Rpc.make("InfiniteProvidersStatus", {
+  success: Schema.Struct({
+    deepai: Schema.Boolean,
+    omniroute: Schema.Boolean,
+    omnirouteUrl: Schema.String,
+  }),
+})
+
+export const InfiniteProvidersSave = Rpc.make("InfiniteProvidersSave", {
+  payload: { deepaiKey: Schema.String, omnirouteUrl: Schema.String, omnirouteKey: Schema.String },
+  success: Result,
+})
+
 export const InfiniteCheckIp = Rpc.make("InfiniteCheckIp", { success: Result })
 
 export const InfiniteRestoreSession = Rpc.make("InfiniteRestoreSession", { success: Result })
@@ -93,6 +108,9 @@ export const InfiniteRpcs = RpcGroup.make(
   InfiniteGetMode,
   InfiniteSetMode,
   InfiniteResetLimit,
+  InfiniteStop,
+  InfiniteProvidersStatus,
+  InfiniteProvidersSave,
   InfiniteCheckIp,
   InfiniteRestoreSession,
   InfiniteAutoRotate,
