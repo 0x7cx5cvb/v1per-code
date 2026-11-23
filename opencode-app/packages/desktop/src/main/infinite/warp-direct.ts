@@ -4,7 +4,7 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process"
 import { connect as tcp } from "node:net"
 import { generateKeyPairSync } from "node:crypto"
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { app } from "electron"
@@ -24,17 +24,34 @@ interface Stored {
   readonly registeredAt: string
 }
 
-const dir = () => path.join(process.env.LOCALAPPDATA ?? path.join(os.homedir(), ".local", "state"), "opencode-infinite")
+const dir = () =>
+  path.join(
+    process.env.LOCALAPPDATA ??
+      process.env.XDG_STATE_HOME ??
+      path.join(os.homedir(), process.platform === "win32" ? path.join("AppData", "Local") : path.join(".local", "state")),
+    "opencode-infinite",
+  )
 const stateFile = () => path.join(dir(), "warp-direct.json")
 const confFile = () => path.join(dir(), "warp-direct.conf")
 const logFile = () => path.join(dir(), "warp-direct.log")
 
 /** The bundled tunnel binary: next to the asar in a packaged build, in `resources/` while developing. */
 export function tunnelPath() {
-  const name = process.platform === "win32" ? "wireproxy.exe" : "wireproxy"
-  const packaged = path.join(process.resourcesPath ?? "", "bin", name)
-  if (existsSync(packaged)) return packaged
-  return path.join(app.getAppPath(), "resources", "bin", name)
+  // Each platform gets its own static binary. The architecture is in the name so an x64 install never runs
+  // an arm64 tunnel (or the other way around), and a system `wireproxy` is the last-resort development fallback.
+  const names =
+    process.platform === "win32"
+      ? ["wireproxy.exe"]
+      : process.platform === "linux"
+        ? [`wireproxy-linux-${process.arch}`, "wireproxy"]
+        : [`wireproxy-darwin-${process.arch}`, "wireproxy"]
+  for (const name of names) {
+    const packaged = path.join(process.resourcesPath ?? "", "bin", name)
+    if (existsSync(packaged)) return packaged
+    const development = path.join(app.getAppPath(), "resources", "bin", name)
+    if (existsSync(development)) return development
+  }
+  return path.join(app.getAppPath(), "resources", "bin", names[0]!)
 }
 
 export const available = () => existsSync(tunnelPath())
@@ -68,7 +85,9 @@ export async function register(): Promise<Profile> {
       model: "PC",
       serial_number: "",
       locale: "en_US",
-      type: "Windows",
+      // Cloudflare's client sends the platform it runs on. Claiming Windows from Linux still works today, but the
+      // account metadata then lies and future edge checks may reject it.
+      type: process.platform === "win32" ? "Windows" : process.platform === "darwin" ? "macOS" : "Linux",
       warp_enabled: true,
     }),
     signal: AbortSignal.timeout(30_000),
@@ -157,13 +176,36 @@ export async function stop() {
 
 /** A tunnel left by a previous app process still owns the port; stop() only knows this process's child. */
 async function killLingering(port: number) {
-  if (process.platform !== "win32") return
   try {
-    const output = execFileSync("netstat", ["-ano", "-p", "tcp"], { encoding: "utf8", windowsHide: true })
-    for (const line of output.split(/\r?\n/)) {
-      if (!line.includes(`127.0.0.1:${port}`) || !/\bLISTENING\b/.test(line)) continue
-      const pid = line.trim().split(/\s+/).at(-1)
-      if (pid && pid !== "0") execFileSync("taskkill", ["/PID", pid, "/F", "/T"], { stdio: "ignore", windowsHide: true })
+    if (process.platform === "win32") {
+      const output = execFileSync("netstat", ["-ano", "-p", "tcp"], { encoding: "utf8", windowsHide: true })
+      for (const line of output.split(/\r?\n/)) {
+        if (!line.includes(`127.0.0.1:${port}`) || !/\bLISTENING\b/.test(line)) continue
+        const pid = line.trim().split(/\s+/).at(-1)
+        if (pid && pid !== "0") execFileSync("taskkill", ["/PID", pid, "/F", "/T"], { stdio: "ignore", windowsHide: true })
+      }
+    } else {
+      // `lsof -t` is available on macOS and on most Linux desktops; `ss` is the busybox-friendly fallback.
+      // Only a process whose command line names wireproxy is killed, never whatever else owns the port.
+      let pids: string[] = []
+      try {
+        pids = execFileSync("lsof", ["-t", `-iTCP:${port}`, "-sTCP:LISTEN"], { encoding: "utf8" })
+          .split(/\s+/)
+          .filter(Boolean)
+      } catch {
+        try {
+          const output = execFileSync("ss", ["-ltnp", `sport = :${port}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })
+          pids = [...output.matchAll(/pid=(\d+)/g)].map((match) => match[1]!)
+        } catch {
+          pids = []
+        }
+      }
+      for (const pid of pids) {
+        if (!/^\d+$/.test(pid) || Number(pid) === process.pid) continue
+        const command = execFileSync("ps", ["-p", pid, "-o", "command="], { encoding: "utf8" })
+        if (!/wireproxy/i.test(command)) continue
+        execFileSync("kill", ["-9", pid], { stdio: "ignore" })
+      }
     }
   } catch {
     // The next bind reports a port still in use more clearly than a failed cleanup would.
@@ -190,6 +232,10 @@ export async function start(port: number): Promise<Profile> {
   mkdirSync(dir(), { recursive: true })
   writeFileSync(confFile(), config(profile, port))
 
+  // Git checkouts lose the executable bit on some filesystems (Windows shares, ZIP downloads). The packaged
+  // AppImage/deb keeps it, but a dev run should not fail with EACCES after a successful download.
+  if (process.platform !== "win32") chmodSync(tunnelPath(), 0o755)
+
   running = spawn(tunnelPath(), ["-c", confFile()], {
     windowsHide: true,
     stdio: ["ignore", "ignore", "pipe"],
@@ -209,7 +255,7 @@ export async function start(port: number): Promise<Profile> {
 }
 
 /** True when the proxy completes a CONNECT through the tunnel, not merely when the port is open. */
-function ready(port: number): Promise<boolean> {
+function ready(port: number, timeoutMs = 500): Promise<boolean> {
   return new Promise((resolve) => {
     const socket = tcp({ host: "127.0.0.1", port })
     let settled = false
@@ -219,7 +265,7 @@ function ready(port: number): Promise<boolean> {
       socket.destroy()
       resolve(ok)
     }
-    socket.setTimeout(500, () => done(false))
+    socket.setTimeout(timeoutMs, () => done(false))
     socket.once("connect", () =>
       socket.write("CONNECT www.cloudflare.com:443 HTTP/1.1\r\nHost: www.cloudflare.com:443\r\n\r\n"),
     )
@@ -230,11 +276,14 @@ function ready(port: number): Promise<boolean> {
 }
 
 /** Polls until the tunnel carries a request, the process dies, or `timeoutMs` runs out. */
-export async function waitReady(port: number, alive: () => boolean, timeoutMs = 10_000) {
+export async function waitReady(port: number, alive: () => boolean, timeoutMs = 25_000) {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
     if (!alive()) throw new Error(`The WARP tunnel stopped as soon as it started: ${tail()}`)
-    if (await ready(port)) return true
+    // A fresh registration can spend a few seconds on DNS through the new edge. Give each CONNECT up to 2 s
+    // instead of cancelling it after 500 ms, while still honouring a caller that asked for a shorter deadline.
+    const left = deadline - Date.now()
+    if (await ready(port, Math.min(2_000, Math.max(250, left)))) return true
     await sleep(100)
   }
   return false

@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process"
+import { existsSync } from "node:fs"
 import { stat } from "node:fs/promises"
 
 // Mullvad and Windscribe are used through their own command-line tools. The app never installs them and never
@@ -8,9 +9,27 @@ export type Client = "MULLVAD" | "WINDSCRIBE"
 type Output = { ok: boolean; out: string }
 export type Runner = (exe: string, args: string[], timeout?: number) => Promise<Output>
 
-const exes: Record<Client, string> = {
-  MULLVAD: "C:\\Program Files\\Mullvad VPN\\resources\\mullvad.exe",
-  WINDSCRIBE: "C:\\Program Files\\Windscribe\\windscribe-cli.exe",
+// The vendors ship different names per OS. A user-installed binary on PATH is the fallback, so a Homebrew or
+// /usr/local install works without editing the app.
+const exes: Record<Client, string[]> =
+  process.platform === "win32"
+    ? {
+        MULLVAD: ["C:\\Program Files\\Mullvad VPN\\resources\\mullvad.exe"],
+        WINDSCRIBE: ["C:\\Program Files\\Windscribe\\windscribe-cli.exe"],
+      }
+    : process.platform === "darwin"
+      ? {
+          MULLVAD: ["/Applications/Mullvad VPN.app/Contents/Resources/mullvad", "/usr/local/bin/mullvad", "mullvad"],
+          WINDSCRIBE: ["/Applications/Windscribe.app/Contents/MacOS/windscribe-cli", "/usr/local/bin/windscribe-cli", "windscribe-cli"],
+        }
+      : {
+          MULLVAD: ["/usr/bin/mullvad", "/usr/local/bin/mullvad", "mullvad"],
+          WINDSCRIBE: ["/usr/bin/windscribe-cli", "/usr/local/bin/windscribe-cli", "windscribe-cli"],
+        }
+
+function command(client: Client) {
+  for (const candidate of exes[client]) if (existsSync(candidate)) return candidate
+  return exes[client].at(-1) ?? names[client].toLowerCase()
 }
 const names: Record<Client, string> = { MULLVAD: "Mullvad", WINDSCRIBE: "Windscribe" }
 // Mullvad country codes used when the user gives no locations.
@@ -31,7 +50,7 @@ export function setRunner(next: Runner | undefined) {
 export const clientName = (client: Client) => names[client]
 
 export async function installed(client: Client) {
-  return stat(exes[client]).then(
+  return stat(command(client)).then(
     () => true,
     () => false,
   )
@@ -50,16 +69,16 @@ export async function connectClient(client: Client, location?: string): Promise<
   if (!(await installed(client))) return { ok: false, message: `${name} is not installed.` }
   if (client === "MULLVAD") {
     if (location) {
-      const set = await runner(exes.MULLVAD, ["relay", "set", "location", location])
+      const set = await runner(command("MULLVAD"), ["relay", "set", "location", location])
       if (!set.ok) return { ok: false, message: `Mullvad refused ${location}: ${set.out.trim() || "unknown error"}` }
     }
-    const up = await runner(exes.MULLVAD, ["connect", "--wait"], 90_000)
+    const up = await runner(command("MULLVAD"), ["connect", "--wait"], 90_000)
     return up.ok
       ? { ok: true, message: `Mullvad connected${location ? ` (${location})` : ""}` }
       : { ok: false, message: `Mullvad did not connect: ${up.out.trim() || "unknown error"}` }
   }
   const target = location ?? "best"
-  const up = await runner(exes.WINDSCRIBE, ["connect", target], 90_000)
+  const up = await runner(command("WINDSCRIBE"), ["connect", target], 90_000)
   return up.ok
     ? { ok: true, message: `Windscribe connected (${target})` }
     : { ok: false, message: `Windscribe did not connect: ${up.out.trim() || "unknown error"}` }
@@ -67,7 +86,6 @@ export async function connectClient(client: Client, location?: string): Promise<
 
 export async function disconnectClient(client: Client): Promise<{ ok: boolean; message: string }> {
   if (!(await installed(client))) return { ok: true, message: `${names[client]} is not installed; nothing to disconnect.` }
-  const exe = exes[client]
-  const down = await runner(exe, ["disconnect"], 60_000)
+  const down = await runner(command(client), ["disconnect"], 60_000)
   return down.ok ? { ok: true, message: `${names[client]} disconnected.` } : { ok: false, message: `${names[client]} did not disconnect.` }
 }

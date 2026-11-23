@@ -1,5 +1,5 @@
 @echo off
-setlocal EnableExtensions
+setlocal EnableExtensions DisableDelayedExpansion
 set "OC_QUITTING="
 title opencode-infinity
 REM ============================================================
@@ -404,6 +404,15 @@ for /f "delims=0123456789" %%c in ("%OC_OLDCP%") do set "OC_OLDCP="
 if defined OC_OLDCP if %OC_OLDCP% LSS 1 set "OC_OLDCP="
 if defined OC_OLDCP if %OC_OLDCP% GTR 65535 set "OC_OLDCP="
 chcp 65001 >nul 2>&1
+
+REM A few environments (services, stripped cmd wrappers, some non-English installs) omit these.
+REM The launcher must still work without asking the user to repair Windows first.
+if not defined USERPROFILE if defined HOMEDRIVE if defined HOMEPATH set "USERPROFILE=%HOMEDRIVE%%HOMEPATH%"
+if not defined LOCALAPPDATA if defined USERPROFILE set "LOCALAPPDATA=%USERPROFILE%\AppData\Local"
+if not defined APPDATA if defined USERPROFILE set "APPDATA=%USERPROFILE%\AppData\Roaming"
+if not defined TEMP if defined LOCALAPPDATA set "TEMP=%LOCALAPPDATA%\Temp"
+if not defined TMP if defined TEMP set "TMP=%TEMP%"
+if defined TEMP if not exist "%TEMP%" mkdir "%TEMP%" >nul 2>&1
 
 REM Where opencode keeps its data (chats, database, auth).
 set "DATA_DIR=%USERPROFILE%\.local\share\opencode"
@@ -4845,18 +4854,28 @@ goto :eof
 REM v3.7: when the WARP service is stopped or its start type is Disabled (after a reboot it would not come back),
 REM one Windows prompt (UAC) runs one fixed command: start type Automatic and start. Auto never asks (nobody to answer),
 REM it just goes on to the next method. exit 0 = service running, 1 = still not running.
+REM Locale-safe service checks: PowerShell returns the same Running/Disabled enum on every Windows language. `sc`
+REM prints localised state words and used to leave WARP disabled on non-English installs.
+:svc_running
+"%PSX%" -NoProfile -NonInteractive -Command "try{ if((Get-Service -Name '%~1' -ErrorAction Stop).Status -eq 'Running'){ exit 0 } }catch{}; exit 1" >nul 2>&1
+exit /b
+exit /b 0
+:svc_disabled
+"%PSX%" -NoProfile -NonInteractive -Command "try{ if((Get-Service -Name '%~1' -ErrorAction Stop).StartType -eq 'Disabled'){ exit 0 } }catch{}; exit 1" >nul 2>&1
+exit /b
+
 :warp_svc_fix
 set "WSF_NEED="
-sc query CloudflareWARP | findstr /i "RUNNING" >nul 2>&1
+call :svc_running CloudflareWARP
 if errorlevel 1 set "WSF_NEED=1"
-sc qc CloudflareWARP | findstr /i "DISABLED" >nul 2>&1
+call :svc_disabled CloudflareWARP
 if not errorlevel 1 set "WSF_NEED=1"
 if not defined WSF_NEED exit /b 0
 if defined OPT_AUTO exit /b 1
 call echo %T_389%
 call :log "WARP service is stopped or disabled: setting it Automatic and starting it only if this window is already administrator (no prompt)" warp
 "%PSX%" -NoProfile -Command "try{ Set-Service -Name CloudflareWARP -StartupType Automatic; Start-Service -Name CloudflareWARP }catch{ exit 1 }" >nul 2>&1
-sc query CloudflareWARP | findstr /i "RUNNING" >nul 2>&1
+call :svc_running CloudflareWARP
 if errorlevel 1 (call :log "WARP service still not running after the administrator step" warp & exit /b 1)
 call :log "WARP service set to Automatic and running" warp
 exit /b 0
@@ -4865,7 +4884,7 @@ REM v3.5: starts WARP when the proxy answers nothing. The CloudflareWARP service
 REM (starting it needs admin, so --auto never does it). Connects in proxy mode and waits for
 REM "Connected", so the caller does not export a proxy before the tunnel exists.
 :warp_ensure_on
-sc query CloudflareWARP | findstr /i "RUNNING" >nul 2>&1
+call :svc_running CloudflareWARP
 if not errorlevel 1 goto :weo_run
 call :log "WARP service is not running; the launcher cannot start it without admin" warp
 if not defined OPT_AUTO call echo %T_313%

@@ -86,8 +86,8 @@ test("Stop frees the lock and the old release cannot free the next action", () =
 test("a lock older than its limit is taken over instead of blocking the app", () => {
   const release = lock("changing the IP")
   const real = Date.now
-  // The holder never finished: two and a half minutes later the next click must still work.
-  Date.now = () => real() + 150_000
+  // The holder never finished: after the four-minute action timeout and a margin, the next click must still work.
+  Date.now = () => real() + 330_000
   try {
     const taken = lock("switching to TOR")
     expect(taken).toBeFunction()

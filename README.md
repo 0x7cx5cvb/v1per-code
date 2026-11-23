@@ -7,9 +7,9 @@ There are two ways to use it:
 - **OpenCode Infinite Desktop** (Windows): the full OpenCode desktop app with the Infinite controls built in. Recommended for most people.
 - **Launcher** (`OpenCode Infinite.bat` on Windows, `opencode-infinite.sh` on Linux): the terminal version, with the same rotation core and extra networking options.
 
-**Download:** [latest release](https://gitlab.com/jekooo/opencode-infinite/-/releases/permalink/latest) · verify files with `SHA256SUMS`.
+**Download:** [latest release](https://gitlab.com/jekooo/opencode-infinite/-/releases/permalink/latest) · verify files with the **SHA-256** checksums in `SHA256SUMS`.
 
-Published release: **desktop 2.2.27**, launcher **2.60.26**, Linux script **linux-0.4.9**. The next build (**2.2.28 / 2.60.27**) adds the startup fix and the provider changes described below.
+Published release: **desktop 2.2.28**, launcher **2.60.27**, Linux script **linux-0.4.9**. macOS builds are published as signed ad-hoc `.app.tar` files.
 
 ---
 
@@ -160,7 +160,7 @@ cd ../desktop && OPENCODE_CHANNEL=prod bun run build
 OPENCODE_CHANNEL=prod bun run pack
 ```
 
-The unpacked app is in `packages/desktop/dist/win-unpacked`. Release checksums are published in `SHA256SUMS`.
+The unpacked app is in `packages/desktop/dist/win-unpacked`. Release checksums are published as **SHA-256** in `SHA256SUMS`.
 
 Tests:
 
@@ -174,7 +174,7 @@ bun run typecheck
 
 ## Recent changes
 
-### Next build: 2.2.28 / 2.60.27
+### 2.60.27 / desktop 2.2.28
 
 - Fixed startup `Desktop IPC handler failed` / `ECONNREFUSED 127.0.0.1:40000`: the optional CLI download no longer dies on a refused proxy, and the desktop no longer inherits the WARP/gate proxy for its own traffic.
 - DeepAI and OmniRoute now live in the official **Settings › Providers** screen. DeepAI supports browser OAuth and API keys; OmniRoute supports a custom server URL and key.
@@ -182,7 +182,10 @@ bun run typecheck
 - The bundled CLI is the default, so the DeepAI/OmniRoute integrations work on a fresh install. `OPENCODE_DESKTOP_CLI_AUTO=1` still opts into the vendor CLI.
 - Provider settings errors are reported in the dialog instead of crashing the window.
 - The startup splash has a 60-second watchdog and one IPC retry, so a lost connection answer cannot leave the logo on screen forever.
-- The updater no longer auto-downgrades a newer local build (2.2.28) to the older published release (2.2.27).
+- The updater no longer auto-downgrades a newer local build to an older published release.
+- **Rotation fixes:** the action lock now outlives the 4-minute action timeout; internal probes ignore ambient `HTTP_PROXY`/`HTTPS_PROXY`; a proxy must prove its exit IP before it is accepted; and a fresh WARP registration gets up to 25 seconds to answer DNS.
+- **Platform fixes:** Linux uses the system `warp-cli`, `tor` and `wg-quick`; macOS gets the correct per-architecture `wireproxy`, node-pty and bundled CLI; Windows keeps the portable Tor and tunnel binaries.
+- macOS builds are available as ad-hoc signed `OpenCode-mac-arm64.app.tar` and `OpenCode-mac-x64.app.tar`; the macOS workflow also produces a `.zip` when run on a Mac. They are not notarized.
 
 ### 2.60.26 / desktop 2.2.27
 

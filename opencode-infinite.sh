@@ -514,7 +514,11 @@ settings(){
 }
 
 # ---------------------------------------------------------------- egress: WARP
-warp_wc(){ timeout "$WARP_CALL_TIMEOUT" warp-cli --accept-tos "$@" >>"$STATE_DIR/wcli.log" 2>&1; }
+warp_wc(){ # Linux often needs root for registration/connect; never prompt, only use cached/passwordless sudo
+  timeout "$WARP_CALL_TIMEOUT" warp-cli --accept-tos "$@" >>"$STATE_DIR/wcli.log" 2>&1 && return 0
+  [ "$(id -u)" -eq 0 ] && return 1
+  timeout "$WARP_CALL_TIMEOUT" sudo -n warp-cli --accept-tos "$@" >>"$STATE_DIR/wcli.log" 2>&1
+}
 warp_check(){ # prints the exit IP when the WARP proxy answers with warp=on
   local out; out=$(curl -s -m 15 -x "http://127.0.0.1:$PROXY_PORT" https://www.cloudflare.com/cdn-cgi/trace 2>/dev/null)
   printf '%s' "$out" | grep -qE '^warp=(on|plus)' || return 1
@@ -534,7 +538,10 @@ warp_up(){
   warp_svc_ensure || { log 'warp-svc is not running and could not be started (sudo)'; return 1; }
   warp_wc registration show >/dev/null 2>&1 || warp_wc registration new
   warp_wc mode proxy; warp_wc proxy port "$PROXY_PORT"; warp_wc connect
-  local i; for i in $(seq 1 "$WARP_WAIT"); do warp-cli --accept-tos status 2>/dev/null | grep -q 'Connected' && break; sleep 1; done
+  local i; for i in $(seq 1 "$WARP_WAIT"); do
+    { warp-cli --accept-tos status 2>/dev/null || sudo -n warp-cli --accept-tos status 2>/dev/null; } | grep -q 'Connected' && break
+    sleep 1
+  done
   warp_check >/dev/null || return 1
   # Connected and answering the trace is not enough: the gateway has to complete TLS through the same proxy, or the
   # chat dies on "SSL handshake failed ... net_error -202" seconds later.
@@ -566,8 +573,11 @@ tor_start(){
     privoxy --no-daemon "$STATE_DIR/privoxy.conf" >/dev/null 2>&1 &
     echo $! > "$STATE_DIR/privoxy.pid"; port_wait "$TOR_HTTP_PORT" up 10  # v0.3.3: poll, no fixed sleep
   fi
-  # a port that is open is not enough: the bridge on it must route through Tor
+  # a port that is open is not enough: the bridge on it must route through Tor. The check endpoint is sometimes
+  # blocked while Tor itself works, so an actual trace through the bridge is the fallback, not the only test.
   if curl -s -m 30 -x "http://127.0.0.1:$TOR_HTTP_PORT" https://check.torproject.org/api/ip 2>/dev/null | grep -q '"IsTor":true'; then return 0; fi
+  local trace; trace=$(curl -s -m 20 -x "http://127.0.0.1:$TOR_HTTP_PORT" https://www.cloudflare.com/cdn-cgi/trace 2>/dev/null)
+  if printf '%s' "$trace" | grep -Eq '^ip=[0-9a-fA-F:.]+$'; then log 'tor: check.torproject.org did not answer, but the bridge carries traffic'; return 0; fi
   log "tor bridge on $TOR_HTTP_PORT does not route through tor (port busy or tor not ready)"
   return 1
 }
@@ -578,10 +588,16 @@ tor_stop(){
   pkill -f "DataDirectory $STATE_DIR/tor" 2>/dev/null
   rm -f "$STATE_DIR/tor.pid"
 }
-tor_check(){ # prints the Tor exit IP when check.torproject.org says IsTor
-  local out; out=$(curl -s -m 30 --socks5-hostname "127.0.0.1:$TOR_SOCKS_PORT" https://check.torproject.org/api/ip 2>/dev/null)
-  printf '%s' "$out" | grep -q '"IsTor":true' || return 1
-  printf '%s' "$out" | sed -n 's/.*"IP":"\([^"]*\)".*/\1/p'
+tor_check(){ # prints the Tor exit IP when the circuit works
+  local out ip
+  out=$(curl -s -m 30 --socks5-hostname "127.0.0.1:$TOR_SOCKS_PORT" https://check.torproject.org/api/ip 2>/dev/null)
+  if printf '%s' "$out" | grep -q '"IsTor":true'; then
+    printf '%s' "$out" | sed -n 's/.*"IP":"\([^"]*\)".*/\1/p'
+    return 0
+  fi
+  # A checker outage must not turn a working circuit into a failed rotation.
+  ip=$(curl -s -m 20 --socks5-hostname "127.0.0.1:$TOR_SOCKS_PORT" https://www.cloudflare.com/cdn-cgi/trace 2>/dev/null | sed -n 's/^ip=//p')
+  [ -n "$ip" ] && printf '%s' "$ip"
 }
 tor_rotate(){ tor_stop; port_wait "$TOR_SOCKS_PORT" down 5; tor_start && tor_check >/dev/null; }  # v0.3.3: wait for the old tor to leave, no fixed sleep
 
@@ -834,9 +850,10 @@ stop_opencode(){
 }
 pid_start(){ local s f; read -r s 2>/dev/null < "/proc/$1/stat" || return 1; read -ra f <<< "${s##*) }"; printf '%s' "${f[19]}"; } # field 22, after "pid (comm) "
 # ---------------------------------------------------------------- desktop mode
-app_find(){ # the desktop app: Desktop app path (OC_APP), the .deb install, then the PATH
+app_find(){ # the desktop app: Desktop app path (OC_APP), the .deb/AppImage install, then the PATH
   local p
-  for p in "$OC_APP" /opt/OpenCode/ai.opencode.desktop "$(command -v ai.opencode.desktop)"; do
+  for p in "$OC_APP" /opt/OpenCode/ai.opencode /usr/bin/ai.opencode /usr/local/bin/ai.opencode \
+           /opt/OpenCode/ai.opencode.desktop "$(command -v ai.opencode)" "$(command -v ai.opencode.desktop)"; do
     [ -n "$p" ] && [ -f "$p" ] && [ -x "$p" ] && { printf '%s' "$p"; return 0; }
   done
   return 1
@@ -1072,8 +1089,11 @@ write_bin_cmds(){
   chmod +x "$BIN_DIR/opencodeinf" "$BIN_DIR/opencodeoc" "$BIN_DIR/opencode-warp" "$BIN_DIR/opencode-tor" "$BIN_DIR/opencode-proxy"
 }
 find_real_opencode(){ # sets OC_REAL and OC_LINK to the Linux opencode, never a Windows one (/mnt/...) or our own command
-  local d p
-  for d in ${PATH//:/ } "$HOME/.local/bin" "$HOME/.opencode/bin" "${XDG_BIN_DIR:-}" "$HOME/.local/lib/node_modules/opencode-ai/bin"; do
+  local d p; local -a dirs
+  # Split PATH on ':' only. A previous `${PATH//:/ }` broke every entry whose folder had a space.
+  IFS=: read -ra dirs <<< "${PATH:-}"
+  for d in "${dirs[@]}" "$HOME/.local/bin" "$HOME/.opencode/bin" "${XDG_BIN_DIR:-}" "$HOME/.local/lib/node_modules/@opencode/cli/bin" "$HOME/.local/lib/node_modules/opencode-ai/bin"; do
+    [ -n "$d" ] || continue
     case $d in /mnt/*) continue;; esac
     for p in "$d"/opencode "$d"/opencode.exe; do
       [ -x "$p" ] || continue
@@ -1136,11 +1156,14 @@ install_warp(){ # the client, and its service where systemd runs
 apply_setup(){ # shims, saved paths and PATH, the same whether the menu or the automatic start ran it
   write_shims
   cfg_set OC_REAL "$OC_REAL"; cfg_set OC_LINK "$OC_LINK"; cfg_set SETUP_DONE 1
+  SETUP_DONE=1
   ensure_path
   log "setup done egress=$EGRESS real=$OC_REAL"
 }
 install_opencode(){ # npm into ~/.local first, then the official installer; neither needs root
-  command -v npm >/dev/null && timeout 900 npm i -g --prefix "$HOME/.local" opencode-ai >>"$INSTALL_LOG" 2>&1
+  # `opencode-ai` is the frozen v1 package. The current CLI is `@opencode/cli`; installing the old one makes a fresh
+  # Linux machine run a v1 binary against a v2 database. The official installer is the fallback.
+  command -v npm >/dev/null && timeout 900 npm i -g --prefix "$HOME/.local" @opencode/cli@latest --allow-scripts=@opencode/cli >>"$INSTALL_LOG" 2>&1
   find_real_opencode && return 0
   curl -fsSL -m 120 https://opencode.ai/install -o "$STATE_DIR/opencode-install.sh" \
     && XDG_BIN_DIR="$HOME/.local/bin" bash "$STATE_DIR/opencode-install.sh" >>"$INSTALL_LOG" 2>&1
@@ -1198,7 +1221,7 @@ connect_setup(){
   fi
   OC_REAL=""; OC_LINK=""
   find_real_opencode
-  if [ -z "$OC_REAL" ]; then say err "opencode was not found. Install it first: npm i -g opencode-ai"; pause; return 0; fi
+  if [ -z "$OC_REAL" ]; then say err "opencode was not found. Install it first: npm i -g @opencode/cli"; pause; return 0; fi
   [ -f "$SELF" ] || { say err 'run the script from a file, not from a pipe or process substitution'; pause; return 0; }
   cfg_set OC_EGRESS_DEFAULT "$OC_EGRESS_DEFAULT"; apply_setup
   say ok "setup done: opencode, opencodeinf and opencodeoc are in $BIN_DIR"
@@ -1246,7 +1269,7 @@ commands_install(){ # commands_install [quiet]: quiet = --install, no pause
   local q=${1:-}
   [ -f "$SELF" ] || { say err 'run the script from a file, not from a pipe or process substitution'; [ "$q" = quiet ] || pause; return 1; }
   OC_REAL=""; OC_LINK=""
-  if ! find_real_opencode; then say err "opencode was not found. Install it first: npm i -g opencode-ai"; [ "$q" = quiet ] || pause; return 1; fi
+  if ! find_real_opencode; then say err "opencode was not found. Install it first: npm i -g @opencode/cli"; [ "$q" = quiet ] || pause; return 1; fi
   mkdir -p "$BIN_DIR" "$APP_DIR"
   cp "$SELF" "$APP_DIR/opencode-infinite.sh"; oc_runner
   write_bin_cmds
@@ -1362,7 +1385,7 @@ update_opencode(){ # offers a newer opencode through npm
   [ -n "$cur" ] && [ -n "$latest" ] && [ "$cur" != "$latest" ] || return 0
   [ "$(printf '%s\n%s\n' "$cur" "$latest" | sort -V | tail -n1)" = "$latest" ] || return 0
   confirm "Update opencode from $cur to $latest through npm?" || return 0
-  with_tty timeout 600 npm i -g --prefix "$HOME/.local" "opencode-ai@$latest" || say err 'npm update failed.'
+  with_tty timeout 600 npm i -g --prefix "$HOME/.local" "@opencode/cli@$latest" --allow-scripts=@opencode/cli || say err 'npm update failed.'
   say ok "opencode update step done (was $cur)."; log "opencode update $cur -> $latest"; pause
 }
 check_updates(){ # auto = at start (silent when offline or equal); manual = from the support menu
@@ -1415,8 +1438,10 @@ redact_stream(){
 auto_run(){
   local first m folder; local -a chain=()
   OPT_AUTO=1; ROUTE_READY=0
-  [ "$SETUP_DONE" = 1 ] || { say err 'Connect with opencode first (Commands menu).'; return 1; }
+  # A fresh machine must be able to run `opencodeinf --auto`: ensure_deps installs nothing without confirmation,
+  # but it does detect an existing CLI and writes the setup files when they are missing.
   ensure_deps
+  [ "$SETUP_DONE" = 1 ] || { say err 'opencode was not found. Run opencodeinf and use Connect with opencode.'; return 1; }
   first=$(auto_pick); mapfile -t chain < <(auto_chain "$first")  # an array: a command in the loop may read stdin
   for m in "${chain[@]}"; do
     EGRESS=$m
@@ -1597,7 +1622,12 @@ cleanup(){
   [ -n "${WPID:-}" ] && kill "$WPID" 2>/dev/null
   # stop only what this window started: its PID is the parent of the process in the pid file (a shared one stays up)
   [ -f "$STATE_DIR/tor.pid" ] && [ "$(cut -d' ' -f4 "/proc/$(cat "$STATE_DIR/tor.pid")/stat" 2>/dev/null)" = "$$" ] && tor_stop
-  [ -f "$STATE_DIR/privoxy.pid" ] && [ "$(cut -d' ' -f4 "/proc/$(cat "$STATE_DIR/privoxy.pid")/stat" 2>/dev/null)" = "$$" ] && kill "$(cat "$STATE_DIR/privoxy.pid")" 2>/dev/null && rm -f "$STATE_DIR/privoxy.pid"
+  if [ -f "$STATE_DIR/privoxy.pid" ]; then
+    local pp; pp=$(cat "$STATE_DIR/privoxy.pid" 2>/dev/null)
+    # Same PID-reuse guard as tor: only a live privoxy started with this config is stopped.
+    if [ -n "$pp" ] && tr '\0' ' ' < "/proc/$pp/cmdline" 2>/dev/null | grep -qF "$STATE_DIR/privoxy.conf"; then kill "$pp" 2>/dev/null; fi
+    rm -f "$STATE_DIR/privoxy.pid"
+  fi
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM

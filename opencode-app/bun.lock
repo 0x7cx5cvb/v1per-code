@@ -1007,7 +1007,10 @@
   },
   "trustedDependencies": [
     "electron",
+    "sharp",
+    "@tailwindcss/oxide",
     "esbuild",
+    "@parcel/watcher",
   ],
   "patchedDependencies": {
     "@ai-sdk/openai-compatible@2.0.41": "patches/@ai-sdk%2Fopenai-compatible@2.0.41.patch",

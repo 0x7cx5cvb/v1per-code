@@ -1,4 +1,4 @@
-import { copyFile, readdir, stat } from "node:fs/promises"
+import { chmod, copyFile, readdir, stat } from "node:fs/promises"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -108,10 +108,22 @@ const getBase = (appId: string): Configuration => {
         to: "",
         filter: ["opencode-cli", "opencode-cli.exe", "opencode-cli.version"],
       },
-      // Portable Tor for the Tor mode (Windows), so nothing has to be installed next to the app.
-      { from: "resources/tor", to: "tor" },
-      // The WARP tunnel: a static Go binary, so WARP needs neither the Cloudflare client nor a driver.
-      { from: "resources/bin", to: "bin" },
+      // Portable Tor for the Tor mode (Windows), so nothing has to be installed next to the app. Linux/macOS use
+      // the distribution's Tor (the app reports how to install it instead of shipping a second copy).
+      ...(target.os === "win32" ? [{ from: "resources/tor", to: "tor" }] : []),
+      // The WARP tunnel: a static Go binary, so WARP needs neither the Cloudflare client nor a driver. Only the
+      // target OS/architecture is copied; shipping all of them would add ~30 MB and the wrong architecture could be
+      // picked by a packaging mistake.
+      {
+        from: "resources/bin",
+        to: "bin",
+        filter:
+          target.os === "win32"
+            ? ["wireproxy.exe"]
+            : target.os === "linux"
+              ? [`wireproxy-linux-${target.cpu}`]
+              : [`wireproxy-darwin-${target.cpu}`],
+      },
     ],
     afterPack: async (context) => {
       const arch = Arch[context.arch]
@@ -136,7 +148,13 @@ const getBase = (appId: string): Configuration => {
       if (context.electronPlatformName === "darwin")
         await copyFile(path.join(packageDir, "resources/icons/icon.icns"), path.join(resources, "icon.icns"))
 
-      if (context.electronPlatformName !== "win32") return
+      if (context.electronPlatformName !== "win32") {
+        // Git on Windows cannot store the executable bit of the Linux helper. The AppImage/deb must mark it, or
+        // wireproxy fails with EACCES on first use.
+        if (context.electronPlatformName === "linux")
+          await chmod(path.join(resources, "bin", `wireproxy-linux-${target.cpu}`), 0o755).catch(() => undefined)
+        return
+      }
 
       const prebuilds = path.join(
         resources,

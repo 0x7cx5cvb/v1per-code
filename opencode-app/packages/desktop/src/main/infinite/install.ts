@@ -27,7 +27,13 @@ const TOOLS = {
 } as const
 
 const downloads = () =>
-  path.join(process.env.LOCALAPPDATA ?? path.join(os.homedir(), ".local", "state"), "opencode-infinite", "downloads")
+  path.join(
+    process.env.LOCALAPPDATA ??
+      process.env.XDG_STATE_HOME ??
+      path.join(os.homedir(), process.platform === "win32" ? path.join("AppData", "Local") : path.join(".local", "state")),
+    "opencode-infinite",
+    "downloads",
+  )
 
 async function exists(file: string) {
   return stat(file).then(() => true, () => false)
@@ -62,6 +68,7 @@ async function wireguardUrl() {
 
 /** Installed means the program is there and, for WARP, its service too. */
 export async function installed(tool: Tool) {
+  if (process.platform !== "win32") return false
   const spec = TOOLS[tool]
   if (!(await exists(spec.exe))) return false
   if (!spec.service) return true
@@ -78,6 +85,11 @@ export async function plan(tool: Tool) {
 
 /** Refuses to install without `confirmed`, the user's yes from the app. Returns true only when the tool is there after. */
 export async function install(tool: Tool, confirmed: boolean) {
+  if (process.platform !== "win32")
+    return {
+      ok: false,
+      message: `Automatic ${tool} installation is Windows-only. Install it with your system package manager, then choose the mode again.`,
+    }
   if (confirmed !== true) return { ok: false, message: "Installation needs your confirmation." }
   if (await installed(tool)) return { ok: true, message: `${tool} is already installed.` }
 

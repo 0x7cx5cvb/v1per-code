@@ -56,6 +56,26 @@ async function anyList() {
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 const settings = () => path.join(app.getPath("userData"), "infinite.json")
 
+/** Per-user state that is not Electron's userData: WARP, Tor, route64 and token backups. */
+const stateDir = () =>
+  path.join(
+    process.env.LOCALAPPDATA ??
+      process.env.XDG_STATE_HOME ??
+      path.join(os.homedir(), process.platform === "win32" ? path.join("AppData", "Local") : path.join(".local", "state")),
+    "opencode-infinite",
+  )
+
+/** Resolve a command through PATH without a shell, preserving the caller's file name on every platform. */
+function onPath(name: string) {
+  for (const entry of (process.env.PATH ?? "").split(path.delimiter)) {
+    const directory = entry.replace(/^"|"$/g, "")
+    if (!directory) continue
+    const file = path.join(directory, name)
+    if (existsSync(file)) return file
+  }
+  return name
+}
+
 // --- saved mode ---------------------------------------------------------------------------------------------------
 
 type Saved = {
@@ -467,8 +487,13 @@ export function serviceEnv(): Record<string, string> {
 }
 
 function run(file: string, args: string[], timeout = 20_000) {
+  // Internal checks decide the route themselves (`-x` for a proxy, nothing for None). Ambient proxy variables would
+  // silently override that, so a shell that exports HTTP_PROXY cannot make "None" or a WARP check use another proxy.
+  const env = { ...process.env }
+  for (const key of ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"])
+    delete env[key]
   return new Promise<{ ok: boolean; out: string }>((resolve) => {
-    execFile(file, args, { timeout, windowsHide: true }, (error, stdout, stderr) =>
+    execFile(file, args, { env, timeout, windowsHide: true }, (error, stdout, stderr) =>
       resolve({ ok: !error, out: `${stdout}${stderr}` }),
     )
   })
@@ -476,9 +501,30 @@ function run(file: string, args: string[], timeout = 20_000) {
 
 // --- WARP ---------------------------------------------------------------------------------------------------------
 
-const warpExe = () =>
-  process.platform === "win32" ? "C:\\Program Files\\Cloudflare\\Cloudflare WARP\\warp-cli.exe" : "warp-cli"
-const warp = (...args: string[]) => run(warpExe(), ["--accept-tos", ...args])
+const warpExe = () => {
+  if (process.platform === "win32") return "C:\\Program Files\\Cloudflare\\Cloudflare WARP\\warp-cli.exe"
+  if (process.platform === "darwin") {
+    for (const candidate of [
+      "/Applications/Cloudflare WARP.app/Contents/MacOS/warp-cli",
+      "/Applications/Cloudflare WARP.app/Contents/Resources/warp-cli",
+      "/usr/local/bin/warp-cli",
+      "/opt/homebrew/bin/warp-cli",
+    ])
+      if (existsSync(candidate)) return candidate
+  }
+  return onPath("warp-cli")
+}
+/**
+ * The Linux client usually needs root for registration/connect. Try the user's own permission first and then
+ * passwordless sudo, which is the same `sudo -n` contract the shell launcher uses. This never opens a password
+ * prompt in the middle of a rotation; a computer without passwordless sudo gets the original error.
+ */
+const warp = async (...args: string[]) => {
+  const direct = await run(warpExe(), ["--accept-tos", ...args])
+  if (direct.ok || process.platform !== "linux") return direct
+  const elevated = await run("sudo", ["-n", warpExe(), "--accept-tos", ...args])
+  return elevated.ok ? elevated : direct
+}
 
 /**
  * WARP works without the Cloudflare client: the tunnel ships with the app and talks to the same edge. `direct` in
@@ -611,8 +657,7 @@ async function newWarpRegistration(): Promise<Connected> {
 // --- session ------------------------------------------------------------------------------------------------------
 
 const dataDir = () => path.join(process.env.XDG_DATA_HOME ?? path.join(os.homedir(), ".local", "share"), "opencode")
-const backupDir = () =>
-  path.join(process.env.LOCALAPPDATA ?? path.join(os.homedir(), ".local", "state"), "opencode-infinite", "backup", "auth")
+const backupDir = () => path.join(stateDir(), "backup", "auth")
 
 /** Copy auth.json to the private backup folder, verify it, then remove it. Returns false when there was none. */
 export async function archiveAuth() {
@@ -645,10 +690,27 @@ export async function restoreSession(): Promise<Result> {
 // --- Tor ----------------------------------------------------------------------------------------------------------
 
 const tor = { child: undefined as ChildProcess | undefined }
-// The Tor bundled with the app wins; the one the .bat installed under LOCALAPPDATA is the fallback (dev runs).
-const bundledTor = path.join(process.resourcesPath ?? "", "tor", "Tor", "tor.exe")
-const torExe = () =>
-  existsSync(bundledTor) ? bundledTor : path.join(process.env.LOCALAPPDATA ?? "", "opencode-infinite", "tor", "Tor", "tor.exe")
+// The Tor bundled with the app wins (Windows), then the system package (Linux/macOS), then the copy the .bat
+// installed under LOCALAPPDATA. A missing binary is reported by bootTor with an install hint, not a crash.
+const torExe = () => {
+  const roots = [process.resourcesPath ?? "", path.join(app.getAppPath(), "resources")]
+  const bundled =
+    process.platform === "win32"
+      ? [path.join("tor", "Tor", "tor.exe"), path.join("tor", "tor.exe")]
+      : [path.join("tor", "tor"), path.join("tor", "Tor", "tor"), path.join("tor", "tor.exe")]
+  for (const root of roots) for (const name of bundled) if (existsSync(path.join(root, name))) return path.join(root, name)
+  if (process.platform === "win32")
+    return path.join(process.env.LOCALAPPDATA ?? "", "opencode-infinite", "tor", "Tor", "tor.exe")
+  for (const candidate of [
+    "/usr/bin/tor",
+    "/usr/local/bin/tor",
+    "/opt/homebrew/bin/tor",
+    "/usr/local/opt/tor/bin/tor",
+    "/Applications/Tor Browser.app/Contents/MacOS/Tor/tor",
+  ])
+    if (existsSync(candidate)) return candidate
+  return onPath("tor")
+}
 
 /** The exit IP through Tor's SOCKS port, or undefined while no circuit works (forced exits can be slow to build). */
 async function torIp() {
@@ -742,13 +804,21 @@ const startTor = () => (starting ??= bootTor().finally(() => (starting = undefin
 async function bootTor(): Promise<Result> {
   startBridge(TOR_HTTP, () => ({ host: "127.0.0.1", port: TOR_SOCKS }))
   if (!tor.child) {
-    if (!(await stat(torExe()).catch(() => undefined))) return { ok: false, message: `tor.exe not found at ${torExe()}` }
+    const exe = torExe()
+    if (!(await stat(exe).catch(() => undefined)))
+      return {
+        ok: false,
+        message:
+          process.platform === "win32"
+            ? `tor.exe not found at ${exe}`
+            : "Tor is not installed. Install the 'tor' package (Debian/Ubuntu: sudo apt install tor) and try again.",
+      }
     const dir = path.join(app.getPath("userData"), "tor")
     await mkdir(dir, { recursive: true })
     const rc = path.join(dir, "torrc")
     const data = path.join(dir, "data").replace(/\\/g, "/")
     // GeoIP files let Tor resolve ExitNodes={cc}; they ship next to the portable bundle.
-    const geo = path.join(path.dirname(path.dirname(torExe())), "data").replace(/\\/g, "/")
+    const geo = path.join(path.dirname(path.dirname(exe)), "data").replace(/\\/g, "/")
     const hasGeo = await stat(`${geo}/geoip`).then(() => true, () => false)
     const country = load().country
     await writeFile(
@@ -763,7 +833,7 @@ async function bootTor(): Promise<Result> {
         "",
       ].join("\n"),
     )
-    tor.child = spawn(torExe(), ["-f", rc], { windowsHide: true, stdio: "ignore" })
+    tor.child = spawn(exe, ["-f", rc], { windowsHide: true, stdio: "ignore" })
     tor.child.once("exit", () => (tor.child = undefined))
     app.once("will-quit", () => tor.child?.kill())
   }
@@ -867,46 +937,62 @@ async function pickProxy(): Promise<Result> {
   const own = customList()
   // A short list cannot avoid its own burned addresses forever; start its round again instead of giving up.
   if (own.length && own.every((proxy) => isBurned(proxyKey(proxy)))) unburnList(own)
+  // A candidate that answered a CONNECT but cannot show its exit IP is not usable: OpenCode would fail through it.
+  const tried = new Set<string>()
   // A list of one is a rotating gateway: the same entry gives a new exit on every new connection.
   const usable = (proxy: string) =>
-    (proxy !== load().proxy || own.length === 1) && proxyKey(proxy) !== known[getMode()] && !isBurned(proxyKey(proxy))
+    !tried.has(proxy) &&
+    (proxy !== load().proxy || own.length === 1) &&
+    proxyKey(proxy) !== known[getMode()] &&
+    !isBurned(proxyKey(proxy))
   const hot = () =>
     poolLive()
       .sort(() => Math.random() - 0.5)
       .find(usable)
-  let hit = hot()
-  if (!hit) {
-    // Take the first proxy that answers instead of waiting for the whole pool to fill.
-    let finished = false
-    const running = refillPool().finally(() => (finished = true))
-    while (!hit && !finished) {
-      await sleep(250)
-      hit = hot()
+
+  for (let pick = 0; pick < 3; pick++) {
+    let hit = hot()
+    if (!hit) {
+      // Take the first proxy that answers instead of waiting for the whole pool to fill.
+      let finished = false
+      const running = refillPool().finally(() => (finished = true))
+      while (!hit && !finished) {
+        await sleep(250)
+        hit = hot()
+      }
+      await running
+      hit = hit ?? hot()
     }
-    await running
-    hit = hit ?? hot()
+    // A free list is luck: give a failed round a second, different draw before reporting nothing.
+    for (let round = 0; !hit && round < 2; round++)
+      hit = await firstWorking(
+        (await sources())
+          .filter(usable)
+          .sort(() => Math.random() - 0.5)
+          .slice(0, 60),
+      )
+    if (!hit) break
+
+    // The real exit, not the entry: a gateway's host name is not an IP, and an entry can carry a password.
+    const ip = await exitIp(hit)
+    if (!ip) {
+      tried.add(hit)
+      pool.delete(hit)
+      continue
+    }
+    load().proxy = hit
+    await save()
+    // Restock in the background so the next rotation finds something without waiting.
+    refillPoolIfProxy()
+    return { ok: true, ip, message: own.length ? `Your proxy (${own.length} in the list)` : `Proxy ${hit}` }
   }
-  // A free list is luck: give a failed round a second, different draw before reporting nothing.
-  for (let round = 0; !hit && round < 2; round++)
-    hit = await firstWorking(
-      (await sources())
-        .filter(usable)
-        .sort(() => Math.random() - 0.5)
-        .slice(0, 60),
-    )
-  if (!hit)
-    return {
-      ok: false,
-      message: own.length
-        ? `None of your ${own.length} proxies answers (check host, port and login).`
-        : "No working free proxy found; try again.",
-    }
-  load().proxy = hit
-  await save()
-  // Restock in the background so the next rotation finds something without waiting.
-  refillPoolIfProxy()
-  // The real exit, not the entry: a gateway's host name is not an IP, and an entry can carry a password.
-  return { ok: true, ip: await exitIp(hit), message: own.length ? `Your proxy (${own.length} in the list)` : `Proxy ${hit}` }
+
+  return {
+    ok: false,
+    message: own.length
+      ? `None of your ${own.length} proxies answers with an exit IP (check host, port and login).`
+      : "No working free proxy found; try again.",
+  }
 }
 
 // --- public -------------------------------------------------------------------------------------------------------
@@ -1104,8 +1190,10 @@ let lockEpoch = 0
 let autoNote = ""
 
 // A held lock has to expire: if the window that started the action is closed, or the app quits while a probe hangs,
-// the release never runs and every later click answers "another action is still running".
-const LOCK_TTL_MS = 120_000
+// the release never runs and every later click answers "another action is still running". It must stay above the
+// action timeout below (4 minutes): taking a live lock over would run two rotations at the same time, which is exactly
+// the connection breakage the lock exists to prevent. Stop still frees it at once through forceUnlock().
+const LOCK_TTL_MS = 5 * 60_000
 
 /** One action at a time: a manual click and the watcher must never rotate the network at the same moment. */
 export function lock(by = "an action") {

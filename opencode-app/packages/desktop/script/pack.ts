@@ -46,7 +46,12 @@ if (!app && os === "linux") {
 }
 
 if (!app && os === "mac") {
-  await $`bunx electron-builder ${flags} --dir -c.mac.identity=null`
+  // prod's mac.icon is an Icon Composer package, and electron-builder compiles it with actool, which ships
+  // only in Xcode. Off macOS the packaging throws before writing a bundle, so ask for the ICNS instead:
+  // afterPack copies resources/icons/icon.icns over whatever electron-builder put there anyway.
+  const icon = process.platform === "darwin" ? [] : ["-c.mac.icon=resources/icons/icon.icns"]
+
+  await $`bunx electron-builder ${flags} --dir -c.mac.identity=null ${icon}`
   const parent = path.join("dist", cli.cpu === "arm64" ? "mac-arm64" : "mac")
   const bundles = (await readdir(parent)).filter((file) => file.endsWith(".app"))
 

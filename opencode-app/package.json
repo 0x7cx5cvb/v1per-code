@@ -143,10 +143,13 @@
     "printWidth": 120
   },
   "trustedDependencies": [
+    "@parcel/watcher",
+    "@tailwindcss/oxide",
+    "electron",
     "esbuild",
     "node-pty",
     "protobufjs",
-    "electron"
+    "sharp"
   ],
   "overrides": {
     "@opentui/core": "catalog:",
