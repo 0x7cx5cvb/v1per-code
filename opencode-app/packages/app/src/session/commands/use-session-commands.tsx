@@ -687,4 +687,21 @@ export const useSessionCommands = (actions: SessionCommandContext) => {
     ...mcpCmds(),
     ...permissionsCmds(),
   ])
+
+  const compacting = () => {
+    const state = commandsState()
+    const sessionID = actions.session.identity.params.id
+
+    return state.status === "active" && !!sessionID && state.compacting[sessionID] !== undefined
+  }
+
+  // The composer's quick action runs the same command as /compact. It stays disabled until there is a session with
+  // something to summarize and a selected model, and while the previous compaction is still admitting.
+  const canCompact = () =>
+    !!actions.session.identity.params.id &&
+    actions.session.history.visibleUserMessages().length > 0 &&
+    !!actions.model() &&
+    !compacting()
+
+  return { compact, compacting, canCompact }
 }

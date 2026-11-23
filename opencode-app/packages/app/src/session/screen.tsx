@@ -439,6 +439,7 @@ function SessionScreenContent(props: {
               view={props.view}
               screen={props.screen}
               model={model}
+              quickCompact={composer.sessionCommands}
               suggestionBoundary={timeline.visible}
               onReveal={timeline.actions.revealPart}
             />

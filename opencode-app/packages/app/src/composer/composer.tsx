@@ -5,6 +5,7 @@ import { Button } from "@opencode/ui/button"
 import { useDialog } from "@opencode/ui/context/dialog"
 import { Icon } from "@opencode/ui/icon"
 import { Keybind } from "@opencode/ui/keybind"
+import { Loader } from "@opencode/ui/loader"
 import { Slash } from "@opencode/ui/slash"
 import { Tooltip } from "@opencode/ui/tooltip"
 import { ComposerEditor } from "./editor/editor"
@@ -27,6 +28,11 @@ export function Composer(props: {
   borderUnderlay?: boolean
   readOnly?: boolean
   disabled?: boolean
+  quickCompact?: {
+    run: () => void
+    disabled: () => boolean
+    pending: () => boolean
+  }
   suggestionBoundary?: () => HTMLElement | undefined
 }) {
   const dialog = useDialog()
@@ -71,6 +77,15 @@ export function Composer(props: {
         alternateKeybind={[formatKeybind("mod", language.t), "↵"]}
         exitShellKeybind={[formatKeybind("esc", language.t)]}
         suggestionBoundary={props.suggestionBoundary}
+        quickCompactControl={
+          props.quickCompact ? (
+            <ComposerQuickCompact
+              run={props.quickCompact.run}
+              disabled={props.quickCompact.disabled}
+              pending={props.quickCompact.pending}
+            />
+          ) : undefined
+        }
         modelControl={
           <ComposerModelControl
             loading={props.model.model.loading}
@@ -86,6 +101,46 @@ export function Composer(props: {
         }
       />
     </div>
+  )
+}
+
+function ComposerQuickCompact(props: {
+  run: () => void
+  disabled: () => boolean
+  pending: () => boolean
+}) {
+  const language = useLanguage()
+  const title = () => language.t("command.session.compact")
+  const description = () => language.t("command.session.compact.description")
+
+  return (
+    <Tooltip
+      placement="top"
+      value={
+        <>
+          <span class="block">{title()}</span>
+          <span class="block text-v2-text-text-faint">{description()}</span>
+        </>
+      }
+    >
+      <Button
+        data-action="composer-quick-compact"
+        variant="ghost-muted"
+        size="normal"
+        class="gap-1.5 whitespace-nowrap px-2"
+        style={{ height: "28px" }}
+        disabled={props.disabled() || props.pending()}
+        aria-label={title()}
+        aria-busy={props.pending() || undefined}
+        onMouseDown={(event: MouseEvent) => event.preventDefault()}
+        onClick={props.run}
+      >
+        <Show when={props.pending()} fallback={<Icon name="collapse" />}>
+          <Loader class="size-3.5" />
+        </Show>
+        <span>{title()}</span>
+      </Button>
+    </Tooltip>
   )
 }
 

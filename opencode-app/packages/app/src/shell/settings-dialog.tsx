@@ -74,11 +74,16 @@ function ToggleRow(props: { title: string; hint?: string; checked: boolean; onCh
 // Basic: what most people need. Advanced: proxies and the route64 tunnel. Themes: colors, mode and the background picture.
 export function SettingsDialog() {
   const [tab, setTab] = createSignal<Tab>("basic")
+  let content: HTMLDivElement | undefined
   // The Advanced tab only exists in advanced mode; turning the mode off from it goes back to Basic.
   const visibleTabs = () => tabs.filter((item) => item.id !== "advanced" || advancedMode())
+  const selectTab = (next: Tab) => {
+    setTab(next)
+    content?.scrollTo({ top: 0 })
+  }
   const toggleAdvanced = () => {
     if (advancedMode()) {
-      setTab("basic")
+      selectTab("basic")
       setAdvancedMode(false)
     } else setAdvancedMode(true)
   }
@@ -88,27 +93,30 @@ export function SettingsDialog() {
         <DialogTitleGroup title="Settings" description="Connection and appearance. Basic has what most people need." />
       </DialogHeader>
       <DialogBody class="min-h-0">
-        <div class="flex-1 min-h-0 overflow-y-auto flex flex-col gap-6 px-6 pb-6 pt-2">
-          <div class="sticky top-0 z-10 flex gap-1 self-start rounded-2xl border border-v2-border-border-muted bg-v2-background-bg-layer-01 p-1" role="tablist">
-            <For each={visibleTabs()}>
-              {(item) => (
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={tab() === item.id}
-                  class="px-5 py-2 rounded-xl text-13-regular transition-colors"
-                  classList={{
-                    "bg-v2-background-bg-accent text-v2-text-text-base shadow-sm": tab() === item.id,
-                    "text-v2-text-text-muted hover:bg-v2-overlay-simple-overlay-hover hover:text-v2-text-text-base": tab() !== item.id,
-                  }}
-                  onClick={() => setTab(item.id)}
-                >
-                  {item.label}
-                </button>
-              )}
-            </For>
+        <div class="flex min-h-0 flex-1 flex-col">
+          <div class="shrink-0 px-6 pb-3 pt-2">
+            <div class="flex max-w-full gap-1 self-start overflow-x-auto rounded-2xl border border-v2-border-border-muted bg-v2-background-bg-layer-01 p-1" role="tablist" aria-label="Settings sections">
+              <For each={visibleTabs()}>
+                {(item) => (
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={tab() === item.id}
+                    class="shrink-0 px-5 py-2 rounded-xl text-13-regular transition-colors"
+                    classList={{
+                      "bg-v2-background-bg-accent text-v2-text-text-base shadow-sm": tab() === item.id,
+                      "text-v2-text-text-muted hover:bg-v2-overlay-simple-overlay-hover hover:text-v2-text-text-base": tab() !== item.id,
+                    }}
+                    onClick={() => selectTab(item.id)}
+                  >
+                    {item.label}
+                  </button>
+                )}
+              </For>
+            </div>
           </div>
-          <SwitchCase>
+          <div ref={content} class="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-6 pb-6 pt-1">
+            <SwitchCase>
             <Match when={tab() === "basic"}>
               <div class="flex flex-col gap-5">
                 <Card title="Advanced mode" hint="Off: only Auto and None show in the bottom bar.">
@@ -213,7 +221,8 @@ export function SettingsDialog() {
                 </Card>
               </div>
             </Match>
-          </SwitchCase>
+            </SwitchCase>
+          </div>
         </div>
       </DialogBody>
     </Dialog>

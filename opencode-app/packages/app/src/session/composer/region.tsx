@@ -330,7 +330,8 @@ export function createActiveSessionRegion(input: {
   }
 
   useComposerCommands()
-  useSessionCommands({
+
+  const sessionCommands = useSessionCommands({
     session: input.session,
     region: input.region,
     background: {
@@ -397,6 +398,7 @@ export function createActiveSessionRegion(input: {
 
   return {
     active,
+    sessionCommands,
     focused: () => !!promptRef?.contains(document.activeElement),
     drop: {
       active: () => active()?.drop.active() ?? false,
@@ -441,6 +443,7 @@ export function ActiveSessionComposerRegion(props: {
   view: Accessor<MountedSession>
   screen: SessionScreen
   model: SessionComposerController
+  quickCompact: ReturnType<typeof useSessionCommands>
   suggestionBoundary: () => HTMLElement | undefined
   onReveal: (target: string) => void
 }) {
@@ -676,6 +679,11 @@ export function ActiveSessionComposerRegion(props: {
               <VoiceComposer session={props.session.data.info()}>
                 <Composer
                   model={props.model.composer}
+                  quickCompact={{
+                    run: props.quickCompact.compact,
+                    disabled: () => props.quickCompact.canCompact() && !recovering(),
+                    pending: props.quickCompact.compacting,
+                  }}
                   borderUnderlay
                   readOnly={props.model.queue.undoing()}
                   disabled={recovering()}
