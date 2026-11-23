@@ -17,14 +17,19 @@ export function ProviderDialog() {
   const [deepaiKey, setDeepaiKey] = createSignal("")
   const [omnirouteUrl, setOmnirouteUrl] = createSignal("https://omniroute.jekooo.dpdns.org/v1")
   const [omnirouteKey, setOmnirouteKey] = createSignal("")
-  const [state, setState] = createSignal<{ deepai: boolean; omniroute: boolean }>({ deepai: false, omniroute: false })
+  const [state, setState] = createSignal<{ deepai: boolean; deepaiKey: boolean; omniroute: boolean; omnirouteKey: boolean }>({
+    deepai: false,
+    deepaiKey: false,
+    omniroute: false,
+    omnirouteKey: false,
+  })
   const [busy, setBusy] = createSignal(false)
   const [note, setNote] = createSignal<{ ok: boolean; text: string }>()
 
   onMount(() => {
     void infinite?.providersStatus().then((status) => {
       if (!status) return
-      setState({ deepai: status.deepai, omniroute: status.omniroute })
+      setState({ deepai: status.deepai, deepaiKey: status.deepaiKey, omniroute: status.omniroute, omnirouteKey: status.omnirouteKey })
       if (status.omnirouteUrl) setOmnirouteUrl(status.omnirouteUrl)
     })
   })
@@ -44,7 +49,7 @@ export function ProviderDialog() {
         setDeepaiKey("")
         setOmnirouteKey("")
         const status = await infinite.providersStatus()
-        if (status) setState({ deepai: status.deepai, omniroute: status.omniroute })
+        if (status) setState({ deepai: status.deepai, deepaiKey: status.deepaiKey, omniroute: status.omniroute, omnirouteKey: status.omnirouteKey })
         window.dispatchEvent(new Event("infinite-connection"))
       }
     } catch (error) {
@@ -68,7 +73,7 @@ export function ProviderDialog() {
               <div class="flex flex-col gap-1">
                 <h3 class="text-13-medium text-v2-text-text-base">
                   DeepAI
-                  <span class="ms-2 text-12-regular text-v2-text-text-faint">{state().deepai ? "configured" : "not configured"}</span>
+                  <span class="ms-2 text-12-regular text-v2-text-text-faint">{state().deepai ? (state().deepaiKey ? "configured" : "listed — add a key") : "not listed"}</span>
                 </h3>
                 <p class="text-12-regular text-v2-text-text-faint">
                   API key from your DeepAI account. Leave it empty to keep the key already saved. DeepAI may tie the key
@@ -89,7 +94,7 @@ export function ProviderDialog() {
               <div class="flex flex-col gap-1">
                 <h3 class="text-13-medium text-v2-text-text-base">
                   OmniRoute
-                  <span class="ms-2 text-12-regular text-v2-text-text-faint">{state().omniroute ? "configured" : "not configured"}</span>
+                  <span class="ms-2 text-12-regular text-v2-text-text-faint">{state().omniroute ? (state().omnirouteKey ? "configured" : "listed — add a key") : "not listed"}</span>
                 </h3>
                 <p class="text-12-regular text-v2-text-text-faint">
                   Your OpenAI-compatible gateway. Its models are included in the app profile; the service reads the

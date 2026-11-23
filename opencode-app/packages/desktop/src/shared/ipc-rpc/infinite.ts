@@ -20,7 +20,9 @@ export const InfiniteStop = Rpc.make("InfiniteStop", { success: Result })
 export const InfiniteProvidersStatus = Rpc.make("InfiniteProvidersStatus", {
   success: Schema.Struct({
     deepai: Schema.Boolean,
+    deepaiKey: Schema.Boolean,
     omniroute: Schema.Boolean,
+    omnirouteKey: Schema.Boolean,
     omnirouteUrl: Schema.String,
   }),
 })

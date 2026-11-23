@@ -84,7 +84,7 @@ export type ElectronAPI = {
   infiniteSetMode(mode: "WARP" | "TOR" | "PROXY" | "SOCKS" | "ROUTE64" | "MULLVAD" | "WINDSCRIBE" | "NONE"): Promise<{ ok: boolean; message: string; ip?: string }>
   infiniteResetLimit(): Promise<{ ok: boolean; message: string; ip?: string }>
   infiniteStop(): Promise<{ ok: boolean; message: string; ip?: string }>
-  infiniteProvidersStatus(): Promise<{ deepai: boolean; omniroute: boolean; omnirouteUrl: string }>
+  infiniteProvidersStatus(): Promise<{ deepai: boolean; deepaiKey: boolean; omniroute: boolean; omnirouteKey: boolean; omnirouteUrl: string }>
   infiniteProvidersSave(input: { deepaiKey: string; omnirouteUrl: string; omnirouteKey: string }): Promise<{ ok: boolean; message: string; ip?: string }>
   infiniteGetOptions(): Promise<{ auto: boolean; country: string; custom: string; fast: boolean; attempts: number; rotateUrl: string; vpnLocations: string; socks: string; chain: string; warpEngine: string; burned: number }>
   infiniteSetOptions(options: { auto: boolean; country: string; custom: string; fast: boolean; attempts: number; rotateUrl: string; vpnLocations: string; socks: string; chain: string; warpEngine: string; burned: number }): Promise<{ auto: boolean; country: string; custom: string; fast: boolean; attempts: number; rotateUrl: string; vpnLocations: string; socks: string; chain: string; warpEngine: string; burned: number }>

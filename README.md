@@ -5,7 +5,7 @@ Infinite gets a new exit IP and carries on in the same chat.
 
 ## OpenCode Desktop Infinite (recommended on Windows)
 
-**`OpenCode-Infinite-Desktop.exe`** is the OpenCode desktop app (v2.2.26) with the
+**`OpenCode-Infinite-Desktop.exe`** is the OpenCode desktop app (v2.2.27) with the
 tools built in: one installer, no launcher, no terminal. A bar at the bottom of
 the window controls everything.
 
@@ -33,8 +33,8 @@ VPN Gate, which the desktop app does not.
 
 | File | Platform | What it is | Version |
 |---|---|---|---|
-| `OpenCode-Infinite-Desktop.exe` | Windows 10 / 11 (x64) | **The desktop app.** DeepAI and OmniRoute are included. Installer of OpenCode (v2.2.26) with a bottom bar: Auto, None, WARP, Tor, Proxy, SOCKS5, Route64, Mullvad and Windscribe, Reset limit, Auto-rotate, Stop and three Settings tabs. Tor is bundled. See [section 14](#14-opencode-desktop-infinite) | 2.2.26 |
-| `OpenCode Infinite.bat` | Windows 10 / 11 (x64, ARM64, x86 limited) | Full launcher: WARP, Tor (portable), WireGuard (through wireproxy), VPN Gate (OpenVPN), proxies, IP hunt, deep reset, updates, 7 languages; single-instance lock that checks PID, start time, executable and .bat path | 2.60.25 |
+| `OpenCode-Infinite-Desktop.exe` | Windows 10 / 11 (x64) | **The desktop app.** DeepAI and OmniRoute are included. Installer of OpenCode (v2.2.27) with a bottom bar: Auto, None, WARP, Tor, Proxy, SOCKS5, Route64, Mullvad and Windscribe, Reset limit, Auto-rotate, Stop and three Settings tabs. Tor is bundled. See [section 14](#14-opencode-desktop-infinite) | 2.2.27 |
+| `OpenCode Infinite.bat` | Windows 10 / 11 (x64, ARM64, x86 limited) | Full launcher: WARP, Tor (portable), WireGuard (through wireproxy), VPN Gate (OpenVPN), proxies, IP hunt, deep reset, updates, 7 languages; single-instance lock that checks PID, start time, executable and .bat path | 2.60.26 |
 | `opencode-infinite.sh` | Linux (bash; Ubuntu 24.04 with apt; also dnf, pacman and zypper) | Full, including the desktop app, except the Windows-only items. See [Linux: what is different](#linux-what-is-different) | linux-0.4.9 |
 
 The sections marked **Windows only** below are not on Linux.
@@ -502,17 +502,17 @@ the file to an issue.
 
 ## 14. OpenCode Desktop (Infinite)
 
-`OpenCode-Infinite-Desktop.exe` is the OpenCode desktop app (v2.2.26) with the launcher's tools built in, so you pick the exit IP from the app itself. No launcher is needed.
+`OpenCode-Infinite-Desktop.exe` is the OpenCode desktop app (v2.2.27) with the launcher's tools built in, so you pick the exit IP from the app itself. No launcher is needed.
 
 ![OpenCode Desktop with the Infinite bar](images/08-desktop.webp)
 
 **Get it.** It is attached to the [latest release](https://gitlab.com/jekooo/opencode-infinite/-/releases/permalink/latest) as a link, because it is too big (about 268 MiB, 281 MB) for a release file. Direct link: `https://gitlab.com/jekooo/opencode-infinite/-/releases/permalink/latest/downloads/OpenCode-Infinite-Desktop.exe`. Check it against the SHA-256 below before you run it.
 
-SHA-256: `87418eabfc411dda7d5ae58bbbe25c03739cf21e1c3dd899b6343f3d9d3303d2`
+SHA-256: `d6362fa1c3ba17dbe6988a40a1a4b12d431e45aa332e0a1919b90c6453ca1ab9`
 
 **Which CLI it runs.** The shell does not need to run its own CLI: at start it looks for `OPENCODE_DESKTOP_CLI_BINARY` (a full path), then the official app's `...\Programs\ai.opencode.desktop\resources\opencode-cli.exe`, then the newest version the official updater staged in `%APPDATA%\ai.opencode.desktop\cli\`, and if none of those is an official build it downloads one from `opencode.ai` for the version the official feed announces. The version is read by running `--version` on the candidate, never from a version file that may belong to a binary the path no longer points at, and an override that does not answer stops the start with a log line instead of quietly running something else. `OPENCODE_DESKTOP_CLI_AUTO=0` disables the search. See the 2.60.20 to 2.60.22 notes for why this exists.
 
-**Providers (2.2.26).** DeepAI and OmniRoute ship as provider definitions with the app; only the account keys are per computer. Open **Status > Providers**, paste the DeepAI key and the OmniRoute address and key, and press **Save providers**. The definitions and keys are merged into `~/.config/opencode/opencode.json`, then the service restarts. The installer never contains a key, so a public build cannot leak one.
+**Providers (2.2.27).** DeepAI and OmniRoute ship as provider definitions with the app. On startup the app writes both definitions into `~/.config/opencode/opencode.json` before the service starts, so both providers are listed on any PC even with no config; keys are optional and only enable the accounts. Open **Status > Providers** to add the DeepAI key and the OmniRoute address and key, then press **Save providers**. The window shows `listed — add a key` until an account is configured, and the service restarts after saving. Configs written by 2.2.26 with the wrong singular `provider` key are migrated. The installer never contains a key, so a public build cannot leak one.
 
 **Stop (2.2.26).** If a connection change is taking too long and the next mode answers `Another action is still running`, open **Status** and press **Stop**. It interrupts the running action and releases its lock immediately, so WARP, Tor, a proxy or another mode can be chosen without waiting for the four-minute timeout.
 
@@ -589,13 +589,20 @@ The `opencode-infinite` start screen replaces the normal one.
 
 ## Versions and status
 
-**Latest version:** launcher 2.60.25 (`.bat`), Linux script 0.4.9.
-**OpenCode Desktop (Infinite build):** 2.2.26, installer `OpenCode-Infinite-Desktop.exe` ([section 14](#14-opencode-desktop-infinite)).
-**Latest published release:** 2.60.25 (2026-11-23). **Previous:** 2.60.24 (2026-11-23).
+**Latest version:** launcher 2.60.26 (`.bat`), Linux script 0.4.9.
+**OpenCode Desktop (Infinite build):** 2.2.27, installer `OpenCode-Infinite-Desktop.exe` ([section 14](#14-opencode-desktop-infinite)).
+**Latest published release:** 2.60.26 (2026-11-23). **Previous:** 2.60.25 (2026-11-23).
+
+### 2.60.26
+
+- **DeepAI and OmniRoute appear on every computer (desktop 2.2.27).** The previous build wrote the definitions only when the Providers window was saved, and 2.2.26 wrote them under `provider` while the official CLI reads `providers`. The app now adds `providers.deepai` and `providers.omniroute` to `opencode.json` before the service starts, in the plural key, preserving keys and custom settings. Both rows appear on a fresh PC even before opening Settings; the window shows `listed — add a key` until the account is configured.
+- **Existing 2.2.26 configs are repaired.** A singular `provider` map is moved to `providers` on startup without losing the DeepAI key.
+- **Per-computer DeepAI attribution.** The shipped profile no longer carries another machine's instance or machine digest; a random instance and this computer's digest are generated when the definition is added.
+- Versions: `.bat` 2.60.26, `.sh` 0.4.9, desktop 2.2.27. Installer SHA-256 `d6362fa1c3ba17dbe6988a40a1a4b12d431e45aa332e0a1919b90c6453ca1ab9`.
 
 ### 2.60.25
 
-- **DeepAI and OmniRoute are included (desktop 2.2.26).** The installer now carries their provider definitions and model lists. On any PC, **Status > Providers** asks for the account keys once and writes them to the local `opencode.json`; no separate config file or CLI switch is needed. Keys are never embedded in the installer, because a public build would expose them.
+- **DeepAI and OmniRoute are included (desktop 2.2.26).** The installer carries their provider definitions and model lists. On any PC, **Status > Providers** asks for the account keys once and writes them to the local `opencode.json`; no separate config file or CLI switch is needed. Keys are never embedded in the installer, because a public build would expose them.
 - **Stop in Status (desktop 2.2.26).** A stuck connection change no longer blocks every other mode: Stop interrupts the action, releases the lock and lets WARP, Tor, Proxy or None be selected immediately.
 - **Connection errors.** `ECONNRESET` and similar connection errors usually come from a middlebox/DPI resetting long-lived TLS streams, from switching a proxy/VPN while a request is in flight, or from a gateway that stopped answering; OpenCode v2 does not send model traffic through `HTTPS_PROXY`, so a system-wide tunnel is required when a proxy runs in TUN mode. Stop before changing modes and retry once the new route is up. The exact string `Errorconection` is not generated by the app; it is the provider's raw error, so a screenshot or log is needed to identify that case.
 - Versions: `.bat` 2.60.25, `.sh` 0.4.9, desktop 2.2.26. Installer SHA-256 `87418eabfc411dda7d5ae58bbbe25c03739cf21e1c3dd899b6343f3d9d3303d2`.
