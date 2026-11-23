@@ -1,5 +1,6 @@
 @echo off
 setlocal EnableExtensions
+set "OC_QUITTING="
 title opencode-infinity
 REM ============================================================
 REM  OpenCode launcher  (v2.60.24)
@@ -867,6 +868,7 @@ REM defaults above, and the opencode command added by setup (STATE_DIR\bin) is
 REM taken out of PATH for this process so the launcher never finds its own shim.
 if not defined OC_SID set "OC_SID=%RANDOM%%RANDOM%"
 if exist "%STATE_DIR%\config.json" call :cfg_refresh
+if defined OC_QUITTING exit /b 0
 call :cfg_import
 call set "PATH=%%PATH:%STATE_DIR%\bin;=%%"
 call set "PATH=%%PATH:;%STATE_DIR%\bin=%%"
@@ -7037,6 +7039,7 @@ REM v2.22: put the console code page back the way it was found.
 if defined OC_OLDCP chcp %OC_OLDCP% >nul 2>&1
 endlocal
 :main_end
+set "OC_QUITTING=1"
 
 REM ============================================================
 REM  Embedded folder picker (PowerShell). :run_picker reads this
