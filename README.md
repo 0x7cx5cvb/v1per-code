@@ -39,20 +39,20 @@ The release tag **v2.60.28** is the release/launcher line. The desktop app insid
 
 | System | File | What it is | Version |
 |---|---|---|---|
-| **Windows 10/11 x64** | [`OpenCode-Infinite-Desktop.exe`](https://gitlab.com/jekooo/opencode-infinite/-/releases/permalink/latest/downloads/OpenCode-Infinite-Desktop.exe) | Desktop app installer (recommended) | desktop **2.2.29** |
-| **Windows 10/11 x64** | [`OpenCode Infinite.bat`](https://gitlab.com/jekooo/opencode-infinite/-/releases/permalink/latest/downloads/OpenCode-Infinite.bat) | Terminal launcher, one file | launcher **2.60.28** |
-| **Linux x64 (glibc)** | [`opencode-desktop-linux-x86_64.AppImage`](https://gitlab.com/jekooo/opencode-infinite/-/releases/permalink/latest/downloads/opencode-desktop-linux-x86_64.AppImage) | Portable desktop app | desktop **2.2.29** |
-| **Debian / Ubuntu x64** | [`opencode-desktop-linux-amd64.deb`](https://gitlab.com/jekooo/opencode-infinite/-/releases/permalink/latest/downloads/opencode-desktop-linux-amd64.deb) | Desktop app package | desktop **2.2.29** |
-| **Fedora / RHEL x64** | [`opencode-desktop-linux-x86_64.rpm`](https://gitlab.com/jekooo/opencode-infinite/-/releases/permalink/latest/downloads/opencode-desktop-linux-x86_64.rpm) | Desktop app package | desktop **2.2.29** |
-| **Linux x64** | [`opencode-infinite.sh`](https://gitlab.com/jekooo/opencode-infinite/-/releases/permalink/latest/downloads/opencode-infinite.sh) | Terminal launcher | **linux-0.4.9** |
-| **macOS 13+ Apple Silicon** | [`opencode-desktop-mac-arm64.app.tar`](https://gitlab.com/jekooo/opencode-infinite/-/releases/permalink/latest/downloads/opencode-desktop-mac-arm64.app.tar) | Desktop app bundle | desktop **2.2.29** |
-| **macOS 13+ Intel** | [`opencode-desktop-mac-x64.app.tar`](https://gitlab.com/jekooo/opencode-infinite/-/releases/permalink/latest/downloads/opencode-desktop-mac-x64.app.tar) | Desktop app bundle | desktop **2.2.29** |
+| **Windows 10/11 x64** | [`OpenCode-Infinite-Desktop.exe`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite-desktop/2.60.28/OpenCode-Infinite-Desktop.exe) | Desktop app installer (recommended) | desktop **2.2.29** |
+| **Windows 10/11 x64** | [`OpenCode Infinite.bat`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.28/OpenCode-Infinite.bat) | Terminal launcher, one file | launcher **2.60.28** |
+| **Linux x64 (glibc)** | [`opencode-desktop-linux-x86_64.AppImage`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.28/opencode-desktop-linux-x86_64.AppImage) | Portable desktop app | desktop **2.2.29** |
+| **Debian / Ubuntu x64** | [`opencode-desktop-linux-amd64.deb`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.28/opencode-desktop-linux-amd64.deb) | Desktop app package | desktop **2.2.29** |
+| **Fedora / RHEL x64** | [`opencode-desktop-linux-x86_64.rpm`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.28/opencode-desktop-linux-x86_64.rpm) | Desktop app package | desktop **2.2.29** |
+| **Linux x64** | [`opencode-infinite.sh`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.28/opencode-infinite.sh) | Terminal launcher | **linux-0.4.9** |
+| **macOS 13+ Apple Silicon** | [`opencode-desktop-mac-arm64.app.tar`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.28/opencode-desktop-mac-arm64.app.tar) | Desktop app bundle | desktop **2.2.29** |
+| **macOS 13+ Intel** | [`opencode-desktop-mac-x64.app.tar`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.28/opencode-desktop-mac-x64.app.tar) | Desktop app bundle | desktop **2.2.29** |
 
 There is no Windows ARM64, Linux ARM64 or macOS terminal launcher in this release. The macOS desktop bundles are ad-hoc signed, not notarized; the Windows installer is not Authenticode-signed.
 
 GitLab serves the `.bat` download as `OpenCode-Infinite.bat`; `SHA256SUMS` uses that same name.
 
-**Checksums:** [SHA256SUMS](https://gitlab.com/jekooo/opencode-infinite/-/releases/permalink/latest/downloads/SHA256SUMS) contains SHA-256 hashes for every downloadable file.
+**Checksums:** [SHA256SUMS](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.28/SHA256SUMS) contains SHA-256 hashes for every downloadable file.
 
 ## Desktop (recommended)
 
@@ -123,7 +123,7 @@ Windows quick start:
 
 ```powershell
 $d = [Environment]::GetFolderPath('Desktop')
-iwr 'https://gitlab.com/jekooo/opencode-infinite/-/releases/permalink/latest/downloads/OpenCode-Infinite.bat' -UseBasicParsing -OutFile "$d\OpenCode-Infinite.bat"
+iwr 'https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.28/OpenCode-Infinite.bat' -UseBasicParsing -OutFile "$d\OpenCode-Infinite.bat"
 & "$d\OpenCode-Infinite.bat"
 ```
 
@@ -131,7 +131,7 @@ Linux quick start:
 
 ```bash
 mkdir -p ~/.local/share/opencode-infinite
-curl -fsSL 'https://gitlab.com/jekooo/opencode-infinite/-/releases/permalink/latest/downloads/opencode-infinite.sh' \
+curl -fsSL 'https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.28/opencode-infinite.sh' \
   -o ~/.local/share/opencode-infinite/opencode-infinite.sh
 bash ~/.local/share/opencode-infinite/opencode-infinite.sh
 ```
