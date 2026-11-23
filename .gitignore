@@ -1,9 +1,0 @@
-# Local build and release artifacts. Never commit installers or logs.
-*.exe
-.build-*.log
-release-*/
-.dev-logs/
-
-# Private working notes; keep them out of the public repository.
-/PUBLICAR.md
-/AGENTS.md
