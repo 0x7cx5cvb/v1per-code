@@ -289,7 +289,7 @@ export function getConfig() {
         // opencode.ai, whose installer would replace the Infinite build with the plain app.
         publish: {
           provider: "generic",
-          url: "https://gitlab.com/jekooo/opencode-infinite/-/releases/permalink/latest/downloads/",
+          url: "https://gitlab.com/jekooo/opencode-infinite/-/raw/main/",
           channel: "latest",
         },
         deb: { fpm: [metainfoFpm(appId), legacyDesktopEntryFpm] },
