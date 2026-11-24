@@ -56,7 +56,7 @@ test.each(channels)("channel identity for $channel", ({ channel, appId, feed }) 
     // prod is the Infinite build: it updates from this fork's latest release.
     url:
       channel === "prod"
-        ? "https://gitlab.com/jekooo/opencode-infinite/-/releases/permalink/latest/downloads/"
+        ? "https://gitlab.com/jekooo/opencode-infinite/-/raw/main/"
         : `https://opencode.ai/update/api/${feed}/desktop/opencode/`,
     channel: "latest",
   })
