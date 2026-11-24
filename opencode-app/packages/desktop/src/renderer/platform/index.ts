@@ -25,6 +25,11 @@ export function createDesktopPlatform(api: ElectronAPI, windowState: DesktopWind
     ...createDesktopFiles(api, os),
     ...createDesktopStorage(api),
     exportDebugLogs: () => api.exportDebugLogs(),
+    // The window reloads into a fresh startup pass, which now finds the service the retry published.
+    retryLocalServer: async () => {
+      await api.reconnectService()
+      window.location.reload()
+    },
     setForceFocus: (enabled) => api.setForceFocus(enabled),
     recordFatalRendererError: (error) => api.recordFatalRendererError(error),
     restart: async () => api.relaunch(),

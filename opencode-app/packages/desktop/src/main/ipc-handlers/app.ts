@@ -11,6 +11,7 @@ import { IpcPortHandoff } from "../ipc-transport"
 import { ApplicationLifecycle } from "../lifecycle"
 import { finishFirstLaunchOnboarding, isFirstLaunchOnboardingPending } from "../lifecycle/onboarding"
 import { BackgroundService } from "../service/background-service"
+import { StaleProcesses } from "../service/stale-processes"
 import { SidecarCredentials } from "../service/sidecar-credentials"
 import { getWindowID, setBackgroundColor } from "../windows"
 import { sender } from "./context"
@@ -33,7 +34,24 @@ export const appHandlers = AppRpcs.toLayer(
 
           return yield* background.connection.pipe(Effect.map(SidecarCredentials.ready))
         }),
-      AppReconnectService: () => background.reconnect.pipe(Effect.map(SidecarCredentials.ready)),
+      AppReconnectService: () =>
+        background.reconnect.pipe(
+          // A reconnect loses to a CLI left behind by an earlier run that still holds the port or the database.
+          // The window asked to reconnect because the current service does not answer, so stop those once and try
+          // again instead of handing the window the failure it would show on its error page.
+          Effect.catch((error) =>
+            Effect.gen(function* () {
+              const stopped = yield* StaleProcesses.recover().pipe(Effect.catch(() => Effect.succeed([])))
+
+              if (stopped.length === 0) return yield* Effect.fail(error)
+
+              yield* Effect.logWarning("reconnect failed, stopped leftover CLIs", { pids: stopped })
+
+              return yield* background.reconnect
+            }),
+          ),
+          Effect.map(SidecarCredentials.ready),
+        ),
       AppReadyDeepLinks: (_request, context) =>
         Effect.sync(() => {
           const contents = sender(handoff, context)

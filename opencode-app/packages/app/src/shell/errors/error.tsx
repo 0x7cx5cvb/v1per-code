@@ -273,6 +273,11 @@ export const ErrorPage: Component<ErrorPageProps> = (props) => {
   const formattedError = () => formatError(props.error, language.t)
   const status = () => errorStatus(props.error)
   const [pageState, setPageState] = createSignal(INITIAL_ERROR_PAGE_STATE)
+  // A startup failure the shell can undo by itself: restart the local server, then reload into it.
+  const canRetry = () =>
+    errorDescriptionKey(props.error) === "error.page.description.localServerStartup" && !!platform.retryLocalServer
+  const [retrying, setRetrying] = createSignal(false)
+  const [retryError, setRetryError] = createSignal<string>()
   let capture: typeof captureException | undefined
   // The crash record in flight, which Export Logs waits for instead of recording the crash twice.
   let recording: Promise<boolean> | undefined
@@ -359,6 +364,17 @@ export const ErrorPage: Component<ErrorPageProps> = (props) => {
     return pending
   }
 
+  function retryLocalServer() {
+    if (retrying() || !platform.retryLocalServer) return
+
+    setRetrying(true)
+    setRetryError(undefined)
+
+    void Promise.resolve(platform.retryLocalServer())
+      .catch((cause) => setRetryError(formatError(cause, language.t)))
+      .finally(() => setRetrying(false))
+  }
+
   function later(ms: number, fn: () => void) {
     const timer = setTimeout(() => {
       timers.delete(timer)
@@ -426,9 +442,23 @@ export const ErrorPage: Component<ErrorPageProps> = (props) => {
           hideLabel
         />
         <div class="flex flex-row items-center justify-center gap-3 flex-wrap max-w-64">
-          <Button size="large" onClick={platform.restart}>
-            {language.t(platform.platform === "web" ? "error.page.action.reload" : "error.page.action.restart")}
-          </Button>
+          <Show
+            when={canRetry()}
+            fallback={
+              <Button size="large" onClick={platform.restart}>
+                {language.t(platform.platform === "web" ? "error.page.action.reload" : "error.page.action.restart")}
+              </Button>
+            }
+          >
+            <Button size="large" disabled={retrying()} onClick={retryLocalServer}>
+              {language.t(
+                retrying() ? "error.page.action.retrying" : "error.page.action.retryLocalServer",
+              )}
+            </Button>
+            <Button size="large" variant="ghost" onClick={platform.restart}>
+              {language.t("error.page.action.restart")}
+            </Button>
+          </Show>
           <Show when={platform.platform === "desktop" && platform.exportDebugLogs}>
             <Button
               size="large"
@@ -488,6 +518,9 @@ export const ErrorPage: Component<ErrorPageProps> = (props) => {
             </Show>
           </Show>
         </div>
+        <Show when={retryError()}>
+          {(message) => <p class="text-xs text-text-danger-base text-center max-w-2xl">{message()}</p>}
+        </Show>
         <Show when={selectActionError(pageState())}>
           {(message) => <p class="text-xs text-text-danger-base text-center max-w-2xl">{message()}</p>}
         </Show>

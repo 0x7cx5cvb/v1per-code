@@ -2,7 +2,7 @@
 
 OpenCode Infinite keeps an OpenCode chat working when the free-tier allowance runs out. Instead of showing a visible `continue`, it changes the exit IP, checks the new route on a disposable session, and resumes the same conversation.
 
-**Latest release:** [v2.60.28](https://gitlab.com/jekooo/opencode-infinite/-/releases/permalink/latest) · **Desktop:** 2.2.29 · **License:** MIT
+**Latest release:** [v2.60.30](https://gitlab.com/jekooo/opencode-infinite/-/releases/permalink/latest) · **Desktop:** 2.2.31 · **License:** MIT
 
 OpenCode Infinite is an independent project built around OpenCode. OpenCode, DeepAI and OmniRoute are separate projects with their own terms.
 
@@ -35,11 +35,11 @@ Download from the [latest release](https://gitlab.com/jekooo/opencode-infinite/-
 
 ## Which file is for which system
 
-The release tag **v2.60.28** is the release/launcher line. The desktop app inside every desktop package reports **2.2.29** in **Settings › About**. The Linux terminal launcher has its own version, **linux-0.4.9**.
+The Windows installer comes from the release tag **v2.60.30** and its desktop app reports **2.2.31** in **Settings › About**. The Linux and macOS packages, and both terminal launchers, are the ones published with **v2.60.28**: desktop **2.2.29**, launcher **linux-0.4.9**.
 
 | System | File | What it is | Version |
 |---|---|---|---|
-| **Windows 10/11 x64** | [`OpenCode-Infinite-Desktop.exe`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite-desktop/2.60.28/OpenCode-Infinite-Desktop.exe) | Desktop app installer (recommended) | desktop **2.2.29** |
+| **Windows 10/11 x64** | [`OpenCode-Infinite-Desktop.exe`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite-desktop/2.60.30/OpenCode-Infinite-Desktop.exe) | Desktop app installer (recommended) | desktop **2.2.31** |
 | **Windows 10/11 x64** | [`OpenCode Infinite.bat`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.28/OpenCode-Infinite.bat) | Terminal launcher, one file | launcher **2.60.28** |
 | **Linux x64 (glibc)** | [`opencode-desktop-linux-x86_64.AppImage`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.28/opencode-desktop-linux-x86_64.AppImage) | Portable desktop app | desktop **2.2.29** |
 | **Debian / Ubuntu x64** | [`opencode-desktop-linux-amd64.deb`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.28/opencode-desktop-linux-amd64.deb) | Desktop app package | desktop **2.2.29** |
@@ -48,15 +48,15 @@ The release tag **v2.60.28** is the release/launcher line. The desktop app insid
 | **macOS 13+ Apple Silicon** | [`opencode-desktop-mac-arm64.app.tar`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.28/opencode-desktop-mac-arm64.app.tar) | Desktop app bundle | desktop **2.2.29** |
 | **macOS 13+ Intel** | [`opencode-desktop-mac-x64.app.tar`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.28/opencode-desktop-mac-x64.app.tar) | Desktop app bundle | desktop **2.2.29** |
 
-There is no Windows ARM64, Linux ARM64 or macOS terminal launcher in this release. The macOS desktop bundles are ad-hoc signed, not notarized; the Windows installer is not Authenticode-signed.
+There is no Windows ARM64, Linux ARM64 or macOS terminal launcher in this release. The macOS desktop bundles are ad-hoc signed, not notarized; the Windows installer is not Authenticode-signed. The Windows installer is the only new file in **v2.60.30**; the Linux and macOS packages stay in **v2.60.28**.
 
 GitLab serves the `.bat` download as `OpenCode-Infinite.bat`; `SHA256SUMS` uses that same name.
 
-**Checksums:** [SHA256SUMS](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.28/SHA256SUMS) contains SHA-256 hashes for every downloadable file.
+**Checksums:** [SHA256SUMS](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.30/SHA256SUMS) covers the Windows files; the Linux and macOS packages have their own [v2.60.28 SHA256SUMS](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.28/SHA256SUMS).
 
 ## Desktop (recommended)
 
-Every desktop package contains the same app; only the installer format and the bundled native helpers differ. The desktop app reports **2.2.29**.
+Every desktop package contains the same app; only the installer format and the bundled native helpers differ. The Windows installer reports **2.2.31**; the Linux and macOS packages report **2.2.29** until they are rebuilt.
 
 ### Windows
 
@@ -201,7 +201,7 @@ Do not share `opencode.json`, `auth.json` or the WARP registration file: they co
 
 ## Verify downloads
 
-`SHA256SUMS` lists the downloaded file names, including `OpenCode-Infinite.bat`.
+Each release has its own `SHA256SUMS`. The v2.60.30 file covers the Windows installer and `latest.yml`; the [v2.60.28 file](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.28/SHA256SUMS) covers both launchers and the Linux and macOS packages.
 
 Linux and macOS:
 
@@ -247,7 +247,7 @@ Use **Settings › Providers**. DeepAI needs a browser sign-in or an API key; Om
 
 ### The app shows a startup error from an older version
 
-Update to desktop **2.2.29 or newer** and restart. The `ECONNREFUSED 127.0.0.1:40000` error was the Cloudflare WARP proxy port, not the OpenCode server. Deleting `service.json`, the database or your chats is not necessary. It is safe to close the error page after updating.
+Update to desktop **2.2.31 or newer** and restart. The `ECONNREFUSED 127.0.0.1:40000` error was the Cloudflare WARP proxy port, not the OpenCode server. Deleting `service.json`, the database or your chats is not necessary. It is safe to close the error page after updating.
 
 ### The app opens a DeepAI page
 
@@ -300,6 +300,18 @@ bun test src/main
 Use an isolated test profile. Do not point the test suite at a live OpenCode profile.
 
 ## Release notes
+
+### 2.60.30 / desktop 2.2.31 (Windows)
+
+- The startup error page can now restart the local server by itself: **Restart local server** asks the shell to bring the service up again and reloads the window.
+- A failed reconnect now stops the `opencode-cli` processes an earlier run left behind and retries once before it reports the failure.
+- Every asset link on this and the earlier release pages resolves again; the v2.60.28 Linux and macOS links now use the package API URLs that serve the files.
+
+### 2.60.29 / desktop 2.2.30 (Windows)
+
+- Fixed the composer **Compact session** button. It was disabled exactly when a compaction could run, so on a normal session the button looked inert and clicks did nothing; it now follows the same rule as `/compact`.
+- Windows only: the installer is the only new file, and the in-app updater feed now serves `2.2.30` to existing `2.2.29` installs.
+- Linux and macOS packages are unchanged and stay on 2.60.28.
 
 ### 2.60.28 / desktop 2.2.29
 

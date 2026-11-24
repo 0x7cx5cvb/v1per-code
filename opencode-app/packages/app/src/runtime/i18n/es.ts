@@ -509,6 +509,8 @@ export const dict = {
   "error.page.description.localServerStartup": "Ocurrió un error al iniciar el servidor local.",
   "error.page.details.label": "Detalles del error",
   "error.page.action.restart": "Reiniciar",
+  "error.page.action.retryLocalServer": "Reiniciar el servidor local",
+  "error.page.action.retrying": "Iniciando el servidor…",
   "error.page.action.report": "Informar del error",
   "error.page.action.reported": "Error notificado",
   "error.page.action.exportLogs": "Exportar registros",
