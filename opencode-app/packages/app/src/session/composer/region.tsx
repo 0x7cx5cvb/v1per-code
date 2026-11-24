@@ -38,6 +38,7 @@ import { useSessionFork } from "../fork"
 import { SessionComposerRegion } from "./session-composer-region"
 import { createSessionComposerController, type SessionComposerController } from "./controller"
 import { SessionQueuePanel } from "./queue-panel"
+import { quickCompactDisabled } from "./quick-compact"
 import { SessionGoLimitTray } from "./go-limit-tray"
 import { SessionActivityChips, type SessionActivityItem } from "./activity-chips"
 import { SessionComposerLane, useComposerLaneAlignment } from "./composer-lane"
@@ -681,7 +682,7 @@ export function ActiveSessionComposerRegion(props: {
                   model={props.model.composer}
                   quickCompact={{
                     run: props.quickCompact.compact,
-                    disabled: () => props.quickCompact.canCompact() && !recovering(),
+                    disabled: () => quickCompactDisabled({ canCompact: props.quickCompact.canCompact(), recovering: recovering() }),
                     pending: props.quickCompact.compacting,
                   }}
                   borderUnderlay
