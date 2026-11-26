@@ -558,9 +558,10 @@ async function trace() {
   return { ip: /^ip=(.+)$/m.exec(res.out)?.[1], loc: /^loc=(.+)$/m.exec(res.out)?.[1] }
 }
 
-/** Polls every 250 ms for up to 30 s, so the answer lands as soon as WARP is up. */
+/** Polls for up to 30 s wall-clock, so the answer lands as soon as WARP is up without exceeding the budget when traces stall. */
 async function waitProxy() {
-  for (let i = 0; i < 120; i++) {
+  const deadline = Date.now() + 30_000
+  while (Date.now() < deadline) {
     const found = await trace()
     if (found?.ip) return found
     await sleep(250)
@@ -745,7 +746,7 @@ function dropTunnels(port: number) {
 
 /** Minimal HTTP CONNECT -> SOCKS5 bridge. `target` is read per connection, so a rotation needs no restart. */
 // shortcut: CONNECT (https) only, no plain-HTTP forwarding; fine for the API calls OpenCode makes.
-function startBridge(localPort: number, target: () => SocksTarget | undefined) {
+function startBridge(localPort: number, target: () => SocksTarget | undefined, holdMs = 0) {
   if (bridges.has(localPort)) return
   const state: Bridge = { tunnels: new Set() }
   bridges.set(localPort, state)
@@ -754,43 +755,73 @@ function startBridge(localPort: number, target: () => SocksTarget | undefined) {
     client.once("close", () => state.tunnels.delete(client))
     client.once("data", (head) => {
       const match = /^CONNECT (\S+):(\d+) HTTP/.exec(head.toString("latin1"))
-      const socks = match && target()
-      if (!match || !socks) return client.destroy()
-      const upstream = tcp(socks.port, socks.host)
-      const fail = () => {
+      if (!match) return client.destroy()
+      const deadline = Date.now() + holdMs
+      let current: Socket | undefined
+      let done = false
+      const stop = () => {
+        if (done) return
+        done = true
+        current?.destroy()
         client.destroy()
-        upstream.destroy()
       }
-      client.on("error", fail)
-      upstream.on("error", fail)
-      upstream.once("connect", () => {
-        // Offer no-auth plus username/password only when the entry carries credentials.
-        upstream.write(Buffer.from(socks.user ? [5, 2, 0, 2] : [5, 1, 0]))
+      client.once("close", () => {
+        done = true
+        current?.destroy()
       })
-      upstream.once("data", (greeting) => {
-        if (greeting[0] !== 5) return fail()
-        if (greeting[1] === 2) {
-          if (!socks.user) return fail()
-          const user = Buffer.from(socks.user)
-          const pass = Buffer.from(socks.pass ?? "")
-          upstream.write(Buffer.concat([Buffer.from([1, user.length]), user, Buffer.from([pass.length]), pass]))
-          upstream.once("data", (auth) => auth[1] === 0 ? connect() : fail())
-          return
+      client.on("error", stop)
+      // Tor only answers its SOCKS port once the first circuit is up. While the route is coming up the request
+      // waits here, the way the proxy door holds WARP traffic, instead of failing with a reset the app cannot retry.
+      const attempt = () => {
+        if (done || client.destroyed) return
+        const socks = target()
+        if (!socks) return stop()
+        const upstream = tcp(socks.port, socks.host)
+        current = upstream
+        let tunneled = false
+        const retry = () => {
+          upstream.destroy()
+          if (current === upstream) current = undefined
+          if (tunneled || done) return stop()
+          if (holdMs > 0 && Date.now() < deadline) return void setTimeout(attempt, 250)
+          stop()
         }
-        if (greeting[1] !== 0) return fail()
-        connect()
-      })
-      const connect = () => {
-        const host = Buffer.from(match[1]!)
-        const port = Number(match[2])
-        upstream.write(Buffer.concat([Buffer.from([5, 1, 0, 3, host.length]), host, Buffer.from([port >> 8, port & 255])]))
-        upstream.once("data", (reply) => {
-          if (reply[1] !== 0) return fail()
-          client.write("HTTP/1.1 200 Connection Established\r\n\r\n")
-          client.pipe(upstream)
-          upstream.pipe(client)
+        const fail = () => {
+          upstream.destroy()
+          stop()
+        }
+        upstream.on("error", retry)
+        upstream.once("connect", () => {
+          // Offer no-auth plus username/password only when the entry carries credentials.
+          upstream.write(Buffer.from(socks.user ? [5, 2, 0, 2] : [5, 1, 0]))
         })
+        upstream.once("data", (greeting) => {
+          if (greeting[0] !== 5) return fail()
+          if (greeting[1] === 2) {
+            if (!socks.user) return fail()
+            const user = Buffer.from(socks.user)
+            const pass = Buffer.from(socks.pass ?? "")
+            upstream.write(Buffer.concat([Buffer.from([1, user.length]), user, Buffer.from([pass.length]), pass]))
+            upstream.once("data", (auth) => auth[1] === 0 ? connect() : fail())
+            return
+          }
+          if (greeting[1] !== 0) return fail()
+          connect()
+        })
+        const connect = () => {
+          const host = Buffer.from(match[1]!)
+          const port = Number(match[2])
+          upstream.write(Buffer.concat([Buffer.from([5, 1, 0, 3, host.length]), host, Buffer.from([port >> 8, port & 255])]))
+          upstream.once("data", (reply) => {
+            if (reply[1] !== 0) return fail()
+            tunneled = true
+            client.write("HTTP/1.1 200 Connection Established\r\n\r\n")
+            client.pipe(upstream)
+            upstream.pipe(client)
+          })
+        }
       }
+      attempt()
     })
   })
     .on("error", () => undefined) // port already taken: another bridge is serving it
@@ -802,7 +833,7 @@ let starting: Promise<Result> | undefined
 const startTor = () => (starting ??= bootTor().finally(() => (starting = undefined)))
 
 async function bootTor(): Promise<Result> {
-  startBridge(TOR_HTTP, () => ({ host: "127.0.0.1", port: TOR_SOCKS }))
+  startBridge(TOR_HTTP, () => ({ host: "127.0.0.1", port: TOR_SOCKS }), 60_000)
   if (!tor.child) {
     const exe = torExe()
     if (!(await stat(exe).catch(() => undefined)))
@@ -837,7 +868,8 @@ async function bootTor(): Promise<Result> {
     tor.child.once("exit", () => (tor.child = undefined))
     app.once("will-quit", () => tor.child?.kill())
   }
-  for (let i = 0; i < 180; i++) {
+  const deadline = Date.now() + 90_000
+  while (Date.now() < deadline) {
     const ip = await torIp()
     if (ip) return { ok: true, ip, message: "Tor active" }
     await sleep(500)
@@ -997,20 +1029,40 @@ async function pickProxy(): Promise<Result> {
 
 // --- public -------------------------------------------------------------------------------------------------------
 
-/** Kicks the current mode into shape before the background service starts behind it. */
+/** Kicks the current mode into shape before the background service starts behind it without blocking service boot. */
 export async function prepareMode() {
-  if (getMode() === "TOR") await startTor()
+  // Tor starts its local HTTP bridge synchronously before spawning tor.exe; run bootstrap in background so the local
+  // server is never delayed up to 90 s waiting for external Tor circuits.
+  if (getMode() === "TOR") {
+    autoStatus("starting Tor…")
+    void startTor()
+      .then(remember)
+      .then((result) => autoStatus(result.ok ? "Tor active" : result.message, true))
+      .catch(() => undefined)
+    return
+  }
   // Warming the pool in the background makes the first rotation instant instead of a full scan.
   if (getMode() === "PROXY") void refillPool()
   // The SOCKS bridge serves a stored entry, so it has to be listening before the service starts.
   if (getMode() === "SOCKS") startBridge(SOCKS_HTTP, () => parseSocks(load().socksCurrent ?? ""))
   const url = upstream()
   if (!url || (await reachable(url))) return
-  // WARP can be switched back on; the others were started above. connect() may move WARP from the client port to the
-  // built-in tunnel, so the reachability check has to read the upstream again instead of the old port.
-  if (getMode() === "WARP" && (await connect().catch(() => undefined))?.ok) {
-    const next = upstream()
-    if (next && (await reachable(next))) return
+  // WARP goes through proxyGate (`127.0.0.1:18120`), which holds outgoing traffic until the tunnel connects.
+  // Reconnecting WARP in the background avoids blocking local server startup for 30-70+ s.
+  if (getMode() === "WARP") {
+    // The lock is what keeps a reconnect from racing the IP check or a rotation that starts in the same moment.
+    const release = lock("startup WARP connect")
+    if (!release) {
+      autoStatus("another action is changing the network; WARP will follow it")
+      return
+    }
+    autoStatus("connecting WARP…")
+    void connect()
+      .then(remember)
+      .then((result) => autoStatus(result.message, true))
+      .catch(() => undefined)
+      .finally(release)
+    return
   }
   // Proxy never falls back to the real IP: the door holds requests while another proxy is picked from the list.
   if (getMode() === "PROXY") {
@@ -1551,12 +1603,131 @@ export async function sessionModel(sessionID: string) {
   return model?.providerID && model.id ? `${model.providerID}/${model.id}` : undefined
 }
 
+const AUTO_RESUME_TEXT =
+  "The free usage limit was hit. The IP has been changed and the limit is gone. Continue the previous request from where it stopped, without repeating completed work."
+
+function assistantHasOutput(raw: any, m: any): boolean {
+  const parts: any[] = Array.isArray(m?.content) ? m.content : Array.isArray(raw?.parts) ? raw.parts : []
+  const tokOut = Number(m?.tokens?.output ?? 0) + Number(m?.tokens?.reasoning ?? 0)
+  const hasContent = parts.some(
+    (p) =>
+      p &&
+      (p.type === "tool" ||
+        ((p.type === "text" || p.type === "reasoning") && String(p.text ?? "").trim().length > 0)),
+  )
+  const hasDirectText = String(m?.text ?? "").trim().length > 0
+  return tokOut > 0 || hasContent || hasDirectText
+}
+
+/**
+ * Finds the earliest trailing barren auto-resume message ID that produced zero output tokens/content. Only a
+ * synthetic auto-resume opens the reverted range: a user prompt is never the boundary, because the revert deletes
+ * every message from it onwards.
+ */
+export function findTrailingBarrenResumeId(msgs: unknown[]): string | undefined {
+  let earliestBarrenId: string | undefined = undefined
+
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    const raw = msgs[i] as any
+    const m = raw?.info ?? raw
+    const mType = m?.type ?? m?.role
+    const rawText = String(m?.text ?? "").trim()
+    const mText = rawText.toLowerCase()
+
+    if (mType === "user") {
+      // Never a boundary: reverting from a user prompt deletes what the user typed. A plain "continue" sent by an
+      // older build is still walked over, because the auto-resume that opened the run is synthetic.
+      const hasExtras = Boolean(m?.files?.length || m?.agents?.length || m?.skills?.length)
+      if (mText === "continue" && !hasExtras) continue
+      break
+    }
+
+    if (mType === "synthetic") {
+      const isAutoResume = Boolean(m?.metadata?.autoResume) || rawText === AUTO_RESUME_TEXT
+      if (isAutoResume && m?.id) {
+        earliestBarrenId = String(m.id)
+        continue
+      }
+      break
+    }
+
+    if (mType === "assistant") {
+      if (assistantHasOutput(raw, m)) break
+      // A turn with no finish and no error is still streaming; it must not be reverted under the model's feet.
+      const isEmptyFailedOrRetrying = Boolean(m?.error) || Boolean(m?.retry) || m?.finish === "error"
+      if (isEmptyFailedOrRetrying) continue
+      break
+    }
+
+    if (mType === "idle") {
+      if (m?.outcome === "failed" || Boolean(m?.error)) continue
+      break
+    }
+
+    break
+  }
+
+  return earliestBarrenId
+}
+
+/** Reverts trailing barren resume attempts (that produced zero output tokens) before sending another resume. */
+export async function cleanTrailingRetries(sessionID: string): Promise<boolean> {
+  const sidecar = SidecarCredentials.get()
+  if (!sidecar || !sessionID) return false
+  try {
+    const baseUrl = `${sidecar.url}/api/session/${encodeURIComponent(sessionID)}`
+    const auth = SidecarCredentials.authorization(sidecar, baseUrl)
+    const headers: Record<string, string> = {
+      "content-type": "application/json",
+      ...(auth ? { Authorization: auth } : {}),
+    }
+    const res = await fetch(`${baseUrl}/message?limit=100&order=desc`, {
+      headers,
+      signal: AbortSignal.timeout(15_000),
+    }).catch(() => undefined)
+    if (!res?.ok) return false
+    const json = (await res.json().catch(() => undefined)) as { data?: unknown[] } | unknown[] | undefined
+    const rawMsgs = Array.isArray(json) ? json : (json?.data ?? [])
+    if (!Array.isArray(rawMsgs) || !rawMsgs.length) return false
+
+    // order=desc is newest-first; reverse to chronological (oldest-first)
+    const targetId = findTrailingBarrenResumeId([...rawMsgs].reverse())
+    if (!targetId) return false
+
+    const stage = await fetch(`${baseUrl}/revert/stage`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ messageID: targetId, files: false }),
+      signal: AbortSignal.timeout(15_000),
+    }).catch(() => undefined)
+    if (!stage?.ok) {
+      console.info(`[infinite] could not stage the clearing of the failed resume ${targetId} (${stage?.status ?? "no answer"})`)
+      return false
+    }
+    const commit = await fetch(`${baseUrl}/revert/commit`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({}),
+      signal: AbortSignal.timeout(15_000),
+    }).catch(() => undefined)
+    // A staged revert that never commits leaves the session marked, so say so instead of reporting a clean-up.
+    if (!commit?.ok) {
+      console.warn(`[infinite] the failed resume ${targetId} was staged but not cleared (${commit?.status ?? "no answer"})`)
+      return false
+    }
+    console.info(`[infinite] cleared the failed resume ${targetId} from ${sessionID}`)
+    return true
+  } catch (error) {
+    console.warn(`[infinite] clearing the failed resume failed: ${error instanceof Error ? error.message : String(error)}`)
+    return false
+  }
+}
+
 /** Resumes a session after the IP changed. Synthetic input is hidden in the timeline, so no user "continue" appears. */
 export async function resumeSession(sessionID: string) {
   if (!sessionID) return false
-  const text =
-    "The free usage limit was hit. The IP has been changed and the limit is gone. Continue the previous request from where it stopped, without repeating completed work."
   resumedAt.set(sessionID, Date.now())
+  await cleanTrailingRetries(sessionID).catch(() => undefined)
   // After a service restart the new one needs a moment before it accepts requests.
   for (let attempt = 0; attempt < 20; attempt++) {
     const sidecar = SidecarCredentials.get()
@@ -1566,7 +1737,7 @@ export async function resumeSession(sessionID: string) {
       ? await fetch(url, {
           method: "POST",
           headers: { "content-type": "application/json", ...(auth ? { Authorization: auth } : {}) },
-          body: JSON.stringify({ text, metadata: {} }),
+          body: JSON.stringify({ text: AUTO_RESUME_TEXT, metadata: { autoResume: true } }),
         }).catch(() => undefined)
       : undefined
     if (res?.ok) return true

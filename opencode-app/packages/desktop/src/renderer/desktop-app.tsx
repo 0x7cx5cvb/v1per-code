@@ -26,6 +26,7 @@ import { createSidecarResolver, localServerStartupError, sidecarHttp } from "./s
 import { preloadStoredLocale } from "./startup/locale"
 import {
   createStartupState,
+  SIDECAR_TIMEOUT_MS,
   selectDrawingPaused,
   selectFirstLaunch,
   selectFirstLaunchSplash,
@@ -190,6 +191,8 @@ function createStartupDriver(input: {
   const [state, setState] = createSignal(initial.state)
   // The running phase timer; there is at most one.
   const timers = new Set<ReturnType<typeof setTimeout>>()
+  // Keeps the IPC retry independent of phase timers so `start-timer` never clears it on startup.
+  let sidecarRetry: ReturnType<typeof setTimeout> | undefined
   // Events a transition's own state change raises (the app interface mounting) wait behind its effects.
   const queue: StartupEvent[] = []
 
@@ -231,10 +234,16 @@ function createStartupDriver(input: {
 
     if (effect.type === "await-sidecar") {
       let settled = false
+      const clearRetry = () => {
+        if (!sidecarRetry) return
+        clearTimeout(sidecarRetry)
+        sidecarRetry = undefined
+      }
       const ask = () =>
         void input.api.awaitInitialization().then(
           (data) => {
             settled = true
+            clearRetry()
             dispatch({ type: "sidecar.ready", data })
           },
           (error) => {
@@ -242,15 +251,17 @@ function createStartupDriver(input: {
             // if the service was published but the first reply was lost, it returns the known endpoint at once.
             if (settled) return
             settled = true
+            clearRetry()
             dispatch({ type: "startup.failed", error: localServerStartupError(error) })
           },
         )
 
       ask()
-      const retry = setTimeout(() => {
+      clearRetry()
+      sidecarRetry = setTimeout(() => {
+        sidecarRetry = undefined
         if (!settled) ask()
       }, 15_000)
-      timers.add(retry)
       return
     }
 
@@ -275,16 +286,25 @@ function createStartupDriver(input: {
 
   initial.effects.forEach(run)
 
-  // A last-resort guard for a renderer that loses an IPC answer or a phase timer: never leave the logo up
-  // indefinitely. A missing service becomes the normal error page; a known service reveals the app and lets the
-  // request queue recover in the background.
-  const watchdog = setTimeout(() => {
+  // Last-resort guards for a renderer that loses an IPC answer or a phase timer. Hydration (once sidecar is ready)
+  // reveals the app at 60 s; waiting for the sidecar itself must respect SIDECAR_TIMEOUT_MS (300 s) instead of failing early at 60 s.
+  const hydrationWatchdog = setTimeout(() => {
     const current = state()
-    if (current.status !== "booting" && current.status !== "hydrating") return
-    console.warn("[desktop-startup] watchdog: startup did not settle", { status: current.status })
-    dispatch(current.status === "booting" && !current.sidecar ? { type: "sidecar.timed-out" } : { type: "hydration.timed-out" })
+    if ((current.status !== "booting" && current.status !== "hydrating") || !current.sidecar) return
+    console.warn("[desktop-startup] watchdog: hydration did not settle", { status: current.status })
+    dispatch({ type: "hydration.timed-out" })
   }, 60_000)
-  onCleanup(() => clearTimeout(watchdog))
+  const sidecarWatchdog = setTimeout(() => {
+    const current = state()
+    if (current.status !== "booting" || current.sidecar) return
+    console.warn("[desktop-startup] watchdog: startup did not settle", { status: current.status })
+    dispatch({ type: "sidecar.timed-out" })
+  }, SIDECAR_TIMEOUT_MS + 5_000)
+  onCleanup(() => {
+    if (sidecarRetry) clearTimeout(sidecarRetry)
+    clearTimeout(hydrationWatchdog)
+    clearTimeout(sidecarWatchdog)
+  })
 
   return { state, dispatch }
 }
