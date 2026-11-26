@@ -746,7 +746,7 @@ function dropTunnels(port: number) {
 
 /** Minimal HTTP CONNECT -> SOCKS5 bridge. `target` is read per connection, so a rotation needs no restart. */
 // shortcut: CONNECT (https) only, no plain-HTTP forwarding; fine for the API calls OpenCode makes.
-function startBridge(localPort: number, target: () => SocksTarget | undefined) {
+function startBridge(localPort: number, target: () => SocksTarget | undefined, holdMs = 0) {
   if (bridges.has(localPort)) return
   const state: Bridge = { tunnels: new Set() }
   bridges.set(localPort, state)
@@ -755,43 +755,73 @@ function startBridge(localPort: number, target: () => SocksTarget | undefined) {
     client.once("close", () => state.tunnels.delete(client))
     client.once("data", (head) => {
       const match = /^CONNECT (\S+):(\d+) HTTP/.exec(head.toString("latin1"))
-      const socks = match && target()
-      if (!match || !socks) return client.destroy()
-      const upstream = tcp(socks.port, socks.host)
-      const fail = () => {
+      if (!match) return client.destroy()
+      const deadline = Date.now() + holdMs
+      let current: Socket | undefined
+      let done = false
+      const stop = () => {
+        if (done) return
+        done = true
+        current?.destroy()
         client.destroy()
-        upstream.destroy()
       }
-      client.on("error", fail)
-      upstream.on("error", fail)
-      upstream.once("connect", () => {
-        // Offer no-auth plus username/password only when the entry carries credentials.
-        upstream.write(Buffer.from(socks.user ? [5, 2, 0, 2] : [5, 1, 0]))
+      client.once("close", () => {
+        done = true
+        current?.destroy()
       })
-      upstream.once("data", (greeting) => {
-        if (greeting[0] !== 5) return fail()
-        if (greeting[1] === 2) {
-          if (!socks.user) return fail()
-          const user = Buffer.from(socks.user)
-          const pass = Buffer.from(socks.pass ?? "")
-          upstream.write(Buffer.concat([Buffer.from([1, user.length]), user, Buffer.from([pass.length]), pass]))
-          upstream.once("data", (auth) => auth[1] === 0 ? connect() : fail())
-          return
+      client.on("error", stop)
+      // Tor only answers its SOCKS port once the first circuit is up. While the route is coming up the request
+      // waits here, the way the proxy door holds WARP traffic, instead of failing with a reset the app cannot retry.
+      const attempt = () => {
+        if (done || client.destroyed) return
+        const socks = target()
+        if (!socks) return stop()
+        const upstream = tcp(socks.port, socks.host)
+        current = upstream
+        let tunneled = false
+        const retry = () => {
+          upstream.destroy()
+          if (current === upstream) current = undefined
+          if (tunneled || done) return stop()
+          if (holdMs > 0 && Date.now() < deadline) return void setTimeout(attempt, 250)
+          stop()
         }
-        if (greeting[1] !== 0) return fail()
-        connect()
-      })
-      const connect = () => {
-        const host = Buffer.from(match[1]!)
-        const port = Number(match[2])
-        upstream.write(Buffer.concat([Buffer.from([5, 1, 0, 3, host.length]), host, Buffer.from([port >> 8, port & 255])]))
-        upstream.once("data", (reply) => {
-          if (reply[1] !== 0) return fail()
-          client.write("HTTP/1.1 200 Connection Established\r\n\r\n")
-          client.pipe(upstream)
-          upstream.pipe(client)
+        const fail = () => {
+          upstream.destroy()
+          stop()
+        }
+        upstream.on("error", retry)
+        upstream.once("connect", () => {
+          // Offer no-auth plus username/password only when the entry carries credentials.
+          upstream.write(Buffer.from(socks.user ? [5, 2, 0, 2] : [5, 1, 0]))
         })
+        upstream.once("data", (greeting) => {
+          if (greeting[0] !== 5) return fail()
+          if (greeting[1] === 2) {
+            if (!socks.user) return fail()
+            const user = Buffer.from(socks.user)
+            const pass = Buffer.from(socks.pass ?? "")
+            upstream.write(Buffer.concat([Buffer.from([1, user.length]), user, Buffer.from([pass.length]), pass]))
+            upstream.once("data", (auth) => auth[1] === 0 ? connect() : fail())
+            return
+          }
+          if (greeting[1] !== 0) return fail()
+          connect()
+        })
+        const connect = () => {
+          const host = Buffer.from(match[1]!)
+          const port = Number(match[2])
+          upstream.write(Buffer.concat([Buffer.from([5, 1, 0, 3, host.length]), host, Buffer.from([port >> 8, port & 255])]))
+          upstream.once("data", (reply) => {
+            if (reply[1] !== 0) return fail()
+            tunneled = true
+            client.write("HTTP/1.1 200 Connection Established\r\n\r\n")
+            client.pipe(upstream)
+            upstream.pipe(client)
+          })
+        }
       }
+      attempt()
     })
   })
     .on("error", () => undefined) // port already taken: another bridge is serving it
@@ -803,7 +833,7 @@ let starting: Promise<Result> | undefined
 const startTor = () => (starting ??= bootTor().finally(() => (starting = undefined)))
 
 async function bootTor(): Promise<Result> {
-  startBridge(TOR_HTTP, () => ({ host: "127.0.0.1", port: TOR_SOCKS }))
+  startBridge(TOR_HTTP, () => ({ host: "127.0.0.1", port: TOR_SOCKS }), 60_000)
   if (!tor.child) {
     const exe = torExe()
     if (!(await stat(exe).catch(() => undefined)))
@@ -1020,11 +1050,18 @@ export async function prepareMode() {
   // WARP goes through proxyGate (`127.0.0.1:18120`), which holds outgoing traffic until the tunnel connects.
   // Reconnecting WARP in the background avoids blocking local server startup for 30-70+ s.
   if (getMode() === "WARP") {
+    // The lock is what keeps a reconnect from racing the IP check or a rotation that starts in the same moment.
+    const release = lock("startup WARP connect")
+    if (!release) {
+      autoStatus("another action is changing the network; WARP will follow it")
+      return
+    }
     autoStatus("connecting WARP…")
     void connect()
       .then(remember)
       .then((result) => autoStatus(result.message, true))
       .catch(() => undefined)
+      .finally(release)
     return
   }
   // Proxy never falls back to the real IP: the door holds requests while another proxy is picked from the list.
@@ -1582,7 +1619,11 @@ function assistantHasOutput(raw: any, m: any): boolean {
   return tokOut > 0 || hasContent || hasDirectText
 }
 
-/** Finds the earliest trailing barren auto-resume/"continue" message ID that produced zero output tokens/content. */
+/**
+ * Finds the earliest trailing barren auto-resume message ID that produced zero output tokens/content. Only a
+ * synthetic auto-resume opens the reverted range: a user prompt is never the boundary, because the revert deletes
+ * every message from it onwards.
+ */
 export function findTrailingBarrenResumeId(msgs: unknown[]): string | undefined {
   let earliestBarrenId: string | undefined = undefined
 
@@ -1594,11 +1635,10 @@ export function findTrailingBarrenResumeId(msgs: unknown[]): string | undefined 
     const mText = rawText.toLowerCase()
 
     if (mType === "user") {
+      // Never a boundary: reverting from a user prompt deletes what the user typed. A plain "continue" sent by an
+      // older build is still walked over, because the auto-resume that opened the run is synthetic.
       const hasExtras = Boolean(m?.files?.length || m?.agents?.length || m?.skills?.length)
-      if (mText === "continue" && !hasExtras && m?.id) {
-        earliestBarrenId = String(m.id)
-        continue
-      }
+      if (mText === "continue" && !hasExtras) continue
       break
     }
 
@@ -1613,7 +1653,8 @@ export function findTrailingBarrenResumeId(msgs: unknown[]): string | undefined 
 
     if (mType === "assistant") {
       if (assistantHasOutput(raw, m)) break
-      const isEmptyFailedOrRetrying = Boolean(m?.error) || Boolean(m?.retry) || m?.finish === "error" || !m?.finish
+      // A turn with no finish and no error is still streaming; it must not be reverted under the model's feet.
+      const isEmptyFailedOrRetrying = Boolean(m?.error) || Boolean(m?.retry) || m?.finish === "error"
       if (isEmptyFailedOrRetrying) continue
       break
     }
@@ -1629,11 +1670,11 @@ export function findTrailingBarrenResumeId(msgs: unknown[]): string | undefined 
   return earliestBarrenId
 }
 
-/** Reverts trailing barren resume/"continue" attempts (that produced zero output tokens) before sending another resume. */
+/** Reverts trailing barren resume attempts (that produced zero output tokens) before sending another resume. */
 export async function cleanTrailingRetries(sessionID: string): Promise<boolean> {
+  const sidecar = SidecarCredentials.get()
+  if (!sidecar || !sessionID) return false
   try {
-    const sidecar = SidecarCredentials.get()
-    if (!sidecar || !sessionID) return false
     const baseUrl = `${sidecar.url}/api/session/${encodeURIComponent(sessionID)}`
     const auth = SidecarCredentials.authorization(sidecar, baseUrl)
     const headers: Record<string, string> = {
@@ -1653,24 +1694,33 @@ export async function cleanTrailingRetries(sessionID: string): Promise<boolean> 
     const targetId = findTrailingBarrenResumeId([...rawMsgs].reverse())
     if (!targetId) return false
 
-    const stageRes = await fetch(`${baseUrl}/revert/stage`, {
+    const stage = await fetch(`${baseUrl}/revert/stage`, {
       method: "POST",
       headers,
       body: JSON.stringify({ messageID: targetId, files: false }),
       signal: AbortSignal.timeout(15_000),
     }).catch(() => undefined)
-
-    if (stageRes?.ok) {
-      await fetch(`${baseUrl}/revert/commit`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({}),
-        signal: AbortSignal.timeout(15_000),
-      }).catch(() => undefined)
-      return true
+    if (!stage?.ok) {
+      console.info(`[infinite] could not stage the clearing of the failed resume ${targetId} (${stage?.status ?? "no answer"})`)
+      return false
     }
-  } catch {}
-  return false
+    const commit = await fetch(`${baseUrl}/revert/commit`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({}),
+      signal: AbortSignal.timeout(15_000),
+    }).catch(() => undefined)
+    // A staged revert that never commits leaves the session marked, so say so instead of reporting a clean-up.
+    if (!commit?.ok) {
+      console.warn(`[infinite] the failed resume ${targetId} was staged but not cleared (${commit?.status ?? "no answer"})`)
+      return false
+    }
+    console.info(`[infinite] cleared the failed resume ${targetId} from ${sessionID}`)
+    return true
+  } catch (error) {
+    console.warn(`[infinite] clearing the failed resume failed: ${error instanceof Error ? error.message : String(error)}`)
+    return false
+  }
 }
 
 /** Resumes a session after the IP changed. Synthetic input is hidden in the timeline, so no user "continue" appears. */

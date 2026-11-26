@@ -157,3 +157,22 @@ test("findTrailingBarrenResumeId reverts only barren continue/auto-resume retrie
     ]),
   ).toBeUndefined()
 })
+
+test("findTrailingBarrenResumeId never reverts from a user prompt and walks past nothing that is still streaming", () => {
+  // A user-typed "continue" that failed is the user's own turn; reverting it would delete what they wrote.
+  expect(
+    findTrailingBarrenResumeId([
+      { id: "c1", type: "user", text: "continue" },
+      { id: "a2", type: "assistant", content: [], error: { type: "provider.free-limit" } },
+      { id: "i1", type: "idle", outcome: "failed" },
+    ]),
+  ).toBeUndefined()
+
+  // No finish and no error means the turn is still streaming: it must not be reverted under the model.
+  expect(
+    findTrailingBarrenResumeId([
+      { id: "s1", type: "synthetic", text: "auto", metadata: { autoResume: true } },
+      { id: "a2", type: "assistant", content: [] },
+    ]),
+  ).toBeUndefined()
+})
