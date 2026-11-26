@@ -21,6 +21,7 @@ OpenCode Infinite is an independent project built around OpenCode. OpenCode, Dee
 - [Troubleshooting](#troubleshooting)
 - [Build from source](#build-from-source)
 - [Release notes](#release-notes)
+- [Credits](#credits)
 - [License](#license)
 
 ## Quick start
@@ -347,6 +348,10 @@ Use an isolated test profile. Do not point the test suite at a live OpenCode pro
 
 - Added **Stop** and a bounded network lock.
 - Bundled provider definitions and the first Providers UI.
+
+## Credits
+
+- **Richard-NDC** ([@Richard-NDC](https://gitlab.com/Richard-NDC)) — release **2.60.31**: the startup watchdog fix that removed the false "Timed out waiting for local server initialization", the background Tor/WARP startup, and the cleanup of trailing barren auto-resume retries (`!2`).
 
 ## License
 
