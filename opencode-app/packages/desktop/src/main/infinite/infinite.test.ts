@@ -5,7 +5,8 @@ import { expect, mock, test } from "bun:test"
 const electron = { app: { getPath: () => ".", once: () => undefined } }
 mock.module("electron", () => ({ ...electron, default: electron }))
 
-const { decide, forceUnlock, limitRetry, limitSession, lock, lockHolder } = await import("./infinite")
+const { decide, findTrailingBarrenResumeId, forceUnlock, limitRetry, limitSession, lock, lockHolder } =
+  await import("./infinite")
 
 const idle = { now: 100_000, last: 0, streak: 0, locked: false, pending: false }
 
@@ -97,4 +98,62 @@ test("a lock older than its limit is taken over instead of blocking the app", ()
     Date.now = real
     release?.()
   }
+})
+
+test("findTrailingBarrenResumeId reverts only barren continue/auto-resume retries without touching completed turns", () => {
+  expect(
+    findTrailingBarrenResumeId([
+      { id: "u1", type: "user", text: "audit codebase" },
+      {
+        id: "a1",
+        type: "assistant",
+        content: [{ type: "reasoning", text: "thinking" }, { type: "tool", name: "read" }],
+        tokens: { input: 1000, output: 120 },
+      },
+      { id: "i1", type: "idle", outcome: "succeeded" },
+    ]),
+  ).toBeUndefined()
+
+  expect(
+    findTrailingBarrenResumeId([
+      { id: "a1", type: "assistant", content: [{ type: "text", text: "ok" }], tokens: { output: 20 } },
+      { id: "s1", type: "synthetic", text: "auto", metadata: { autoResume: true } },
+      { id: "a2", type: "assistant", content: [{ type: "text", text: "partial" }], tokens: { output: 5 }, error: {} },
+      { id: "i1", type: "idle", outcome: "failed" },
+    ]),
+  ).toBeUndefined()
+
+  expect(
+    findTrailingBarrenResumeId([
+      { id: "c1", type: "user", text: "continue" },
+      { id: "a2", type: "assistant", content: [{ type: "tool", name: "bash" }] },
+      { id: "i1", type: "idle", outcome: "failed" },
+    ]),
+  ).toBeUndefined()
+
+  expect(
+    findTrailingBarrenResumeId([
+      { id: "a1", type: "assistant", content: [{ type: "text", text: "done" }], tokens: { output: 50 } },
+      { id: "i1", type: "idle", outcome: "succeeded" },
+      { id: "s1", type: "synthetic", text: "resume", metadata: { autoResume: true } },
+      { id: "a2", type: "assistant", content: [], error: { type: "provider.free-limit" } },
+      { id: "c2", type: "user", text: "continue" },
+      { id: "a3", type: "assistant", content: [], retry: { attempt: 1 } },
+      { id: "i2", type: "idle", outcome: "failed" },
+    ]),
+  ).toBe("s1")
+
+  expect(
+    findTrailingBarrenResumeId([
+      { id: "s0", type: "synthetic", text: "tool completion notification" },
+      { id: "a1", type: "assistant", content: [], error: {} },
+    ]),
+  ).toBeUndefined()
+
+  expect(
+    findTrailingBarrenResumeId([
+      { id: "u1", type: "user", text: "continue refactoring auth.ts" },
+      { id: "a1", type: "assistant", content: [], error: {} },
+    ]),
+  ).toBeUndefined()
 })

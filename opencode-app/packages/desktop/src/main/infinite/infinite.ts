@@ -558,9 +558,10 @@ async function trace() {
   return { ip: /^ip=(.+)$/m.exec(res.out)?.[1], loc: /^loc=(.+)$/m.exec(res.out)?.[1] }
 }
 
-/** Polls every 250 ms for up to 30 s, so the answer lands as soon as WARP is up. */
+/** Polls for up to 30 s wall-clock, so the answer lands as soon as WARP is up without exceeding the budget when traces stall. */
 async function waitProxy() {
-  for (let i = 0; i < 120; i++) {
+  const deadline = Date.now() + 30_000
+  while (Date.now() < deadline) {
     const found = await trace()
     if (found?.ip) return found
     await sleep(250)
@@ -837,7 +838,8 @@ async function bootTor(): Promise<Result> {
     tor.child.once("exit", () => (tor.child = undefined))
     app.once("will-quit", () => tor.child?.kill())
   }
-  for (let i = 0; i < 180; i++) {
+  const deadline = Date.now() + 90_000
+  while (Date.now() < deadline) {
     const ip = await torIp()
     if (ip) return { ok: true, ip, message: "Tor active" }
     await sleep(500)
@@ -997,20 +999,33 @@ async function pickProxy(): Promise<Result> {
 
 // --- public -------------------------------------------------------------------------------------------------------
 
-/** Kicks the current mode into shape before the background service starts behind it. */
+/** Kicks the current mode into shape before the background service starts behind it without blocking service boot. */
 export async function prepareMode() {
-  if (getMode() === "TOR") await startTor()
+  // Tor starts its local HTTP bridge synchronously before spawning tor.exe; run bootstrap in background so the local
+  // server is never delayed up to 90 s waiting for external Tor circuits.
+  if (getMode() === "TOR") {
+    autoStatus("starting Tor…")
+    void startTor()
+      .then(remember)
+      .then((result) => autoStatus(result.ok ? "Tor active" : result.message, true))
+      .catch(() => undefined)
+    return
+  }
   // Warming the pool in the background makes the first rotation instant instead of a full scan.
   if (getMode() === "PROXY") void refillPool()
   // The SOCKS bridge serves a stored entry, so it has to be listening before the service starts.
   if (getMode() === "SOCKS") startBridge(SOCKS_HTTP, () => parseSocks(load().socksCurrent ?? ""))
   const url = upstream()
   if (!url || (await reachable(url))) return
-  // WARP can be switched back on; the others were started above. connect() may move WARP from the client port to the
-  // built-in tunnel, so the reachability check has to read the upstream again instead of the old port.
-  if (getMode() === "WARP" && (await connect().catch(() => undefined))?.ok) {
-    const next = upstream()
-    if (next && (await reachable(next))) return
+  // WARP goes through proxyGate (`127.0.0.1:18120`), which holds outgoing traffic until the tunnel connects.
+  // Reconnecting WARP in the background avoids blocking local server startup for 30-70+ s.
+  if (getMode() === "WARP") {
+    autoStatus("connecting WARP…")
+    void connect()
+      .then(remember)
+      .then((result) => autoStatus(result.message, true))
+      .catch(() => undefined)
+    return
   }
   // Proxy never falls back to the real IP: the door holds requests while another proxy is picked from the list.
   if (getMode() === "PROXY") {
@@ -1551,12 +1566,118 @@ export async function sessionModel(sessionID: string) {
   return model?.providerID && model.id ? `${model.providerID}/${model.id}` : undefined
 }
 
+const AUTO_RESUME_TEXT =
+  "The free usage limit was hit. The IP has been changed and the limit is gone. Continue the previous request from where it stopped, without repeating completed work."
+
+function assistantHasOutput(raw: any, m: any): boolean {
+  const parts: any[] = Array.isArray(m?.content) ? m.content : Array.isArray(raw?.parts) ? raw.parts : []
+  const tokOut = Number(m?.tokens?.output ?? 0) + Number(m?.tokens?.reasoning ?? 0)
+  const hasContent = parts.some(
+    (p) =>
+      p &&
+      (p.type === "tool" ||
+        ((p.type === "text" || p.type === "reasoning") && String(p.text ?? "").trim().length > 0)),
+  )
+  const hasDirectText = String(m?.text ?? "").trim().length > 0
+  return tokOut > 0 || hasContent || hasDirectText
+}
+
+/** Finds the earliest trailing barren auto-resume/"continue" message ID that produced zero output tokens/content. */
+export function findTrailingBarrenResumeId(msgs: unknown[]): string | undefined {
+  let earliestBarrenId: string | undefined = undefined
+
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    const raw = msgs[i] as any
+    const m = raw?.info ?? raw
+    const mType = m?.type ?? m?.role
+    const rawText = String(m?.text ?? "").trim()
+    const mText = rawText.toLowerCase()
+
+    if (mType === "user") {
+      const hasExtras = Boolean(m?.files?.length || m?.agents?.length || m?.skills?.length)
+      if (mText === "continue" && !hasExtras && m?.id) {
+        earliestBarrenId = String(m.id)
+        continue
+      }
+      break
+    }
+
+    if (mType === "synthetic") {
+      const isAutoResume = Boolean(m?.metadata?.autoResume) || rawText === AUTO_RESUME_TEXT
+      if (isAutoResume && m?.id) {
+        earliestBarrenId = String(m.id)
+        continue
+      }
+      break
+    }
+
+    if (mType === "assistant") {
+      if (assistantHasOutput(raw, m)) break
+      const isEmptyFailedOrRetrying = Boolean(m?.error) || Boolean(m?.retry) || m?.finish === "error" || !m?.finish
+      if (isEmptyFailedOrRetrying) continue
+      break
+    }
+
+    if (mType === "idle") {
+      if (m?.outcome === "failed" || Boolean(m?.error)) continue
+      break
+    }
+
+    break
+  }
+
+  return earliestBarrenId
+}
+
+/** Reverts trailing barren resume/"continue" attempts (that produced zero output tokens) before sending another resume. */
+export async function cleanTrailingRetries(sessionID: string): Promise<boolean> {
+  try {
+    const sidecar = SidecarCredentials.get()
+    if (!sidecar || !sessionID) return false
+    const baseUrl = `${sidecar.url}/api/session/${encodeURIComponent(sessionID)}`
+    const auth = SidecarCredentials.authorization(sidecar, baseUrl)
+    const headers: Record<string, string> = {
+      "content-type": "application/json",
+      ...(auth ? { Authorization: auth } : {}),
+    }
+    const res = await fetch(`${baseUrl}/message?limit=100&order=desc`, {
+      headers,
+      signal: AbortSignal.timeout(15_000),
+    }).catch(() => undefined)
+    if (!res?.ok) return false
+    const json = (await res.json().catch(() => undefined)) as { data?: unknown[] } | unknown[] | undefined
+    const rawMsgs = Array.isArray(json) ? json : (json?.data ?? [])
+    if (!Array.isArray(rawMsgs) || !rawMsgs.length) return false
+
+    // order=desc is newest-first; reverse to chronological (oldest-first)
+    const targetId = findTrailingBarrenResumeId([...rawMsgs].reverse())
+    if (!targetId) return false
+
+    const stageRes = await fetch(`${baseUrl}/revert/stage`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ messageID: targetId, files: false }),
+      signal: AbortSignal.timeout(15_000),
+    }).catch(() => undefined)
+
+    if (stageRes?.ok) {
+      await fetch(`${baseUrl}/revert/commit`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({}),
+        signal: AbortSignal.timeout(15_000),
+      }).catch(() => undefined)
+      return true
+    }
+  } catch {}
+  return false
+}
+
 /** Resumes a session after the IP changed. Synthetic input is hidden in the timeline, so no user "continue" appears. */
 export async function resumeSession(sessionID: string) {
   if (!sessionID) return false
-  const text =
-    "The free usage limit was hit. The IP has been changed and the limit is gone. Continue the previous request from where it stopped, without repeating completed work."
   resumedAt.set(sessionID, Date.now())
+  await cleanTrailingRetries(sessionID).catch(() => undefined)
   // After a service restart the new one needs a moment before it accepts requests.
   for (let attempt = 0; attempt < 20; attempt++) {
     const sidecar = SidecarCredentials.get()
@@ -1566,7 +1687,7 @@ export async function resumeSession(sessionID: string) {
       ? await fetch(url, {
           method: "POST",
           headers: { "content-type": "application/json", ...(auth ? { Authorization: auth } : {}) },
-          body: JSON.stringify({ text, metadata: {} }),
+          body: JSON.stringify({ text: AUTO_RESUME_TEXT, metadata: { autoResume: true } }),
         }).catch(() => undefined)
       : undefined
     if (res?.ok) return true

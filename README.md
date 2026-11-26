@@ -2,7 +2,7 @@
 
 OpenCode Infinite keeps an OpenCode chat working when the free-tier allowance runs out. Instead of showing a visible `continue`, it changes the exit IP, checks the new route on a disposable session, and resumes the same conversation.
 
-**Latest release:** [v2.60.30](https://gitlab.com/jekooo/opencode-infinite/-/releases/permalink/latest) · **Desktop:** 2.2.31 · **License:** MIT
+**Latest release:** [v2.60.31](https://gitlab.com/jekooo/opencode-infinite/-/releases/permalink/latest) · **Desktop:** 2.2.32 · **License:** MIT
 
 OpenCode Infinite is an independent project built around OpenCode. OpenCode, DeepAI and OmniRoute are separate projects with their own terms.
 
@@ -35,11 +35,11 @@ Download from the [latest release](https://gitlab.com/jekooo/opencode-infinite/-
 
 ## Which file is for which system
 
-The Windows installer comes from the release tag **v2.60.30** and its desktop app reports **2.2.31** in **Settings › About**. The Linux and macOS packages, and both terminal launchers, are the ones published with **v2.60.28**: desktop **2.2.29**, launcher **linux-0.4.9**.
+The Windows installer comes from the release tag **v2.60.31** and its desktop app reports **2.2.32** in **Settings › About**. The Linux and macOS packages, and both terminal launchers, are the ones published with **v2.60.28**: desktop **2.2.29**, launcher **linux-0.4.9**.
 
 | System | File | What it is | Version |
 |---|---|---|---|
-| **Windows 10/11 x64** | [`OpenCode-Infinite-Desktop.exe`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite-desktop/2.60.30/OpenCode-Infinite-Desktop.exe) | Desktop app installer (recommended) | desktop **2.2.31** |
+| **Windows 10/11 x64** | [`OpenCode-Infinite-Desktop.exe`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite-desktop/2.60.31/OpenCode-Infinite-Desktop.exe) | Desktop app installer (recommended) | desktop **2.2.32** |
 | **Windows 10/11 x64** | [`OpenCode Infinite.bat`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.28/OpenCode-Infinite.bat) | Terminal launcher, one file | launcher **2.60.28** |
 | **Linux x64 (glibc)** | [`opencode-desktop-linux-x86_64.AppImage`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.28/opencode-desktop-linux-x86_64.AppImage) | Portable desktop app | desktop **2.2.29** |
 | **Debian / Ubuntu x64** | [`opencode-desktop-linux-amd64.deb`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.28/opencode-desktop-linux-amd64.deb) | Desktop app package | desktop **2.2.29** |
@@ -48,15 +48,15 @@ The Windows installer comes from the release tag **v2.60.30** and its desktop ap
 | **macOS 13+ Apple Silicon** | [`opencode-desktop-mac-arm64.app.tar`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.28/opencode-desktop-mac-arm64.app.tar) | Desktop app bundle | desktop **2.2.29** |
 | **macOS 13+ Intel** | [`opencode-desktop-mac-x64.app.tar`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.28/opencode-desktop-mac-x64.app.tar) | Desktop app bundle | desktop **2.2.29** |
 
-There is no Windows ARM64, Linux ARM64 or macOS terminal launcher in this release. The macOS desktop bundles are ad-hoc signed, not notarized; the Windows installer is not Authenticode-signed. The Windows installer is the only new file in **v2.60.30**; the Linux and macOS packages stay in **v2.60.28**.
+There is no Windows ARM64, Linux ARM64 or macOS terminal launcher in this release. The macOS desktop bundles are ad-hoc signed, not notarized; the Windows installer is not Authenticode-signed. The Windows installer is the only new file in **v2.60.31**; the Linux and macOS packages stay in **v2.60.28**.
 
 GitLab serves the `.bat` download as `OpenCode-Infinite.bat`; `SHA256SUMS` uses that same name.
 
-**Checksums:** [SHA256SUMS](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.30/SHA256SUMS) covers the Windows files; the Linux and macOS packages have their own [v2.60.28 SHA256SUMS](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.28/SHA256SUMS).
+**Checksums:** [SHA256SUMS](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.31/SHA256SUMS) covers the Windows files; the Linux and macOS packages have their own [v2.60.28 SHA256SUMS](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.28/SHA256SUMS).
 
 ## Desktop (recommended)
 
-Every desktop package contains the same app; only the installer format and the bundled native helpers differ. The Windows installer reports **2.2.31**; the Linux and macOS packages report **2.2.29** until they are rebuilt.
+Every desktop package contains the same app; only the installer format and the bundled native helpers differ. The Windows installer reports **2.2.32**; the Linux and macOS packages report **2.2.29** until they are rebuilt.
 
 ### Windows
 
@@ -201,7 +201,7 @@ Do not share `opencode.json`, `auth.json` or the WARP registration file: they co
 
 ## Verify downloads
 
-Each release has its own `SHA256SUMS`. The v2.60.30 file covers the Windows installer and `latest.yml`; the [v2.60.28 file](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.28/SHA256SUMS) covers both launchers and the Linux and macOS packages.
+Each release has its own `SHA256SUMS`. The v2.60.31 file covers the Windows installer and `latest.yml`; the [v2.60.28 file](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.28/SHA256SUMS) covers both launchers and the Linux and macOS packages.
 
 Linux and macOS:
 
@@ -300,6 +300,11 @@ bun test src/main
 Use an isolated test profile. Do not point the test suite at a live OpenCode profile.
 
 ## Release notes
+
+### 2.60.31 / desktop 2.2.32 (Windows)
+
+- Fixed `Timed out waiting for local server initialization` during startup: the renderer watchdog now honors `SIDECAR_TIMEOUT_MS` (300 s) when waiting for the local server instead of firing at 60 s, the 15 s IPC retry timer is no longer cleared by the startup phase timer, and `prepareMode` connects Tor and WARP in the background with wall-clock deadlines rather than blocking sidecar launch.
+- Auto-resume now cleans trailing barren `"continue"` / auto-resume retry turns only when zero output tokens or content were produced after them, preventing stacked empty retries without reverting completed work.
 
 ### 2.60.30 / desktop 2.2.31 (Windows)
 
