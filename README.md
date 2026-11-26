@@ -36,28 +36,28 @@ Download from the [latest release](https://gitlab.com/jekooo/opencode-infinite/-
 
 ## Which file is for which system
 
-The Windows installer comes from the release tag **v2.60.31** and its desktop app reports **2.2.32** in **Settings › About**. The Linux and macOS packages, and both terminal launchers, are the ones published with **v2.60.28**: desktop **2.2.29**, launcher **linux-0.4.9**.
+The release tag **v2.60.31** is the release line, and every desktop package in it reports **2.2.32** in **Settings › About**: Windows, Linux and macOS were rebuilt together from the same tree. The terminal launchers keep their own versions (launcher **2.60.28** on Windows, **linux-0.4.9** on Linux) because their code did not change, and they are published in the v2.60.31 package so every download link points at one release.
 
 | System | File | What it is | Version |
 |---|---|---|---|
 | **Windows 10/11 x64** | [`OpenCode-Infinite-Desktop.exe`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite-desktop/2.60.31/OpenCode-Infinite-Desktop.exe) | Desktop app installer (recommended) | desktop **2.2.32** |
-| **Windows 10/11 x64** | [`OpenCode Infinite.bat`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.28/OpenCode-Infinite.bat) | Terminal launcher, one file | launcher **2.60.28** |
-| **Linux x64 (glibc)** | [`opencode-desktop-linux-x86_64.AppImage`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.28/opencode-desktop-linux-x86_64.AppImage) | Portable desktop app | desktop **2.2.29** |
-| **Debian / Ubuntu x64** | [`opencode-desktop-linux-amd64.deb`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.28/opencode-desktop-linux-amd64.deb) | Desktop app package | desktop **2.2.29** |
-| **Fedora / RHEL x64** | [`opencode-desktop-linux-x86_64.rpm`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.28/opencode-desktop-linux-x86_64.rpm) | Desktop app package | desktop **2.2.29** |
-| **Linux x64** | [`opencode-infinite.sh`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.28/opencode-infinite.sh) | Terminal launcher | **linux-0.4.9** |
-| **macOS 13+ Apple Silicon** | [`opencode-desktop-mac-arm64.app.tar`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.28/opencode-desktop-mac-arm64.app.tar) | Desktop app bundle | desktop **2.2.29** |
-| **macOS 13+ Intel** | [`opencode-desktop-mac-x64.app.tar`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.28/opencode-desktop-mac-x64.app.tar) | Desktop app bundle | desktop **2.2.29** |
+| **Windows 10/11 x64** | [`OpenCode Infinite.bat`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.31/OpenCode-Infinite.bat) | Terminal launcher, one file | launcher **2.60.28** |
+| **Linux x64 (glibc)** | [`opencode-desktop-linux-x86_64.AppImage`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.31/opencode-desktop-linux-x86_64.AppImage) | Portable desktop app | desktop **2.2.32** |
+| **Debian / Ubuntu x64** | [`opencode-desktop-linux-amd64.deb`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.31/opencode-desktop-linux-amd64.deb) | Desktop app package | desktop **2.2.32** |
+| **Fedora / RHEL x64** | [`opencode-desktop-linux-x86_64.rpm`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.31/opencode-desktop-linux-x86_64.rpm) | Desktop app package | desktop **2.2.32** |
+| **Linux x64** | [`opencode-infinite.sh`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.31/opencode-infinite.sh) | Terminal launcher | **linux-0.4.9** |
+| **macOS 13+ Apple Silicon** | [`opencode-desktop-mac-arm64.app.tar`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.31/opencode-desktop-mac-arm64.app.tar) | Desktop app bundle | desktop **2.2.32** |
+| **macOS 13+ Intel** | [`opencode-desktop-mac-x64.app.tar`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.31/opencode-desktop-mac-x64.app.tar) | Desktop app bundle | desktop **2.2.32** |
 
-There is no Windows ARM64, Linux ARM64 or macOS terminal launcher in this release. The macOS desktop bundles are ad-hoc signed, not notarized; the Windows installer is not Authenticode-signed. The Windows installer is the only new file in **v2.60.31**; the Linux and macOS packages stay in **v2.60.28**.
+There is no Windows ARM64, Linux ARM64 or macOS terminal launcher in this release. The macOS desktop bundles are ad-hoc signed, not notarized; the Windows installer is not Authenticode-signed. Every file in **v2.60.31** was built from the same commit, so all desktop packages carry the same fix.
 
-GitLab serves the `.bat` download as `OpenCode-Infinite.bat`; `SHA256SUMS` uses that same name.
+GitLab serves the `.bat` download as `OpenCode-Infinite.bat`. `SHA256SUMS` lists it under both that name and `OpenCode Infinite.bat`, the name the launcher's self-update reads from the repository.
 
-**Checksums:** [SHA256SUMS](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.31/SHA256SUMS) covers the Windows files; the Linux and macOS packages have their own [v2.60.28 SHA256SUMS](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.28/SHA256SUMS).
+**Checksums:** [SHA256SUMS](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.31/SHA256SUMS) covers every file in this release, including `latest.yml`.
 
 ## Desktop (recommended)
 
-Every desktop package contains the same app; only the installer format and the bundled native helpers differ. The Windows installer reports **2.2.32**; the Linux and macOS packages report **2.2.29** until they are rebuilt.
+Every desktop package contains the same app; only the installer format and the bundled native helpers differ. All of them report **2.2.32**.
 
 ### Windows
 
@@ -124,7 +124,7 @@ Windows quick start:
 
 ```powershell
 $d = [Environment]::GetFolderPath('Desktop')
-iwr 'https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.28/OpenCode-Infinite.bat' -UseBasicParsing -OutFile "$d\OpenCode-Infinite.bat"
+iwr 'https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.31/OpenCode-Infinite.bat' -UseBasicParsing -OutFile "$d\OpenCode-Infinite.bat"
 & "$d\OpenCode-Infinite.bat"
 ```
 
@@ -132,7 +132,7 @@ Linux quick start:
 
 ```bash
 mkdir -p ~/.local/share/opencode-infinite
-curl -fsSL 'https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.28/opencode-infinite.sh' \
+curl -fsSL 'https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.31/opencode-infinite.sh' \
   -o ~/.local/share/opencode-infinite/opencode-infinite.sh
 bash ~/.local/share/opencode-infinite/opencode-infinite.sh
 ```
@@ -202,7 +202,7 @@ Do not share `opencode.json`, `auth.json` or the WARP registration file: they co
 
 ## Verify downloads
 
-Each release has its own `SHA256SUMS`. The v2.60.31 file covers the Windows installer and `latest.yml`; the [v2.60.28 file](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.28/SHA256SUMS) covers both launchers and the Linux and macOS packages.
+Each release has its own `SHA256SUMS`. The [v2.60.31 file](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.31/SHA256SUMS) covers every file of the release: both launchers, the Linux and macOS packages, the Windows installer and `latest.yml`.
 
 Linux and macOS:
 
@@ -302,10 +302,12 @@ Use an isolated test profile. Do not point the test suite at a live OpenCode pro
 
 ## Release notes
 
-### 2.60.31 / desktop 2.2.32 (Windows)
+### 2.60.31 / desktop 2.2.32 (Windows, Linux, macOS)
 
 - Fixed `Timed out waiting for local server initialization` during startup: the renderer watchdog now honors `SIDECAR_TIMEOUT_MS` (300 s) when waiting for the local server instead of firing at 60 s, the 15 s IPC retry timer is no longer cleared by the startup phase timer, and `prepareMode` connects Tor and WARP in the background with wall-clock deadlines rather than blocking sidecar launch.
 - Auto-resume now cleans trailing barren `"continue"` / auto-resume retry turns only when zero output tokens or content were produced after them, preventing stacked empty retries without reverting completed work.
+- Windows, Linux and macOS are all rebuilt at **2.2.32**, so the release page no longer mixes desktop versions.
+- Credit: the startup watchdog fix, the background Tor/WARP startup and the trailing-retry cleanup came from [!2](https://gitlab.com/jekooo/opencode-infinite/-/merge_requests/2) by **Richard-NDC**.
 
 ### 2.60.30 / desktop 2.2.31 (Windows)
 
