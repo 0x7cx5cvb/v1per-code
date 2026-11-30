@@ -488,7 +488,7 @@ pub fn spawn_boot(
 pub fn spawn_set_mode(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>, choice: String) {
     infinite_core::watch::runtime().spawn(async move {
         if choice == "AUTO" {
-            let warp = infinite_core::engine::set_mode("WARP".into()).await.unwrap_or(Value::Null);
+            let warp = infinite_core::engine::switch_mode("WARP".into()).await.unwrap_or(Value::Null);
             if warp["ok"].as_bool() == Some(true) {
                 let ip = warp["ip"].as_str().unwrap_or("").to_string();
                 let message = warp["message"].as_str().unwrap_or("Auto: connected through WARP.").to_string();
@@ -508,7 +508,7 @@ pub fn spawn_set_mode(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>, choice:
                 );
                 return;
             }
-            let direct = infinite_core::engine::set_mode("NONE".into()).await.unwrap_or(Value::Null);
+            let direct = infinite_core::engine::switch_mode("NONE".into()).await.unwrap_or(Value::Null);
             let ok = direct["ok"].as_bool().unwrap_or(true);
             let ip = direct["ip"].as_str().unwrap_or("").to_string();
             let history = append_history("NONE", ok, &ip);
@@ -531,7 +531,10 @@ pub fn spawn_set_mode(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>, choice:
             return;
         }
 
-        let res = infinite_core::engine::set_mode(choice.clone()).await;
+        // Every button goes through the same switch: leave the old mode, connect, answer. A plain
+        // `set_mode` only saved the name and never started a tunnel, so the mode changed on screen
+        // and nothing was connected.
+        let res = infinite_core::engine::switch_mode(choice.clone()).await;
         let current = infinite_core::engine::get_mode()
             .ok()
             .and_then(|v| v.as_str().map(ToOwned::to_owned))
@@ -625,7 +628,7 @@ pub fn spawn_rotate(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>, mode: Str
 pub fn spawn_fix_connection(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>) {
     infinite_core::watch::runtime().spawn(async move {
         for candidate in ["WARP", "TOR", "PROXY", "NONE"] {
-            if let Ok(v) = infinite_core::engine::set_mode(candidate.into()).await
+            if let Ok(v) = infinite_core::engine::switch_mode(candidate.into()).await
                 && v["ok"].as_bool() == Some(true)
             {
                 let ip = v["ip"].as_str().unwrap_or("").to_string();
@@ -975,7 +978,7 @@ pub fn spawn_use_free_list(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>) {
             .and_then(|v| v.as_str().map(|s| s == "PROXY"))
             .unwrap_or(false);
         if ok && active_proxy {
-            let _ = infinite_core::engine::set_mode("PROXY".into()).await;
+            let _ = infinite_core::engine::switch_mode("PROXY".into()).await;
         }
         send_wake(
             &tx,
