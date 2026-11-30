@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 use super::net::{drop_tunnels, on_path, parse_trace_field, run_clean_async, spawn_socks_bridge};
+use super::warp::kill_lingering;
 use super::{
     LISTS, SOCKS_HTTP, TOR_CONTROL, TOR_HTTP, TOR_SOCKS, fetch_list, format_socks, is_burned,
     load_saved, now_ms, parse_socks, pinned, proxy_key, save_saved, st, state_dir, user_data_dir,
@@ -107,7 +108,31 @@ pub(super) async fn start_tor() -> Value {
             },
             None => true,
         });
+    if !need_spawn {
+        // Warm Tor: the daemon survived the switch away and its SOCKS port answers. Coming back
+        // costs a connect() instead of another bootstrap, so there is no reason to probe the
+        // network again to say "active".
+        let warm = tokio::net::TcpStream::connect(("127.0.0.1", TOR_SOCKS))
+            .await
+            .is_ok();
+        if warm {
+            let ip = st()
+                .lock()
+                .ok()
+                .and_then(|g| g.known.get("TOR").cloned())
+                .unwrap_or_default();
+            return serde_json::json!({ "ok": true, "ip": ip, "message": "Tor active", "cached": true });
+        }
+    }
     if need_spawn {
+        // A `tor.exe` from an earlier run (or from a harness) can still hold the SOCKS port. Our own
+        // Tor would exit on bind and "Tor active" would then come from a process this app does not
+        // own, so clear the port first.
+        let _ = tokio::task::spawn_blocking(|| {
+            kill_lingering(TOR_SOCKS);
+            kill_lingering(TOR_CONTROL);
+        })
+        .await;
         let exe = tor_exe();
         if !Path::new(&exe).exists() {
             let msg = if cfg!(target_os = "windows") {
@@ -165,6 +190,25 @@ pub(super) async fn start_tor() -> Value {
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
     serde_json::json!({ "ok": false, "message": "Tor did not finish connecting in 90 s." })
+}
+
+/// Stops the Tor this app started, and any Tor a `tor.exe` from an earlier run left holding the
+/// SOCKS port. Used when the user disconnects (mode NONE): switching between tunnels keeps Tor warm
+/// on purpose, so coming back does not pay for another bootstrap.
+pub(super) async fn stop_tor() {
+    let child = st().lock().ok().and_then(|mut g| g.tor_child.take());
+    tokio::task::spawn_blocking(move || {
+        if let Some(mut c) = child
+            && c.try_wait().ok().flatten().is_none()
+        {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+        kill_lingering(TOR_SOCKS);
+        kill_lingering(TOR_CONTROL);
+    })
+    .await
+    .ok();
 }
 
 pub(super) async fn rotate_tor() -> Value {

@@ -11,7 +11,7 @@ mod warp;
 use crate::js_shim as js;
 use net::{
     drop_gate_tunnels, ensure_proxy_gate_for_mode, native_dir, parse_trace_field, reachable,
-    run_clean_async, spawn_proxy_gate, spawn_socks_bridge,
+    run_clean_async, spawn_proxy_gate, spawn_socks_bridge, stop_socks_bridge,
 };
 use probe::{
     clean_trailing_retries as clean_trailing_retries_impl, cleanup_probe_sessions_impl,
@@ -22,11 +22,12 @@ use std::collections::{HashMap, HashSet};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::Child;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tor_proxy::{
     pick_proxy, proxy_works, refill_pool, rotate_proxy, rotate_socks, rotate_tor, rotate_vpn,
-    start_tor,
+    start_tor, stop_tor,
 };
 use warp::{connect_warp, rotate_warp, warp_direct_stop, warp_proxy};
 
@@ -911,9 +912,179 @@ pub async fn apply_mode(next: String) -> Result<Value, String> {
             }
         }
         "MULLVAD" | "WINDSCRIBE" => remember_result(rotate_vpn(&next).await?),
+        "NONE" => {
+            disconnect_tunnels().await;
+            serde_json::json!({ "ok": true, "message": "No proxy (NONE)." })
+        }
         _ => serde_json::json!({ "ok": true, "message": "No proxy (NONE)." }),
     };
     Ok(res)
+}
+
+/// Is anything the engine starts still holding a port? Used to decide whether a click on NONE
+/// really has nothing to do, and to find tunnels a crashed run left behind.
+async fn tunnels_listening() -> bool {
+    tokio::task::spawn_blocking(|| local_listening(TOR_SOCKS) || local_listening(WARP_DIRECT_PORT))
+        .await
+        .unwrap_or(false)
+}
+
+/// Disconnecting means all of it: the Tor daemon kept warm for fast switching, the WARP tunnel, and
+/// the proxy gate that sits in front of them. Leaving NONE stale was how a `tor.exe` outlived the
+/// mode it belonged to and kept answering on 19050 for the next mode that wanted it.
+async fn disconnect_tunnels() {
+    if local_listening(TOR_SOCKS) || local_listening(TOR_CONTROL) {
+        stop_tor().await;
+    }
+    if local_listening(WARP_DIRECT_PORT) || st().lock().is_ok_and(|g| g.warp_child.is_some()) {
+        if let Ok(mut g) = st().lock() {
+            g.warp_tunnel = false;
+        }
+        warp_direct_stop().await;
+    }
+    stop_socks_bridge(TOR_HTTP);
+    stop_socks_bridge(SOCKS_HTTP);
+    drop_gate_tunnels();
+}
+
+/// What a click on a mode button costs, given where the app already is.
+#[derive(Debug, PartialEq, Eq)]
+pub(self) enum SwitchPlan {
+    /// Same mode and its tunnel answers: answer from state, touch nothing on the network.
+    Noop,
+    /// Same mode, nothing answers: the tunnel died under us, connect again.
+    Retry,
+    /// Different mode: tear the old one down, then connect the new one.
+    Move,
+}
+
+pub(self) fn plan_switch(previous: &str, next: &str, live: bool) -> SwitchPlan {
+    if previous != next {
+        return SwitchPlan::Move;
+    }
+    // NONE has nothing to connect; a live tunnel makes every other repeat a no-op.
+    if next == "NONE" || live {
+        SwitchPlan::Noop
+    } else {
+        SwitchPlan::Retry
+    }
+}
+
+/// The local port a mode answers on, when it has one. Remote modes (PROXY, the VPN clients) have
+/// nothing local to probe, so a repeat click re-runs their switch and lets them answer for themselves.
+pub(self) fn mode_port(mode: &str) -> Option<u16> {
+    match mode {
+        "WARP" => Some(WARP_DIRECT_PORT),
+        "TOR" => Some(TOR_SOCKS),
+        "SOCKS" => Some(SOCKS_HTTP),
+        _ => None,
+    }
+}
+
+fn local_listening(port: u16) -> bool {
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    TcpStream::connect_timeout(&addr, Duration::from_millis(150)).is_ok()
+}
+
+async fn mode_live(mode: &str) -> bool {
+    match mode_port(mode) {
+        Some(port) => tokio::task::spawn_blocking(move || local_listening(port))
+            .await
+            .unwrap_or(false),
+        None => false,
+    }
+}
+
+static SWITCH_LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+static SWITCH_EPOCH: OnceLock<AtomicU64> = OnceLock::new();
+
+fn switch_lock() -> &'static tokio::sync::Mutex<()> {
+    SWITCH_LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+}
+
+fn switch_epoch() -> &'static AtomicU64 {
+    SWITCH_EPOCH.get_or_init(|| AtomicU64::new(0))
+}
+
+fn next_switch_ticket() -> u64 {
+    switch_epoch().fetch_add(1, Ordering::SeqCst) + 1
+}
+
+fn switch_ticket() -> u64 {
+    switch_epoch().load(Ordering::SeqCst)
+}
+
+fn superseded() -> Value {
+    serde_json::json!({
+        "ok": false,
+        "superseded": true,
+        "message": "superseded by a newer switch",
+    })
+}
+
+/// The mode's own answer when nothing has to happen: no network, no spawn, no probe.
+fn local_status(mode: &str) -> Value {
+    if mode == "NONE" {
+        return serde_json::json!({ "ok": true, "message": "No proxy (NONE)." });
+    }
+    let ip = st()
+        .lock()
+        .ok()
+        .and_then(|g| g.known.get(mode).cloned())
+        .unwrap_or_default();
+    serde_json::json!({
+        "ok": true,
+        "ip": ip,
+        "cached": true,
+        "message": format!("{mode} already active"),
+    })
+}
+
+/// The whole click: leave the old mode, connect the new one, say what happened.
+///
+/// Port of Electron's `setModeFlow` (`ipc-handlers/infinite.ts:93`): `leaveMode` then `applyMode`.
+/// Safe to call on every click — the app and the sidecar both go through here:
+///
+/// * same mode, tunnel alive → answers immediately from state (0 network work);
+/// * same mode, tunnel dead → connects again;
+/// * different mode → stops what the old mode started, then connects;
+/// * clicked twice quickly → the newest click wins, the stale one returns `superseded` instead of
+///   opening a second tunnel on the port the new mode needs.
+pub async fn switch_mode(next: String) -> Result<Value, String> {
+    let started = Instant::now();
+    let next = next.trim().to_ascii_uppercase();
+    let mode = if next.is_empty() { "NONE".to_string() } else { next };
+
+    let ticket = next_switch_ticket();
+    let _guard = switch_lock().lock().await;
+    // While this click waited for the previous tunnel, the user may have asked for another mode.
+    if switch_ticket() != ticket {
+        return Ok(superseded());
+    }
+
+    let previous = load_saved().mode;
+    // For NONE, "live" is the opposite question: is there anything left to put down?
+    let settled = if mode == "NONE" {
+        !tunnels_listening().await
+    } else {
+        mode_live(&mode).await
+    };
+    let plan = plan_switch(&previous, &mode, settled);
+    let mut value = match plan {
+        SwitchPlan::Noop => local_status(&mode),
+        SwitchPlan::Retry => remember_result(apply_mode(mode.clone()).await?),
+        SwitchPlan::Move => {
+            leave_mode(previous.clone(), mode.clone()).await?;
+            remember_result(apply_mode(mode.clone()).await?)
+        }
+    };
+
+    if switch_ticket() != ticket {
+        return Ok(superseded());
+    }
+    value["mode"] = Value::String(mode);
+    value["ms"] = serde_json::json!(started.elapsed().as_millis() as u64);
+    Ok(value)
 }
 
 /// Port of `leaveMode` (`infinite.ts:1174`).
@@ -926,6 +1097,12 @@ pub async fn leave_mode(previous: String, next: String) -> Result<Value, String>
             g.warp_tunnel = false;
         }
         warp_direct_stop().await;
+    } else if previous == "TOR" {
+        // Tor is worth keeping warm across a switch to another tunnel: coming back is instant
+        // instead of a fresh 7 second bootstrap. Going to NONE is a disconnect, so it dies.
+        if next == "NONE" {
+            stop_tor().await;
+        }
     } else if previous == "ROUTE64" {
         let ps = "Start-Process -FilePath 'C:\\Program Files\\WireGuard\\wireguard.exe' -ArgumentList '/uninstalltunnelservice','route64' -Verb RunAs -Wait";
         let _ = run_clean_async("powershell", &["-NoProfile", "-Command", ps], 120_000).await;
@@ -1343,9 +1520,30 @@ pub async fn clean_trailing_retries(session_id: String) -> Result<Value, String>
 #[cfg(test)]
 mod tests {
     use super::{
-        burned_expired, decide, find_trailing_barren_resume_id, limit_retry, limit_session, lock,
-        lock_holder, parse_socks, unlock_epoch,
+        SwitchPlan, burned_expired, decide, find_trailing_barren_resume_id, limit_retry,
+        limit_session, lock, lock_holder, mode_port, parse_socks, plan_switch, unlock_epoch,
     };
+
+    #[test]
+    fn a_click_costs_only_what_it_has_to() {
+        // Same mode, tunnel answering: nothing to do.
+        assert_eq!(plan_switch("TOR", "TOR", true), SwitchPlan::Noop);
+        assert_eq!(plan_switch("WARP", "WARP", true), SwitchPlan::Noop);
+        assert_eq!(plan_switch("NONE", "NONE", false), SwitchPlan::Noop);
+        // Same mode, nothing listening: the tunnel died, connect again.
+        assert_eq!(plan_switch("TOR", "TOR", false), SwitchPlan::Retry);
+        assert_eq!(plan_switch("WARP", "WARP", false), SwitchPlan::Retry);
+        // A different mode always tears the old one down first.
+        assert_eq!(plan_switch("TOR", "WARP", true), SwitchPlan::Move);
+        assert_eq!(plan_switch("WARP", "NONE", true), SwitchPlan::Move);
+        // Local ports are the ones the engine binds; remote modes have none to probe.
+        assert_eq!(mode_port("WARP"), Some(super::WARP_DIRECT_PORT));
+        assert_eq!(mode_port("TOR"), Some(super::TOR_SOCKS));
+        assert_eq!(mode_port("SOCKS"), Some(super::SOCKS_HTTP));
+        assert_eq!(mode_port("PROXY"), None);
+        assert_eq!(mode_port("MULLVAD"), None);
+        assert_eq!(mode_port("NONE"), None);
+    }
 
     #[test]
     fn core_pure_functions_match_contract() {

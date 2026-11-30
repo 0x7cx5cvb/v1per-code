@@ -97,7 +97,7 @@ fn iso_now() -> String {
     format!("{yr:04}-{mo:02}-{d:02}T{h:02}:{m:02}:{s:02}.000Z")
 }
 
-fn kill_lingering(port: u16) {
+pub(super) fn kill_lingering(port: u16) {
     if cfg!(target_os = "windows") {
         let mut cmd = Command::new("netstat");
         cmd.args(["-ano", "-p", "tcp"]);

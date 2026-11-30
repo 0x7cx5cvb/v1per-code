@@ -258,6 +258,9 @@ fn handle_gate_client(mut client: TcpStream) {
     }
 }
 
+/// Lists the bridge as running and starts its accept loop. The loop polls the registry instead of
+/// blocking in `incoming()`: that is what lets `stop_socks_bridge` actually close the port when the
+/// user disconnects, instead of leaving 18118 listening for the rest of the app's life.
 pub(super) fn spawn_socks_bridge(local_port: u16, is_tor: bool) {
     {
         let Ok(mut g) = st().lock() else { return };
@@ -269,12 +272,43 @@ pub(super) fn spawn_socks_bridge(local_port: u16, is_tor: bool) {
     }
     std::thread::spawn(move || {
         let Ok(listener) = TcpListener::bind(("127.0.0.1", local_port)) else {
+            if let Ok(mut g) = st().lock() {
+                g.bridges.remove(&local_port);
+            }
             return;
         };
-        for client in listener.incoming().flatten() {
-            std::thread::spawn(move || handle_socks_client(client, local_port, is_tor));
+        let _ = listener.set_nonblocking(true);
+        loop {
+            let running = st()
+                .lock()
+                .map(|g| g.bridges.contains(&local_port))
+                .unwrap_or(false);
+            if !running {
+                break;
+            }
+            match listener.accept() {
+                Ok((client, _)) => {
+                    let _ = client.set_nonblocking(false);
+                    std::thread::spawn(move || handle_socks_client(client, local_port, is_tor));
+                }
+                Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(_) => break,
+            }
+        }
+        if let Ok(mut g) = st().lock() {
+            g.bridges.remove(&local_port);
         }
     });
+}
+
+/// Stops a bridge and closes its port. Wakes on the next poll (<= 5 ms).
+pub(super) fn stop_socks_bridge(port: u16) {
+    if let Ok(mut g) = st().lock() {
+        g.bridges.remove(&port);
+    }
+    drop_tunnels(port);
 }
 
 fn handle_socks_client(mut client: TcpStream, local_port: u16, is_tor: bool) {
