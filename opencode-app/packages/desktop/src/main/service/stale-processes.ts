@@ -12,22 +12,26 @@ const run = promisify(execFile)
 
 const CLI_NAMES = ["opencode-cli.exe", "opencode-cli", "opencode.exe", "opencode"]
 
-/** True for a CLI binary this project could have started, wherever it lives, and false for anything else. */
-export function isStaleCliPath(value: string | undefined, own: string | undefined = process.execPath) {
+const normalize = (value: string) => value.replace(/\\/g, "/").toLowerCase()
+
+/**
+ * True for a CLI binary this app could have started, and false for anything else — including the same file name
+ * under another application's data directory. The path decides twice: the name has to be a CLI name, and the
+ * directory has to belong to this app. A sibling build (Rune stages `%APPDATA%\\rune-opencode\\cli\\…`) holds the
+ * exact same `opencode-cli.exe`; matching on the name alone stops a service that is serving a running window.
+ */
+export function isStaleCliPath(value: string | undefined, own: string | undefined = process.execPath, roots: readonly string[] = []) {
   if (!value) return false
-  const normalized = value.replace(/\\/g, "/").toLowerCase()
-  if (own && normalized === own.replace(/\\/g, "/").toLowerCase()) return false
+  const normalized = normalize(value)
+  if (own && normalized === normalize(own)) return false
 
   const name = normalized.split("/").at(-1) ?? ""
   if (!CLI_NAMES.includes(name)) return false
 
-  // The desktop app ships `resources/opencode-cli.exe` and stages copies under `cli/` and `cli-download/`.
-  return (
-    normalized.includes("/resources/opencode-cli") ||
-    normalized.includes("/cli/") ||
-    normalized.includes("/cli-download/") ||
-    normalized.includes("/.opencode/")
-  )
+  return roots.some((root) => {
+    const base = normalize(root).replace(/\/+$/, "")
+    return base.length > 0 && normalized.startsWith(base + "/")
+  })
 }
 
 /** The failures a leftover process produces: the port is taken or the database file is held open. */
@@ -81,8 +85,8 @@ export const list = (platform: NodeJS.Platform = process.platform) =>
     catch: (error) => new Error(`could not list processes: ${String(error)}`),
   })
 
-export function stale(processes: readonly Found[], own: string | undefined = process.execPath) {
-  return processes.filter((entry) => entry.pid !== process.pid && isStaleCliPath(entry.path, own))
+export function stale(processes: readonly Found[], own: string | undefined = process.execPath, roots: readonly string[] = []) {
+  return processes.filter((entry) => entry.pid !== process.pid && isStaleCliPath(entry.path, own, roots))
 }
 
 const kill = (pid: number) =>
@@ -98,7 +102,7 @@ const kill = (pid: number) =>
  * Kills the CLIs an earlier run left behind. Returns the pids it stopped so the log says what happened; a process
  * that refuses to die is reported and skipped instead of failing the start.
  */
-export const recover = Effect.fn("StaleProcesses.recover")(function* () {
+export const recover = Effect.fn("StaleProcesses.recover")(function* (roots: readonly string[], own: string | undefined = process.execPath) {
   const all = yield* list().pipe(
     Effect.catch((error) =>
       Effect.gen(function* () {
@@ -109,7 +113,7 @@ export const recover = Effect.fn("StaleProcesses.recover")(function* () {
   )
   if (!all) return []
 
-  const found = stale(all)
+  const found = stale(all, own, roots)
   if (found.length === 0) return []
 
   yield* Effect.logWarning("stale CLIs found, stopping them", { pids: found.map((entry) => entry.pid) })

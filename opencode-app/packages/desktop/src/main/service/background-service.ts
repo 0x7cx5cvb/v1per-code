@@ -15,6 +15,7 @@ import { SidecarCredentials } from "./sidecar-credentials"
 import { takeSidecarProbe } from "./sidecar-probe"
 import { DatabaseRecovery } from "./database-recovery"
 import { StaleProcesses } from "./stale-processes"
+import { staleRoots } from "./stale-roots"
 
 export * as BackgroundService from "./background-service"
 
@@ -68,7 +69,7 @@ const ensure = Effect.fn("BackgroundService.ensure")(function* (mode: Background
   // A service left by the previous run can hold the port or a registration that points at a dead pid. The app then
   // starts contenders that exit cleanly and the chat never reconnects; clear them once, before the first ensure.
   if (mode === "initial") {
-    const stopped = yield* StaleProcesses.recover().pipe(Effect.catch(() => Effect.succeed([])))
+    const stopped = yield* StaleProcesses.recover(staleRoots()).pipe(Effect.catch(() => Effect.succeed([])))
     if (stopped.length) yield* Effect.logInfo("stopped leftover CLIs before starting", { pids: stopped })
   }
 
@@ -119,7 +120,7 @@ const ensure = Effect.fn("BackgroundService.ensure")(function* (mode: Background
 
       return Effect.gen(function* () {
         yield* Effect.logWarning("background service could not start, checking for a leftover CLI", { message })
-        const stopped = yield* StaleProcesses.recover()
+        const stopped = yield* StaleProcesses.recover(staleRoots())
         if (stopped.length === 0) return yield* Effect.fail(error)
 
         yield* Effect.logInfo("retrying the background service after stopping a leftover CLI", { pids: stopped })
