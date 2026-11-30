@@ -42,6 +42,8 @@ test("startup installs both provider definitions without keys or a singular prov
   expect(config.providers.deepai.headers["api-key"]).toBeUndefined()
   expect(config.providers.deepai.headers["X-DeepAI-Code-Machine"]).toMatch(/^[0-9a-f]{64}$/)
   expect(config.providers.omniroute.name).toBe("OmniRoute")
+  expect(config.providers.deepai.models).toEqual({})
+  expect(config.providers.omniroute.models).toEqual({})
   expect(await providerStatus()).toEqual({
     deepai: true,
     deepaiKey: false,
@@ -58,7 +60,37 @@ test("a second startup leaves the user's provider settings alone", async () => {
   expect(read()).toEqual(before)
 })
 
-test("saving adds the keys to the plural providers map and keeps the shipped model lists", async () => {
+test("startup clears a shipped catalog from a provider that still has no key", async () => {
+  writeFileSync(
+    file,
+    JSON.stringify(
+      {
+        providers: {
+          deepai: {
+            name: "DeepAI",
+            settings: { baseURL: "https://api.deepai.org/deepai_code" },
+            models: { one: { name: "One" } },
+          },
+          omniroute: {
+            name: "OmniRoute",
+            settings: { baseURL: "https://old.example/v1" },
+            models: { two: { name: "Two" } },
+          },
+        },
+      },
+      null,
+      2,
+    ),
+    "utf8",
+  )
+  expect((await ensureProviders()).added).toEqual([])
+  const config = read()
+  expect(config.providers.deepai.models).toEqual({})
+  expect(config.providers.omniroute.models).toEqual({})
+  expect(config.providers.omniroute.settings.baseURL).toBe("https://old.example/v1")
+})
+
+test("saving adds the keys and restores DeepAI's catalog; OmniRoute waits for a live list", async () => {
   const saved = await saveProviders({
     deepaiKey: "deepai-key",
     omnirouteUrl: "https://gateway.example/v1/",
@@ -72,7 +104,7 @@ test("saving adds the keys to the plural providers map and keeps the shipped mod
   expect(config.providers.deepai.models.one.name).toBe("One")
   expect(config.providers.omniroute.settings.baseURL).toBe("https://gateway.example/v1")
   expect(config.providers.omniroute.settings.apiKey).toBe("omni-key")
-  expect(config.providers.omniroute.models.two.name).toBe("Two")
+  expect(config.providers.omniroute.models).toEqual({})
   expect(await providerStatus()).toEqual({
     deepai: true,
     deepaiKey: true,

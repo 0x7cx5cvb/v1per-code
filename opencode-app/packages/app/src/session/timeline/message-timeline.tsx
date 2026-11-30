@@ -37,6 +37,7 @@ import {
 } from "../session-identity-header"
 import { SessionHeaderSpacer } from "@/session/header/session-header"
 import { SessionHeaderGap } from "@/session/header/drag-area"
+import { SessionInfiniteTokens } from "@/session/header/infinite-tokens"
 import { SessionWorkingIndicator } from "@/session/header/session-working-indicator"
 
 type BlockingTask = { type: "shell" | "subagent"; partID: string; id?: string; label?: string }
@@ -493,9 +494,14 @@ function MessageTimelineView(
               }
               actions={(fit) => (
                 <Show when={sessionID()} keyed>
-                  {(_id) => (
+                  {(id) => (
                     <>
                       {props.search}
+                      <SessionInfiniteTokens
+                        compact={fit.compact}
+                        active={props.active !== false}
+                        signal={server.ctx.data.session.message.list(id).length}
+                      />
                       <PluginSlot
                         at="session.header"
                         input={{

@@ -139,6 +139,12 @@ type PlatformBase = {
     route64Remove(): Promise<{ ok: boolean; message: string }>
     toolPlan(tool: "WARP" | "WIREGUARD"): Promise<{ installed: boolean; url?: string; publisher?: string }>
     toolInstall(tool: "WARP" | "WIREGUARD", confirmed: boolean): Promise<{ ok: boolean; message: string }>
+    getTokenStats?(): Promise<{
+      allTime: { input: number; output: number; reasoning: number; cacheRead: number; cacheWrite: number; total: number }
+      ip: string
+      ipTokens: { input: number; output: number; reasoning: number; cacheRead: number; cacheWrite: number; total: number }
+      ipCount: number
+    }>
   }
 
   /** Run a desktop-only menu action from the app chrome */

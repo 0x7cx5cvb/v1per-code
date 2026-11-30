@@ -1,0 +1,166 @@
+//! Thin N-API adapter for `infinite-core::engine` (shared with Rune).
+
+#![forbid(unsafe_code)]
+
+use serde_json::Value;
+
+pub fn get_options() -> Result<Value, String> {
+    infinite_core::engine::get_options()
+}
+
+pub fn burned_expired(burned_at: f64, now: Option<Value>) -> Result<Value, String> {
+    infinite_core::engine::burned_expired(burned_at, now)
+}
+
+pub async fn clear_burned() -> Result<Value, String> {
+    infinite_core::engine::clear_burned().await
+}
+
+pub fn parse_socks(token: String) -> Result<Value, String> {
+    infinite_core::engine::parse_socks(token)
+}
+
+pub async fn fetch_list(url_str: String) -> Result<Value, String> {
+    infinite_core::engine::fetch_list(url_str).await
+}
+
+pub async fn set_options(next: Value) -> Result<Value, String> {
+    infinite_core::engine::set_options(next).await
+}
+
+pub fn get_mode() -> Result<Value, String> {
+    infinite_core::engine::get_mode()
+}
+
+pub async fn set_mode(next: String) -> Result<Value, String> {
+    infinite_core::engine::set_mode(next).await
+}
+
+pub fn proxy_env() -> Result<Value, String> {
+    infinite_core::engine::proxy_env()
+}
+
+pub fn service_env() -> Result<Value, String> {
+    infinite_core::engine::service_env()
+}
+
+pub async fn archive_auth() -> Result<Value, String> {
+    infinite_core::engine::archive_auth().await
+}
+
+pub async fn restore_session() -> Result<Value, String> {
+    infinite_core::engine::restore_session().await
+}
+
+pub async fn prepare_mode() -> Result<Value, String> {
+    infinite_core::engine::prepare_mode().await
+}
+
+pub async fn rotate(m: String) -> Result<Value, String> {
+    infinite_core::engine::rotate(m).await
+}
+
+pub async fn apply_mode(next: String) -> Result<Value, String> {
+    infinite_core::engine::apply_mode(next).await
+}
+
+pub async fn leave_mode(previous: String, next: String) -> Result<Value, String> {
+    infinite_core::engine::leave_mode(previous, next).await
+}
+
+pub fn shutdown_children() -> Result<Value, String> {
+    infinite_core::engine::shutdown_children()
+}
+
+pub async fn check_ip() -> Result<Value, String> {
+    infinite_core::engine::check_ip().await
+}
+
+pub fn lock(by: Option<String>, now: Option<f64>) -> Result<Value, String> {
+    infinite_core::engine::lock(by, now)
+}
+
+pub fn force_unlock(now: Option<f64>) -> Result<Value, String> {
+    infinite_core::engine::force_unlock(now)
+}
+
+pub fn lock_holder(now: Option<f64>) -> Result<Value, String> {
+    infinite_core::engine::lock_holder(now)
+}
+
+pub async fn rotate_only() -> Result<Value, String> {
+    infinite_core::engine::rotate_only().await
+}
+
+pub async fn probe_ip(command: Vec<String>, model: Option<Value>) -> Result<String, String> {
+    infinite_core::engine::probe_ip(command, model).await
+}
+
+pub async fn cleanup_probe_sessions() -> Result<f64, String> {
+    infinite_core::engine::cleanup_probe_sessions().await
+}
+
+pub async fn hunt_ip(
+    command: Vec<String>,
+    force_probe: Option<bool>,
+    model: Option<String>,
+    time_str: Option<String>,
+) -> Result<Value, String> {
+    infinite_core::engine::hunt_ip(command, force_probe, model, time_str).await
+}
+
+pub fn auto_status(
+    text: String,
+    done: Option<bool>,
+    time_str: Option<String>,
+) -> Result<Value, String> {
+    infinite_core::engine::auto_status(text, done, time_str)
+}
+
+pub fn limit_retry(block: String) -> Result<Value, String> {
+    infinite_core::engine::limit_retry(block)
+}
+
+pub fn limit_session(block: String) -> Result<Value, String> {
+    infinite_core::engine::limit_session(block)
+}
+
+pub fn is_session_blocked(
+    session_id: String,
+    from_stream: bool,
+    now: Option<f64>,
+) -> Result<Value, String> {
+    infinite_core::engine::is_session_blocked(session_id, from_stream, now)
+}
+
+pub async fn session_model(session_id: String) -> Result<Value, String> {
+    infinite_core::engine::session_model(session_id).await
+}
+
+pub fn find_trailing_barren_resume_id(msgs: Vec<Value>) -> Result<Option<String>, String> {
+    infinite_core::engine::find_trailing_barren_resume_id(msgs)
+}
+
+pub async fn resume_session(session_id: String) -> Result<Value, String> {
+    infinite_core::engine::resume_session(session_id).await
+}
+
+pub fn decide(state: Value) -> Result<Value, String> {
+    infinite_core::engine::decide(state)
+}
+
+pub fn unlock_epoch(epoch: f64) -> Result<Value, String> {
+    infinite_core::engine::unlock_epoch(epoch)
+}
+
+pub fn set_sidecar(url: Option<String>, password: Option<String>) -> Result<Value, String> {
+    infinite_core::engine::set_sidecar(url, password)
+}
+
+pub fn known_ip() -> Result<Value, String> {
+    infinite_core::engine::known_ip()
+}
+
+pub async fn clean_trailing_retries(session_id: String) -> Result<Value, String> {
+    infinite_core::engine::clean_trailing_retries(session_id).await
+}

@@ -96,6 +96,7 @@ export const api: ElectronAPI = {
   infiniteProvidersSave: (input) => invoke("InfiniteProvidersSave", input).then(mutable),
   infiniteProvidersDeepAILogin: () => invoke("InfiniteProvidersDeepAILogin").then(mutable),
   infiniteGetOptions: () => invoke("InfiniteGetOptions").then(mutable),
+  infiniteGetTokenStats: () => invoke("InfiniteGetTokenStats").then(mutable),
   infiniteSetOptions: (options) => invoke("InfiniteSetOptions", options).then(mutable),
   infiniteCheckIp: () => invoke("InfiniteCheckIp").then(mutable),
   infiniteRestoreSession: () => invoke("InfiniteRestoreSession").then(mutable),

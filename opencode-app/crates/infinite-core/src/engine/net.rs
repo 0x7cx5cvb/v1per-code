@@ -1,0 +1,473 @@
+#![forbid(unsafe_code)]
+
+use super::{GATE_PORT, SOCKS_HTTP, TOR_SOCKS, decode_percent, st, upstream_url};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use std::io::{Read, Write};
+use std::net::{Shutdown, TcpListener, TcpStream, ToSocketAddrs};
+#[cfg(target_os = "windows")]
+use std::os::windows::process::CommandExt;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+const GATE_WAIT_MS: u64 = 75_000;
+const TOR_HOLD_MS: u64 = 60_000;
+
+pub(super) fn on_path(name: &str) -> String {
+    if let Ok(path_env) = std::env::var("PATH") {
+        for entry in std::env::split_paths(&path_env) {
+            let p = entry.join(name);
+            if p.exists() {
+                return p.to_string_lossy().into_owned();
+            }
+        }
+    }
+    name.to_string()
+}
+
+pub(super) fn run_clean(file: &str, args: &[&str], timeout_ms: u64) -> (bool, String) {
+    let mut cmd = Command::new(file);
+    cmd.args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    for k in [
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "http_proxy",
+        "https_proxy",
+        "all_proxy",
+    ] {
+        cmd.env_remove(k);
+    }
+    #[cfg(target_os = "windows")]
+    cmd.creation_flags(0x0800_0000);
+    let Ok(mut child) = cmd.spawn() else {
+        return (false, String::new());
+    };
+    let deadline = Instant::now() + Duration::from_millis(timeout_ms);
+    let ok = loop {
+        match child.try_wait() {
+            Ok(Some(s)) => break s.success(),
+            Ok(None) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break false;
+            }
+        }
+    };
+    let mut out = String::new();
+    if let Some(mut s) = child.stdout.take() {
+        let _ = s.read_to_string(&mut out);
+    }
+    if let Some(mut s) = child.stderr.take() {
+        let _ = s.read_to_string(&mut out);
+    }
+    (ok, out)
+}
+
+pub(super) async fn run_clean_async(
+    file: impl Into<String>,
+    args: &[&str],
+    timeout_ms: u64,
+) -> (bool, String) {
+    let file_owned = file.into();
+    let args_owned: Vec<String> = args.iter().map(|s| (*s).to_string()).collect();
+    tokio::task::spawn_blocking(move || {
+        let refs: Vec<&str> = args_owned.iter().map(String::as_str).collect();
+        run_clean(&file_owned, &refs, timeout_ms)
+    })
+    .await
+    .unwrap_or((false, String::new()))
+}
+
+pub(super) fn parse_trace_field(out: &str, key: &str) -> Option<String> {
+    let prefix = format!("{key}=");
+    out.lines()
+        .find_map(|l| l.strip_prefix(&prefix))
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+pub(super) async fn reachable(url_str: &str) -> bool {
+    let Ok(parsed) = url::Url::parse(url_str) else {
+        return false;
+    };
+    let Some(host) = parsed.host_str().map(ToOwned::to_owned) else {
+        return false;
+    };
+    let Some(port) = parsed.port_or_known_default() else {
+        return false;
+    };
+    tokio::time::timeout(
+        Duration::from_secs(2),
+        tokio::net::TcpStream::connect((host.as_str(), port)),
+    )
+    .await
+    .is_ok_and(|res| res.is_ok())
+}
+
+fn connect_with_timeout(host: &str, port: u16, timeout: Duration) -> Option<TcpStream> {
+    let addrs: Vec<_> = (host, port).to_socket_addrs().ok()?.collect();
+    for addr in addrs {
+        if let Ok(stream) = TcpStream::connect_timeout(&addr, timeout) {
+            return Some(stream);
+        }
+    }
+    None
+}
+
+pub(super) fn with_proxy_auth(head: &[u8], url: &url::Url) -> Vec<u8> {
+    if url.username().is_empty() {
+        return head.to_vec();
+    }
+    let text = String::from_utf8_lossy(head);
+    let Some(end) = text.find("\r\n\r\n") else {
+        return head.to_vec();
+    };
+    let u = decode_percent(url.username());
+    let p = decode_percent(url.password().unwrap_or(""));
+    let auth = STANDARD.encode(format!("{u}:{p}").as_bytes());
+    let head_prefix_bytes = text[..end].len();
+    let mut out = Vec::with_capacity(head.len() + auth.len() + 32);
+    out.extend_from_slice(&head[..head_prefix_bytes]);
+    out.extend_from_slice(format!("\r\nProxy-Authorization: Basic {auth}").as_bytes());
+    out.extend_from_slice(&head[head_prefix_bytes..]);
+    out
+}
+
+pub(super) fn drop_gate_tunnels() {
+    let streams = if let Ok(mut g) = st().lock() {
+        std::mem::take(&mut g.gate_streams)
+    } else {
+        Vec::new()
+    };
+    for s in streams {
+        let _ = s.shutdown(Shutdown::Both);
+    }
+}
+
+pub(super) fn drop_tunnels(port: u16) {
+    let streams = if let Ok(mut g) = st().lock() {
+        g.bridge_streams
+            .get_mut(&port)
+            .map(std::mem::take)
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    for s in streams {
+        let _ = s.shutdown(Shutdown::Both);
+    }
+}
+
+pub(super) fn spawn_proxy_gate(listen: u16) {
+    {
+        let Ok(mut g) = st().lock() else { return };
+        if !g.gates.insert(listen) {
+            return;
+        }
+    }
+    std::thread::spawn(move || {
+        let Ok(listener) = TcpListener::bind(("127.0.0.1", listen)) else {
+            return;
+        };
+        for stream in listener.incoming().flatten() {
+            std::thread::spawn(move || handle_gate_client(stream));
+        }
+    });
+}
+
+fn handle_gate_client(mut client: TcpStream) {
+    let _ = client.set_read_timeout(Some(Duration::from_secs(10)));
+    let mut head = [0u8; 8192];
+    let Ok(n) = client.read(&mut head) else {
+        return;
+    };
+    if n == 0 {
+        return;
+    }
+    let _ = client.set_read_timeout(None);
+    let req_head = &head[..n];
+    let deadline = Instant::now() + Duration::from_millis(GATE_WAIT_MS);
+    while Instant::now() < deadline {
+        let Some(target) = upstream_url().and_then(|u| url::Url::parse(&u).ok()) else {
+            std::thread::sleep(Duration::from_millis(400));
+            continue;
+        };
+        let Some(port) = target.port_or_known_default() else {
+            std::thread::sleep(Duration::from_millis(400));
+            continue;
+        };
+        let host = target.host_str().unwrap_or("127.0.0.1");
+        let Some(mut up) = connect_with_timeout(host, port, Duration::from_secs(5)) else {
+            std::thread::sleep(Duration::from_millis(400));
+            continue;
+        };
+        let _ = up.set_write_timeout(Some(Duration::from_secs(10)));
+        let _ = up.set_read_timeout(Some(Duration::from_secs(10)));
+        let payload = with_proxy_auth(req_head, &target);
+        if up.write_all(&payload).is_err() {
+            std::thread::sleep(Duration::from_millis(400));
+            continue;
+        }
+        let mut reply = [0u8; 4096];
+        let Ok(rn) = up.read(&mut reply) else {
+            std::thread::sleep(Duration::from_millis(400));
+            continue;
+        };
+        if rn == 0 {
+            std::thread::sleep(Duration::from_millis(400));
+            continue;
+        }
+        let head_str = String::from_utf8_lossy(&reply[..rn.min(12)]);
+        if head_str.starts_with("HTTP/1.") && head_str.as_bytes().get(9) == Some(&b'5') {
+            std::thread::sleep(Duration::from_millis(400));
+            continue;
+        }
+        let _ = up.set_read_timeout(None);
+        let _ = up.set_write_timeout(None);
+        if client.write_all(&reply[..rn]).is_err() {
+            return;
+        }
+        if let (Ok(c_keep), Ok(u_keep)) = (client.try_clone(), up.try_clone())
+            && let Ok(mut g) = st().lock()
+        {
+            if g.gate_streams.len() > 512 {
+                g.gate_streams.clear();
+            }
+            g.gate_streams.push(c_keep);
+            g.gate_streams.push(u_keep);
+        }
+        let (Ok(mut cr), Ok(mut uw)) = (client.try_clone(), up.try_clone()) else {
+            return;
+        };
+        let t1 = std::thread::spawn(move || {
+            let _ = std::io::copy(&mut cr, &mut uw);
+            let _ = uw.shutdown(Shutdown::Write);
+        });
+        let _ = std::io::copy(&mut up, &mut client);
+        let _ = client.shutdown(Shutdown::Both);
+        let _ = up.shutdown(Shutdown::Both);
+        let _ = t1.join();
+        return;
+    }
+}
+
+pub(super) fn spawn_socks_bridge(local_port: u16, is_tor: bool) {
+    {
+        let Ok(mut g) = st().lock() else { return };
+        if g.bridges.contains(&local_port) {
+            return;
+        }
+        g.bridges.insert(local_port);
+        g.bridge_streams.entry(local_port).or_default();
+    }
+    std::thread::spawn(move || {
+        let Ok(listener) = TcpListener::bind(("127.0.0.1", local_port)) else {
+            return;
+        };
+        for client in listener.incoming().flatten() {
+            std::thread::spawn(move || handle_socks_client(client, local_port, is_tor));
+        }
+    });
+}
+
+fn handle_socks_client(mut client: TcpStream, local_port: u16, is_tor: bool) {
+    let _ = client.set_read_timeout(Some(Duration::from_secs(10)));
+    let mut head = [0u8; 4096];
+    let Ok(n) = client.read(&mut head) else {
+        return;
+    };
+    let _ = client.set_read_timeout(None);
+    let text = String::from_utf8_lossy(&head[..n]);
+    let Some(rest) = text.strip_prefix("CONNECT ") else {
+        return;
+    };
+    let Some(addr) = rest.split_whitespace().next() else {
+        return;
+    };
+    let Some((host, port_s)) = addr.rsplit_once(':') else {
+        return;
+    };
+    let Ok(port) = port_s.parse::<u16>() else {
+        return;
+    };
+    let hold_ms = if is_tor { TOR_HOLD_MS } else { 0 };
+    let deadline = Instant::now() + Duration::from_millis(hold_ms);
+
+    loop {
+        let (shost, sport, user, pass) = if is_tor {
+            ("127.0.0.1".to_string(), TOR_SOCKS, None, None)
+        } else {
+            let cur = super::load_saved().socks_current.unwrap_or_default();
+            let Ok(parsed) = super::parse_socks(cur) else {
+                return;
+            };
+            let Some(h) = parsed["host"].as_str().map(ToOwned::to_owned) else {
+                return;
+            };
+            (
+                h,
+                parsed["port"].as_u64().unwrap_or(0) as u16,
+                parsed
+                    .get("user")
+                    .and_then(|v| v.as_str())
+                    .map(ToOwned::to_owned),
+                parsed
+                    .get("pass")
+                    .and_then(|v| v.as_str())
+                    .map(ToOwned::to_owned),
+            )
+        };
+        let Some(mut up) = connect_with_timeout(shost.as_str(), sport, Duration::from_secs(5))
+        else {
+            if hold_ms > 0 && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(250));
+                continue;
+            }
+            return;
+        };
+        let _ = up.set_read_timeout(Some(Duration::from_secs(15)));
+        let _ = up.set_write_timeout(Some(Duration::from_secs(10)));
+        let greeting: &[u8] = if user.is_some() {
+            &[5, 2, 0, 2]
+        } else {
+            &[5, 1, 0]
+        };
+        if up.write_all(greeting).is_err() {
+            if hold_ms > 0 && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(250));
+                continue;
+            }
+            return;
+        }
+        let mut rep = [0u8; 2];
+        if up.read_exact(&mut rep).is_err() || rep[0] != 5 {
+            if hold_ms > 0 && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(250));
+                continue;
+            }
+            return;
+        }
+        if rep[1] == 2 {
+            let Some(u) = user else { return };
+            let p = pass.unwrap_or_default();
+            let mut auth = vec![1, u.len() as u8];
+            auth.extend_from_slice(u.as_bytes());
+            auth.push(p.len() as u8);
+            auth.extend_from_slice(p.as_bytes());
+            if up.write_all(&auth).is_err() || up.read_exact(&mut rep).is_err() || rep[1] != 0 {
+                return;
+            }
+        } else if rep[1] != 0 {
+            return;
+        }
+        let host_bytes = host.as_bytes();
+        if host_bytes.len() > 255 {
+            return;
+        }
+        let mut req = vec![5, 1, 0, 3, host_bytes.len() as u8];
+        req.extend_from_slice(host_bytes);
+        req.extend_from_slice(&port.to_be_bytes());
+        if up.write_all(&req).is_err() {
+            return;
+        }
+        let mut hdr = [0u8; 4];
+        if up.read_exact(&mut hdr).is_err() || hdr[0] != 5 || hdr[1] != 0 {
+            if hold_ms > 0 && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(250));
+                continue;
+            }
+            return;
+        }
+        let tail_ok = match hdr[3] {
+            1 => up.read_exact(&mut [0u8; 6]).is_ok(),
+            4 => up.read_exact(&mut [0u8; 18]).is_ok(),
+            3 => {
+                let mut l = [0u8; 1];
+                up.read_exact(&mut l).is_ok()
+                    && up.read_exact(&mut vec![0u8; l[0] as usize + 2]).is_ok()
+            }
+            _ => false,
+        };
+        if !tail_ok {
+            return;
+        }
+        let _ = up.set_read_timeout(None);
+        let _ = up.set_write_timeout(None);
+        if client
+            .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+            .is_err()
+        {
+            return;
+        }
+        if let (Ok(c_keep), Ok(u_keep)) = (client.try_clone(), up.try_clone())
+            && let Ok(mut g) = st().lock()
+        {
+            let vec = g.bridge_streams.entry(local_port).or_default();
+            if vec.len() > 512 {
+                vec.clear();
+            }
+            vec.push(c_keep);
+            vec.push(u_keep);
+        }
+        let (Ok(mut cr), Ok(mut uw)) = (client.try_clone(), up.try_clone()) else {
+            return;
+        };
+        let t1 = std::thread::spawn(move || {
+            let _ = std::io::copy(&mut cr, &mut uw);
+            let _ = uw.shutdown(Shutdown::Write);
+        });
+        let _ = std::io::copy(&mut up, &mut client);
+        let _ = client.shutdown(Shutdown::Both);
+        let _ = up.shutdown(Shutdown::Both);
+        let _ = t1.join();
+        return;
+    }
+}
+
+pub(super) fn native_dir() -> Option<PathBuf> {
+    if let Some(d) = std::env::var_os("OPENCODE_NATIVE_DIR").map(PathBuf::from)
+        && d.join("deepai-machine-rs").join("index.cjs").exists()
+    {
+        return Some(d);
+    }
+    if let Some(rp) = std::env::var_os("OPENCODE_RESOURCES_PATH").map(PathBuf::from) {
+        let d = rp.join("native");
+        if d.join("deepai-machine-rs").join("index.cjs").exists() {
+            return Some(d);
+        }
+    }
+    if let Some(ap) = std::env::var_os("OPENCODE_APP_PATH").map(PathBuf::from) {
+        let d = ap.join("resources").join("native");
+        if d.join("deepai-machine-rs").join("index.cjs").exists() {
+            return Some(d);
+        }
+    }
+    None
+}
+
+pub(super) fn percent_encode_component(s: &str) -> String {
+    url::form_urlencoded::byte_serialize(s.as_bytes()).collect()
+}
+
+pub(super) fn sidecar_client(timeout_secs: u64) -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(timeout_secs))
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+pub(super) fn ensure_proxy_gate_for_mode(mode: &str) {
+    if mode == "WARP" || mode == "PROXY" {
+        spawn_proxy_gate(GATE_PORT);
+    } else if mode == "SOCKS" {
+        spawn_socks_bridge(SOCKS_HTTP, false);
+    }
+}
