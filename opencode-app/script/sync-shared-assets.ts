@@ -2,10 +2,10 @@
 import { cp, mkdir, rm } from "node:fs/promises"
 import { existsSync } from "node:fs"
 import path from "node:path"
+import { stageCli } from "./cli-asset"
 
 const root = path.resolve(import.meta.dir, "..")
 const desktopResources = path.join(root, "packages", "desktop", "resources")
-const cliDist = path.join(root, "packages", "cli", "dist")
 
 const args = process.argv.slice(2)
 const targetFlagIdx = args.indexOf("--target")
@@ -23,20 +23,12 @@ async function copyIfExists(src: string, dest: string) {
   return true
 }
 
-const cliCandidates = [
-  path.join(cliDist, `opencode-${process.platform}-${process.arch}`, "bin", process.platform === "win32" ? "opencode.exe" : "opencode"),
-  path.join(desktopResources, process.platform === "win32" ? "opencode-cli.exe" : "opencode-cli"),
-]
+// The CLI plus its `opencode-cli.version`: the app stages its background service under that
+// version, and the file is what it reads instead of spawning the 250 MB binary at startup.
+const staged = await stageCli(targetDir)
+console.log(`[sync-shared-assets] staged ${path.basename(path.join(targetDir, process.platform === "win32" ? "opencode-cli.exe" : "opencode-cli"))} ${staged.version} from ${path.relative(root, staged.source)}`)
 
-const cliDestName = process.platform === "win32" ? "opencode-cli.exe" : "opencode-cli"
-for (const src of cliCandidates) {
-  if (await copyIfExists(src, path.join(targetDir, cliDestName))) {
-    console.log(`[sync-shared-assets] staged ${cliDestName} from ${path.relative(root, src)}`)
-    break
-  }
-}
-
-for (const item of ["opencode-cli.version", "provider-profile.json", "tor", "bin"]) {
+for (const item of ["provider-profile.json", "tor", "bin"]) {
   const src = path.join(desktopResources, item)
   if (await copyIfExists(src, path.join(targetDir, item))) {
     console.log(`[sync-shared-assets] staged ${item}`)

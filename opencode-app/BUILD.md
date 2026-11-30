@@ -24,6 +24,38 @@ bun run build --single --baseline
 
 The result is `packages\cli\dist\cli-windows-x64-baseline\`. Keep the channel name: the desktop app finds the background service by it (`service-infinite-desktop-2.2.8.json`) and the CLI version becomes `0.0.0-infinite-desktop-2.2.8-<timestamp>`.
 
+## 2b. Build the Rune desktop app
+
+The Rune build is the one that ships: the native Rust shell in `rune\`. It bundles the CLI from
+step 2 beside itself and starts it as the background service.
+
+```powershell
+cd ..
+$env:OPENCODE_CHANNEL = "latest"     # `local`/unset builds are development builds
+$env:OPENCODE_VERSION = "2.61.0"     # required for the `latest` channel
+bun script\build-rune.ts --profile release-thin --out dist\rune-opt
+```
+
+Profiles, from fastest to what the release workflow uses:
+
+| `--profile` | LTO | Use |
+| --- | --- | --- |
+| `dev-fast` (`--fast`) | no | edit-run loop |
+| `release-quick` (default) | no | iterate on a release build in minutes |
+| `release-thin` | thin | near-`release` speed at a fraction of the memory |
+| `release` (`--release`) | fat | what ships: 25 to 60 minutes and about 10 GB for one rustc |
+
+The output directory gets the app plus `opencode-cli.exe` and `opencode-cli.version`: the app
+stages the service under that version (`cli/2.61.0-x64`), and reads the file instead of spawning
+the 250 MB binary at startup. The build fails when no CLI was built, rather than shipping a package
+that falls back to whatever `opencode` is on `PATH`.
+
+`build-rune.ts` takes the channel and version from `OPENCODE_CHANNEL` / `OPENCODE_VERSION`
+(as every other build in this repo does) and bakes them into the binary: the window title, the
+single-instance name, the updater channel and the service version all come from them. A build
+without a channel is a `local` build: no updater, no install integration, and a sidecar staged as
+`0.0.0-…`.
+
 ## 3. Add the Tor bundle
 
 The installer carries a portable Tor. Download the Tor Expert Bundle for Windows (x86_64) from <https://www.torproject.org/download/tor/> and copy it into `packages\desktop\resources\tor\`:
