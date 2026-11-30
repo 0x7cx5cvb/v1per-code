@@ -131,8 +131,9 @@ test("shared packaging defaults", async () => {
   expect(config.files).toContain("!resources/opencode-cli*")
   expect(config.extraResources).toEqual([
     { from: "resources/", to: "", filter: ["opencode-cli", "opencode-cli.exe", "opencode-cli.version"] },
+    { from: "resources/native", to: "native" },
     { from: "resources/tor", to: "tor" },
-    { from: "resources/bin", to: "bin" },
+    { from: "resources/bin", to: "bin", filter: ["wireproxy.exe"] },
   ])
 })
 

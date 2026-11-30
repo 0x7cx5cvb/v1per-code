@@ -1,0 +1,500 @@
+#![forbid(unsafe_code)]
+
+use super::net::{drop_gate_tunnels, on_path, parse_trace_field, run_clean_async};
+use super::{TRACE, WARP_DIRECT_PORT, WARP_PORT, load_saved, st, state_dir};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use serde_json::Value;
+use std::io::{Read, Write};
+use std::net::TcpStream;
+#[cfg(target_os = "windows")]
+use std::os::windows::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+pub(super) fn warp_proxy() -> String {
+    let port = if st().lock().ok().is_some_and(|g| g.warp_tunnel) {
+        WARP_DIRECT_PORT
+    } else {
+        WARP_PORT
+    };
+    format!("http://127.0.0.1:{port}")
+}
+
+fn warp_exe() -> String {
+    if cfg!(target_os = "windows") {
+        return r"C:\Program Files\Cloudflare\Cloudflare WARP\warp-cli.exe".into();
+    }
+    if cfg!(target_os = "macos") {
+        for c in [
+            "/Applications/Cloudflare WARP.app/Contents/MacOS/warp-cli",
+            "/Applications/Cloudflare WARP.app/Contents/Resources/warp-cli",
+            "/usr/local/bin/warp-cli",
+            "/opt/homebrew/bin/warp-cli",
+        ] {
+            if Path::new(c).exists() {
+                return c.into();
+            }
+        }
+    }
+    on_path("warp-cli")
+}
+
+pub(super) async fn run_warp(args: &[&str]) -> (bool, String) {
+    let exe = warp_exe();
+    let mut full = vec!["--accept-tos"];
+    full.extend_from_slice(args);
+    let direct = run_clean_async(&exe, &full, 20_000).await;
+    if direct.0 || !cfg!(target_os = "linux") {
+        return direct;
+    }
+    let mut s_args = vec!["-n", exe.as_str()];
+    s_args.extend_from_slice(&full);
+    let elev = run_clean_async("sudo", &s_args, 20_000).await;
+    if elev.0 { elev } else { direct }
+}
+
+pub(super) fn warp_tunnel_path() -> PathBuf {
+    let arch = if cfg!(target_arch = "aarch64") {
+        "arm64"
+    } else {
+        "x64"
+    };
+    let name = if cfg!(target_os = "windows") {
+        "wireproxy.exe".to_string()
+    } else if cfg!(target_os = "linux") {
+        format!("wireproxy-linux-{arch}")
+    } else {
+        format!("wireproxy-darwin-{arch}")
+    };
+    for dir in crate::host::resource_dirs() {
+        let p = dir.join("bin").join(&name);
+        if p.exists() {
+            return p;
+        }
+    }
+    PathBuf::from("resources").join("bin").join(name)
+}
+
+fn iso_now() -> String {
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let days = (secs / 86_400) as i64;
+    let rem = secs % 86_400;
+    let (h, m, s) = (rem / 3600, (rem % 3600) / 60, rem % 60);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let mo = if mp < 10 { mp + 3 } else { mp - 9 };
+    let yr = if mo <= 2 { y + 1 } else { y };
+    format!("{yr:04}-{mo:02}-{d:02}T{h:02}:{m:02}:{s:02}.000Z")
+}
+
+fn kill_lingering(port: u16) {
+    if cfg!(target_os = "windows") {
+        let mut cmd = Command::new("netstat");
+        cmd.args(["-ano", "-p", "tcp"]);
+        #[cfg(target_os = "windows")]
+        cmd.creation_flags(0x0800_0000);
+        if let Ok(out) = cmd.output() {
+            let needle = format!("127.0.0.1:{port}");
+            for line in String::from_utf8_lossy(&out.stdout).lines() {
+                if line.contains(&needle)
+                    && line.contains("LISTENING")
+                    && let Some(pid) = line.split_whitespace().last()
+                    && pid != "0"
+                {
+                    let mut k = Command::new("taskkill");
+                    k.args(["/PID", pid, "/F", "/T"]);
+                    #[cfg(target_os = "windows")]
+                    k.creation_flags(0x0800_0000);
+                    let _ = k.output();
+                }
+            }
+        }
+    }
+}
+
+pub(super) async fn warp_direct_stop() {
+    let child = st().lock().ok().and_then(|mut g| g.warp_child.take());
+    tokio::task::spawn_blocking(move || {
+        if let Some(mut c) = child
+            && c.try_wait().ok().flatten().is_none()
+        {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+        kill_lingering(WARP_DIRECT_PORT);
+    })
+    .await
+    .ok();
+}
+
+fn ready_probe(port: u16, timeout_ms: u64) -> bool {
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(timeout_ms))
+    else {
+        return false;
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(timeout_ms)));
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(timeout_ms)));
+    if stream
+        .write_all(b"CONNECT www.cloudflare.com:443 HTTP/1.1\r\nHost: www.cloudflare.com:443\r\n\r\n")
+        .is_err()
+    {
+        return false;
+    }
+    let mut buf = [0u8; 32];
+    let Ok(n) = stream.read(&mut buf) else {
+        return false;
+    };
+    let head = String::from_utf8_lossy(&buf[..n]);
+    head.starts_with("HTTP/1.1 200") || head.starts_with("HTTP/1.0 200")
+}
+
+fn tail_warp_log() -> String {
+    std::fs::read_to_string(state_dir().join("warp-direct.log"))
+        .map(|s| {
+            let lines: Vec<_> = s.trim().lines().collect();
+            let start = lines.len().saturating_sub(4);
+            lines[start..].join(" / ")
+        })
+        .unwrap_or_default()
+}
+
+pub(super) async fn warp_direct_start(port: u16, force_new: bool) -> Result<(), String> {
+    let exe = warp_tunnel_path();
+    if !exe.exists() {
+        return Err("The WARP tunnel (wireproxy) is missing from this build.".into());
+    }
+    warp_direct_stop().await;
+    let state_f = state_dir().join("warp-direct.json");
+    if force_new {
+        let _ = std::fs::remove_file(&state_f);
+    }
+    let profile = if let Ok(txt) = std::fs::read_to_string(&state_f)
+        && let Ok(v) = serde_json::from_str::<Value>(&txt)
+        && v["profile"]["address6"]
+            .as_str()
+            .is_some_and(|s| !s.is_empty())
+    {
+        v["profile"].clone()
+    } else {
+        use x25519_dalek::{PublicKey, StaticSecret};
+        let secret = StaticSecret::random_from_rng(rand_core::OsRng);
+        let pubkey = STANDARD.encode(PublicKey::from(&secret).as_bytes());
+        let privkey = STANDARD.encode(secret.to_bytes());
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(30))
+            .build()
+            .map_err(|e| e.to_string())?;
+        let resp = client
+            .post("https://api.cloudflareclient.com/v0a2158/reg")
+            .header("Content-Type", "application/json")
+            .header("CF-Client-Version", "a-6.10-2158")
+            .header("User-Agent", "okhttp/3.12.1")
+            .json(&serde_json::json!({
+                "key": pubkey,
+                "install_id": "",
+                "fcm_token": "",
+                "tos": iso_now(),
+                "model": "PC",
+                "serial_number": "",
+                "locale": "en_US",
+                "type": if cfg!(windows) { "Windows" } else if cfg!(target_os = "macos") { "macOS" } else { "Linux" },
+                "warp_enabled": true
+            }))
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        let status = resp.status();
+        let body: Value = resp.json().await.unwrap_or(Value::Null);
+        let addr = body["config"]["interface"]["addresses"]["v4"]
+            .as_str()
+            .unwrap_or("");
+        let addr6 = body["config"]["interface"]["addresses"]["v6"]
+            .as_str()
+            .unwrap_or("");
+        let pk = body["config"]["peers"][0]["public_key"]
+            .as_str()
+            .unwrap_or("");
+        let ep = body["config"]["peers"][0]["endpoint"]["host"]
+            .as_str()
+            .unwrap_or("");
+        if !status.is_success() || addr.is_empty() || pk.is_empty() || ep.is_empty() {
+            return Err(format!(
+                "Cloudflare refused the WARP registration (HTTP {}).",
+                status.as_u16()
+            ));
+        }
+        let p = serde_json::json!({ "privateKey": privkey, "address": addr, "address6": addr6, "peerKey": pk, "endpoint": ep });
+        let _ = std::fs::create_dir_all(state_dir());
+        let _ = std::fs::write(
+            &state_f,
+            serde_json::json!({ "profile": p, "registeredAt": iso_now() }).to_string(),
+        );
+        p
+    };
+    let pk = profile["privateKey"].as_str().unwrap_or("");
+    let peer = profile["peerKey"].as_str().unwrap_or("");
+    let ep = profile["endpoint"].as_str().unwrap_or("");
+    let a4 = profile["address"].as_str().unwrap_or("");
+    let a6 = profile["address6"].as_str().filter(|s| !s.is_empty());
+    let addr_line = a6.map_or_else(|| format!("{a4}/32"), |v6| format!("{a4}/32, {v6}/128"));
+    let conf = format!(
+        "# Generated by OpenCode Infinite. Delete this file to force a new registration.\n[Interface]\nAddress = {addr_line}\nPrivateKey = {pk}\nDNS = 1.1.1.1\n\n[Peer]\nPublicKey = {peer}\nEndpoint = {ep}\nAllowedIPs = 0.0.0.0/0, ::/0\n\n[HTTP]\nBindAddress = 127.0.0.1:{port}\n"
+    );
+    let _ = std::fs::create_dir_all(state_dir());
+    let conf_f = state_dir().join("warp-direct.conf");
+    let log_f = state_dir().join("warp-direct.log");
+    let _ = std::fs::write(&conf_f, conf);
+    let _ = std::fs::write(&log_f, "");
+    let log_out = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&log_f)
+        .ok();
+    let mut cmd = Command::new(&exe);
+    cmd.args(["-c", &conf_f.to_string_lossy()])
+        .stdin(Stdio::null());
+    if let Some(f) = log_out
+        && let Ok(f2) = f.try_clone()
+    {
+        cmd.stdout(Stdio::from(f)).stderr(Stdio::from(f2));
+    } else {
+        cmd.stdout(Stdio::null()).stderr(Stdio::null());
+    }
+    #[cfg(target_os = "windows")]
+    cmd.creation_flags(0x0800_0000);
+    let child = cmd.spawn().map_err(|e| e.to_string())?;
+    if let Ok(mut g) = st().lock() {
+        g.warp_child = Some(child);
+    }
+
+    let deadline = Instant::now() + Duration::from_secs(25);
+    while Instant::now() < deadline {
+        let alive = st()
+            .lock()
+            .ok()
+            .and_then(|mut g| {
+                g.warp_child
+                    .as_mut()
+                    .map(|c| c.try_wait().ok().flatten().is_none())
+            })
+            .unwrap_or(false);
+        if !alive {
+            return Err(format!(
+                "The WARP tunnel stopped as soon as it started: {}",
+                tail_warp_log()
+            ));
+        }
+        let left = deadline
+            .saturating_duration_since(Instant::now())
+            .as_millis() as u64;
+        if tokio::task::spawn_blocking(move || ready_probe(port, left.clamp(250, 2_000)))
+            .await
+            .unwrap_or(false)
+        {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    Err(format!(
+        "The WARP tunnel did not answer in time: {}",
+        tail_warp_log()
+    ))
+}
+
+async fn should_warp_direct() -> bool {
+    if st().lock().ok().is_some_and(|g| g.prefer_warp_client) {
+        return false;
+    }
+    let engine = if std::env::var("OPENCODE_INFINITE_WARP").ok().as_deref() == Some("direct") {
+        "builtin".to_string()
+    } else {
+        load_saved().warp_engine
+    };
+    if engine == "builtin" {
+        let (ok, out) = run_warp(&["status"]).await;
+        if ok
+            && out
+                .to_ascii_lowercase()
+                .contains("status update: connected")
+            && super::net::reachable(&format!("http://127.0.0.1:{WARP_PORT}")).await
+        {
+            return false;
+        }
+        return warp_tunnel_path().exists();
+    }
+    if run_warp(&["status"]).await.0 {
+        return false;
+    }
+    warp_tunnel_path().exists()
+}
+
+pub(super) async fn trace_warp() -> Option<(String, Option<String>)> {
+    let wp = warp_proxy();
+    let (ok, out) = run_clean_async("curl", &["-s", "-m", "2", "-x", &wp, TRACE], 4_000).await;
+    if !ok || !out.lines().any(|l| l.trim() == "warp=on") {
+        return None;
+    }
+    let ip = parse_trace_field(&out, "ip")?;
+    Some((ip, parse_trace_field(&out, "loc")))
+}
+
+async fn wait_warp_proxy() -> Option<(String, Option<String>)> {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while Instant::now() < deadline {
+        if let Some(found) = trace_warp().await {
+            return Some(found);
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    None
+}
+
+pub(super) async fn connect_warp() -> (Value, Option<String>) {
+    if should_warp_direct().await {
+        match warp_direct_start(WARP_DIRECT_PORT, false).await {
+            Ok(()) => {
+                if let Ok(mut g) = st().lock() {
+                    g.warp_tunnel = true;
+                }
+            }
+            Err(e) => return (serde_json::json!({ "ok": false, "message": e }), None),
+        }
+        return match wait_warp_proxy().await {
+            Some((ip, loc)) => (
+                serde_json::json!({ "ok": true, "ip": ip, "message": "WARP active (built in)" }),
+                loc,
+            ),
+            None => (
+                serde_json::json!({ "ok": false, "message": "The built-in WARP tunnel started but does not answer." }),
+                None,
+            ),
+        };
+    }
+    if !run_warp(&["status"]).await.0 {
+        return (
+            serde_json::json!({ "ok": false, "message": "WARP is not available: the Cloudflare app is not installed and the built-in tunnel is missing." }),
+            None,
+        );
+    }
+    let mut reg_ok = run_warp(&["registration", "show"]).await.0;
+    if !reg_ok {
+        for wait_ms in [0u64, 2000, 4000, 8000, 12000, 16000] {
+            if wait_ms > 0 {
+                tokio::time::sleep(Duration::from_millis(wait_ms)).await;
+            }
+            if run_warp(&["registration", "new"]).await.0 {
+                reg_ok = true;
+                break;
+            }
+        }
+    }
+    if !reg_ok {
+        return (
+            serde_json::json!({ "ok": false, "message": "Could not create a WARP registration (Cloudflare is refusing new ones for now)." }),
+            None,
+        );
+    }
+    run_warp(&["mode", "proxy"]).await;
+    let port_s = WARP_PORT.to_string();
+    run_warp(&["proxy", "port", &port_s]).await;
+    if !run_warp(&["connect"]).await.0 {
+        return (
+            serde_json::json!({ "ok": false, "message": "warp-cli connect failed." }),
+            None,
+        );
+    }
+    match wait_warp_proxy().await {
+        Some((ip, loc)) => (
+            serde_json::json!({ "ok": true, "ip": ip, "message": "WARP active" }),
+            loc,
+        ),
+        None => (
+            serde_json::json!({ "ok": false, "message": "WARP does not answer on 127.0.0.1:40000." }),
+            None,
+        ),
+    }
+}
+
+pub(super) async fn new_warp_registration() -> (Value, Option<String>) {
+    if should_warp_direct().await {
+        drop_gate_tunnels();
+        if let Err(e) = warp_direct_start(WARP_DIRECT_PORT, true).await {
+            return (serde_json::json!({ "ok": false, "message": e }), None);
+        }
+        if let Ok(mut g) = st().lock() {
+            g.warp_tunnel = true;
+        }
+        return match wait_warp_proxy().await {
+            Some((ip, loc)) => (
+                serde_json::json!({ "ok": true, "ip": ip, "message": "WARP active (built in)" }),
+                loc,
+            ),
+            None => (
+                serde_json::json!({ "ok": false, "message": "The built-in WARP tunnel does not answer after rotating." }),
+                None,
+            ),
+        };
+    }
+    warp_direct_stop().await;
+    if let Ok(mut g) = st().lock() {
+        g.warp_tunnel = false;
+    }
+    run_warp(&["disconnect"]).await;
+    drop_gate_tunnels();
+    run_warp(&["registration", "delete"]).await;
+    for _ in 0..15 {
+        if !run_warp(&["registration", "show"]).await.0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    connect_warp().await
+}
+
+pub(super) async fn rotate_warp() -> Value {
+    let want = load_saved().country;
+    let tries = if want.is_empty() { 1 } else { 8 };
+    let mut last = serde_json::json!({ "ok": false, "message": "" });
+    let mut last_loc = None;
+    for attempt in 1..=tries {
+        let (res, loc) = new_warp_registration().await;
+        last = res;
+        last_loc = loc;
+        if last["ok"].as_bool() != Some(true) {
+            return last;
+        }
+        if want.is_empty()
+            || last_loc
+                .as_deref()
+                .is_some_and(|l| l.eq_ignore_ascii_case(&want))
+        {
+            if !want.is_empty() {
+                let msg = format!(
+                    "{} ({want}, try {attempt})",
+                    last["message"].as_str().unwrap_or("")
+                );
+                last["message"] = Value::String(msg);
+            }
+            return last;
+        }
+    }
+    let ip = last["ip"].as_str().unwrap_or("");
+    let l = last_loc.as_deref().unwrap_or("?");
+    serde_json::json!({
+        "ok": false,
+        "ip": ip,
+        "message": format!("No {want} exit after {tries} tries (last: {l}, IP {ip}).")
+    })
+}
