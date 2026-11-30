@@ -158,6 +158,7 @@ export const dict = {
   "dialog.model.select.title": "Select model",
   "dialog.model.search.placeholder": "Search models",
   "dialog.model.empty": "No model results",
+  "dialog.model.rowLimit": "{{count}} more models — type to search",
   "dialog.model.unavailable": "{{model}} (unavailable)",
   "dialog.model.manage": "Manage models",
   "dialog.model.manage.description": "Customize which models appear in the model selector.",

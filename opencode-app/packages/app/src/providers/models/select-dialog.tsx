@@ -56,6 +56,7 @@ import {
 import { formatKeybindParts, matchKeybind, parseKeybind } from "@/shell/commands/command"
 import { createEventListener } from "@solid-primitives/event-listener"
 import { matchesModelSearch } from "./search"
+import { cappedModelRows, visibleModelRows } from "./row-limit"
 import { SettingsList } from "@/settings/list"
 import {
   CONSOLE_GROUP_KEY,
@@ -668,6 +669,9 @@ export function DialogSelectModel(props: { provider?: string; model?: ModelState
     groups().flatMap((group) => group.items.map((item): ModelRow => ({ id: modelKey(item), item, group }))),
   )
 
+  const visibleRows = createMemo(() => visibleModelRows(rows(), !!query.search.trim()))
+  const cappedRows = createMemo(() => cappedModelRows(rows(), visibleRows()))
+
   const rowItem = (id: string) => rows().find((row) => row.id === id)?.item
   const flyoutId = createMemo(() => selectFlyoutOpenId(flyout()))
 
@@ -1032,7 +1036,7 @@ export function DialogSelectModel(props: { provider?: string; model?: ModelState
                 </Tooltip>
               </>
             }
-            items={rows()}
+            items={visibleRows()}
             key={(row) => row.id}
             section={(row) => row.group.category}
             header={(row) => (
@@ -1044,6 +1048,11 @@ export function DialogSelectModel(props: { provider?: string; model?: ModelState
               </span>
             )}
             empty={language.t("dialog.model.empty")}
+            footer={
+              <Show when={cappedRows() > 0}>
+                <span>{language.t("dialog.model.rowLimit", { count: cappedRows() })}</span>
+              </Show>
+            }
             onSelect={(row) => choose(row.item)}
             onKeyDown={onKeyDown}
           >
