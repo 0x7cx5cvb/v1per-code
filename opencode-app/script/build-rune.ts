@@ -4,6 +4,7 @@ import { cp, mkdir } from "node:fs/promises"
 import { existsSync } from "node:fs"
 import path from "node:path"
 import { Script } from "../packages/script/src"
+import { stageRuneTools } from "./rune-tools"
 
 const root = path.resolve(import.meta.dir, "..")
 const argv = process.argv.slice(2)
@@ -55,6 +56,14 @@ await cp(exeSrc, path.join(outDir, binName))
 console.log(`[build-rune] staged ${path.relative(root, path.join(outDir, binName))}`)
 
 await $`bun run ${path.join(root, "script", "sync-shared-assets.ts")} --target ${path.relative(root, outDir)}`.cwd(root)
+
+// Tor and built-in WARP run from binaries beside the app. Without them the buttons still render and
+// every connect fails with "missing from this build", so the package must not ship without them.
+await stageRuneTools({
+  outDir,
+  resources: path.join(root, "packages", "desktop", "resources"),
+  requireTools: !fast,
+})
 
 // The app runs the bundled CLI as its background service; a package without one silently falls
 // back to whatever CLI is on PATH, which is a different program's.

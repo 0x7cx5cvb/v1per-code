@@ -50,6 +50,12 @@ stages the service under that version (`cli/2.61.0-x64`), and reads the file ins
 the 250 MB binary at startup. The build fails when no CLI was built, rather than shipping a package
 that falls back to whatever `opencode` is on `PATH`.
 
+Rune also stages the two binaries its network modes run from beside the app: the portable Tor from
+step 3 and the WARP tunnel (`packages\desktop\resources\bin\wireproxy.exe`, a static Go binary).
+They land in `resources\tor` and `resources\bin` next to the executable, which is where the engine
+looks. A release build fails when they are missing, because a package without them still renders the
+Tor and WARP buttons and every connect then fails with "missing from this build"; `--fast` only warns.
+
 `build-rune.ts` takes the channel and version from `OPENCODE_CHANNEL` / `OPENCODE_VERSION`
 (as every other build in this repo does) and bakes them into the binary: the window title, the
 single-instance name, the updater channel and the service version all come from them. A build
