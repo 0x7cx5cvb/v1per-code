@@ -73,6 +73,13 @@ pub(super) fn warp_tunnel_path() -> PathBuf {
             return p;
         }
     }
+    // Same courtesy Tor already gets: a `wireproxy` the user installed (package manager, PATH entry)
+    // is a valid tunnel. Without this, a build whose `resources` directory is missing had no way to
+    // find one at all, and the WARP button answered "not available" with a working binary on PATH.
+    let found = on_path(&name);
+    if Path::new(&found).exists() {
+        return PathBuf::from(found);
+    }
     PathBuf::from("resources").join("bin").join(name)
 }
 
