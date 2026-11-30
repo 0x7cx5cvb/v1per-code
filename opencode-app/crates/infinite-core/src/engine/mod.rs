@@ -962,8 +962,10 @@ pub(self) fn plan_switch(previous: &str, next: &str, live: bool) -> SwitchPlan {
     if previous != next {
         return SwitchPlan::Move;
     }
-    // NONE has nothing to connect; a live tunnel makes every other repeat a no-op.
-    if next == "NONE" || live {
+    // NONE has nothing to connect, so a repeat click only has work to do when something is still
+    // listening. `rotate` and the free-list pick start a tunnel without changing the saved mode, and
+    // this is the click that has to put it down. For every other mode `live` means the tunnel answers.
+    if live {
         SwitchPlan::Noop
     } else {
         SwitchPlan::Retry
@@ -1529,8 +1531,11 @@ mod tests {
         // Same mode, tunnel answering: nothing to do.
         assert_eq!(plan_switch("TOR", "TOR", true), SwitchPlan::Noop);
         assert_eq!(plan_switch("WARP", "WARP", true), SwitchPlan::Noop);
-        assert_eq!(plan_switch("NONE", "NONE", false), SwitchPlan::Noop);
+        assert_eq!(plan_switch("NONE", "NONE", true), SwitchPlan::Noop);
         // Same mode, nothing listening: the tunnel died, connect again.
+        // For NONE the flag is inverted by the caller: false means a tunnel is still up, and that
+        // is exactly the leftover a rotate leaves behind without touching the saved mode.
+        assert_eq!(plan_switch("NONE", "NONE", false), SwitchPlan::Retry);
         assert_eq!(plan_switch("TOR", "TOR", false), SwitchPlan::Retry);
         assert_eq!(plan_switch("WARP", "WARP", false), SwitchPlan::Retry);
         // A different mode always tears the old one down first.
