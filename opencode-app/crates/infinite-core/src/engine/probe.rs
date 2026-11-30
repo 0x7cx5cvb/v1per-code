@@ -1,0 +1,632 @@
+#![forbid(unsafe_code)]
+
+use super::net::{drop_gate_tunnels, percent_encode_component, sidecar_client};
+use super::tor_proxy::refill_pool_if_proxy;
+use super::warp::{new_warp_registration, run_warp, warp_direct_stop};
+use super::{
+    PROBE_MODEL, apply_mode, auto_status, find_trailing_barren_resume_id, get_mode, is_burned,
+    load_saved, now_ms, proxy_env, remember_result, rotate, st,
+};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use futures::stream::{FuturesUnordered, StreamExt};
+use serde_json::Value;
+use std::collections::HashMap;
+use std::process::Stdio;
+use std::time::Duration;
+
+fn is_probe_limit(msg: &str) -> bool {
+    let lower = msg.to_ascii_lowercase();
+    lower.contains("free usage limit")
+        || lower.contains("rate limit")
+        || lower.contains("too many requests")
+}
+
+fn is_transport_retry(msg: &str) -> bool {
+    let lower = msg.to_ascii_lowercase();
+    lower.contains("econnreset")
+        || lower.contains("econnrefused")
+        || lower.contains("network error")
+}
+
+fn mode_label(m: &str) -> &str {
+    match m {
+        "WARP" => "WARP",
+        "TOR" => "Tor",
+        "PROXY" => "Proxy",
+        "SOCKS" => "SOCKS5",
+        "MULLVAD" => "Mullvad",
+        "WINDSCRIBE" => "Windscribe",
+        _ => m,
+    }
+}
+
+pub(super) async fn probe_ip_impl(
+    command: Vec<String>,
+    model: Option<Value>,
+) -> Result<String, String> {
+    let m = model
+        .as_ref()
+        .and_then(|v| v.as_str())
+        .unwrap_or(PROBE_MODEL);
+    let sidecar = st()
+        .lock()
+        .ok()
+        .map(|g| (g.sidecar_url.clone(), g.sidecar_password.clone()))
+        .unwrap_or((None, None));
+
+    let (Some(base), pass) = sidecar else {
+        return probe_cli(command, m).await;
+    };
+
+    let client = sidecar_client(15)?;
+    let auth = pass.map(|p| format!("Basic {}", STANDARD.encode(format!("opencode:{p}"))));
+    let mut parts = m.splitn(2, '/');
+    let model_obj = match (parts.next(), parts.next()) {
+        (Some(pid), Some(mid)) if !pid.is_empty() && !mid.is_empty() => {
+            serde_json::json!({ "providerID": pid, "id": mid, "variant": "default" })
+        }
+        _ => Value::Null,
+    };
+
+    let mut create_req = client
+        .post(format!("{base}/api/session"))
+        .json(&serde_json::json!({
+            "title": "IP probe",
+            "model": if model_obj.is_null() { Value::Null } else { model_obj },
+        }));
+    if let Some(a) = &auth {
+        create_req = create_req.header("Authorization", a);
+    }
+    let Ok(created_res) = create_req.send().await else {
+        return Ok("failed".into());
+    };
+    if !created_res.status().is_success() {
+        return Ok("failed".into());
+    }
+    let created_body: Value = created_res.json().await.unwrap_or(Value::Null);
+    let Some(id) = created_body["data"]["id"].as_str().map(ToOwned::to_owned) else {
+        return Ok("failed".into());
+    };
+    if let Ok(mut g) = st().lock() {
+        g.probing.insert(id.clone());
+    }
+    let enc_id = percent_encode_component(&id);
+
+    let outcome: String = async {
+        let mut sent_req = client
+            .post(format!("{base}/api/session/{enc_id}/prompt"))
+            .json(&serde_json::json!({ "text": "Reply with exactly the word: pong" }));
+        if let Some(a) = &auth {
+            sent_req = sent_req.header("Authorization", a);
+        }
+        let Ok(sent_res) = sent_req.send().await else {
+            return "failed".to_string();
+        };
+        if !sent_res.status().is_success() {
+            return "failed".to_string();
+        }
+        for _ in 0..80 {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            let mut msg_req = client.get(format!("{base}/api/session/{enc_id}/message"));
+            if let Some(a) = &auth {
+                msg_req = msg_req.header("Authorization", a);
+            }
+            let Ok(msg_res) = msg_req.send().await else {
+                continue;
+            };
+            if !msg_res.status().is_success() {
+                continue;
+            }
+            let body: Value = msg_res.json().await.unwrap_or(Value::Null);
+            let Some(list) = body["data"].as_array() else {
+                continue;
+            };
+            let errors: Vec<&Value> = list
+                .iter()
+                .filter_map(|item| item.get("error").filter(|e| e.is_object()))
+                .collect();
+            if errors.iter().any(|e| {
+                let t = e["type"].as_str().unwrap_or("");
+                let msg = e["message"].as_str().unwrap_or("");
+                t.contains("free-limit") || is_probe_limit(msg)
+            }) {
+                return "limit".to_string();
+            }
+            if errors.iter().any(|e| {
+                let t = e["type"].as_str().unwrap_or("");
+                let msg = e["message"].as_str().unwrap_or("");
+                t.contains("transport") || is_transport_retry(msg)
+            }) {
+                return "retry".to_string();
+            }
+            if !errors.is_empty() {
+                return "failed".to_string();
+            }
+            let mut text_parts = Vec::new();
+            for item in list {
+                if let Some(contents) = item["content"].as_array() {
+                    for part in contents {
+                        if part["type"].as_str() == Some("text")
+                            && let Some(t) = part["text"].as_str()
+                            && !t.trim().is_empty()
+                        {
+                            text_parts.push(t.trim());
+                        }
+                    }
+                }
+            }
+            if text_parts.join(" ").to_ascii_lowercase().contains("pong") {
+                return "ok".to_string();
+            }
+        }
+        "failed".to_string()
+    }
+    .await;
+
+    let mut del_req = client.delete(format!("{base}/api/session/{enc_id}"));
+    if let Some(a) = &auth {
+        del_req = del_req.header("Authorization", a);
+    }
+    let del_ok = del_req.send().await.is_ok_and(|r| r.status().is_success());
+    if !del_ok {
+        let mut arch_req = client
+            .patch(format!("{base}/api/session/{enc_id}"))
+            .json(&serde_json::json!({ "archived": true }));
+        if let Some(a) = &auth {
+            arch_req = arch_req.header("Authorization", a);
+        }
+        let _ = arch_req.send().await;
+    }
+    if let Ok(mut g) = st().lock() {
+        g.probing.remove(&id);
+    }
+    Ok(outcome)
+}
+
+async fn probe_cli(command: Vec<String>, model: &str) -> Result<String, String> {
+    let Some(first) = command.first().cloned() else {
+        return Ok("failed".into());
+    };
+    let mut args: Vec<String> = command.iter().skip(1).cloned().collect();
+    args.extend(
+        [
+            "run",
+            "--standalone",
+            "--archived",
+            "-m",
+            model,
+            "Reply with exactly the word: pong",
+        ]
+        .map(ToOwned::to_owned),
+    );
+    let env_map = match proxy_env() {
+        Ok(Value::Object(m)) => m,
+        _ => serde_json::Map::new(),
+    };
+    let res = tokio::task::spawn_blocking(move || {
+        let mut cmd = std::process::Command::new(first);
+        cmd.args(&args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        for (k, v) in env_map {
+            if let Some(vs) = v.as_str() {
+                cmd.env(k, vs);
+            }
+        }
+        cmd.env("OPENCODE_DISABLE_CHANNEL_DB", "1");
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000);
+        }
+        let Ok(mut child) = cmd.spawn() else {
+            return (false, String::new(), String::new());
+        };
+        let deadline = std::time::Instant::now() + Duration::from_secs(60);
+        let ok = loop {
+            match child.try_wait() {
+                Ok(Some(s)) => break s.success(),
+                Ok(None) if std::time::Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                _ => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break false;
+                }
+            }
+        };
+        let mut out = String::new();
+        let mut err = String::new();
+        if let Some(mut s) = child.stdout.take() {
+            use std::io::Read;
+            let _ = s.read_to_string(&mut out);
+        }
+        if let Some(mut s) = child.stderr.take() {
+            use std::io::Read;
+            let _ = s.read_to_string(&mut err);
+        }
+        (ok, out, err)
+    })
+    .await
+    .unwrap_or((false, String::new(), String::new()));
+
+    let (ok, stdout, stderr) = res;
+    if ok && stdout.to_ascii_lowercase().contains("pong") {
+        return Ok("ok".into());
+    }
+    if is_probe_limit(&stderr) || is_probe_limit(&stdout) {
+        Ok("limit".into())
+    } else {
+        Ok("failed".into())
+    }
+}
+
+pub(super) async fn cleanup_probe_sessions_impl() -> Result<f64, String> {
+    let (cleaned, base, pass, probing) = {
+        let g = st().lock().map_err(|e| e.to_string())?;
+        (
+            g.probes_cleaned,
+            g.sidecar_url.clone(),
+            g.sidecar_password.clone(),
+            g.probing.clone(),
+        )
+    };
+    if cleaned {
+        return Ok(0.0);
+    }
+    let Some(base) = base else { return Ok(0.0) };
+    let client = sidecar_client(15)?;
+    let auth = pass.map(|p| format!("Basic {}", STANDARD.encode(format!("opencode:{p}"))));
+    let mut list_futs = FuturesUnordered::new();
+    for q in ["?archived=true&limit=1000", "?limit=1000"] {
+        let c = client.clone();
+        let url = format!("{base}/api/session{q}");
+        let a = auth.clone();
+        list_futs.push(async move {
+            let mut req = c.get(url);
+            if let Some(auth_hdr) = &a {
+                req = req.header("Authorization", auth_hdr);
+            }
+            req.send().await.ok()
+        });
+    }
+    let mut seen = HashMap::<String, Value>::new();
+    while let Some(res_opt) = list_futs.next().await {
+        if let Some(r) = res_opt
+            && r.status().is_success()
+            && let Ok(body) = r.json::<Value>().await
+            && let Some(arr) = body["data"].as_array()
+        {
+            for item in arr {
+                if let Some(id) = item["id"].as_str() {
+                    seen.insert(id.to_string(), item.clone());
+                }
+            }
+        }
+    }
+    if let Ok(mut g) = st().lock() {
+        g.probes_cleaned = true;
+    }
+    let mut removed = 0.0;
+    for (id, item) in seen {
+        if item["title"].as_str() == Some("IP probe") && !probing.contains(&id) {
+            let enc = percent_encode_component(&id);
+            let mut req = client.delete(format!("{base}/api/session/{enc}"));
+            if let Some(a) = &auth {
+                req = req.header("Authorization", a);
+            }
+            if let Ok(r) = req.send().await
+                && r.status().is_success()
+            {
+                removed += 1.0;
+            }
+        }
+    }
+    Ok(removed)
+}
+
+pub(super) async fn clean_trailing_retries(session_id: &str) -> bool {
+    let (base, pass) = st()
+        .lock()
+        .map(|g| (g.sidecar_url.clone(), g.sidecar_password.clone()))
+        .unwrap_or((None, None));
+    let Some(base) = base else { return false };
+    let Ok(client) = sidecar_client(15) else {
+        return false;
+    };
+    let enc = percent_encode_component(session_id);
+    let base_url = format!("{base}/api/session/{enc}");
+    let auth = pass.map(|p| format!("Basic {}", STANDARD.encode(format!("opencode:{p}"))));
+    let mut req = client.get(format!("{base_url}/message?limit=100&order=desc"));
+    if let Some(a) = &auth {
+        req = req.header("Authorization", a);
+    }
+    let Ok(res) = req.send().await else {
+        return false;
+    };
+    if !res.status().is_success() {
+        return false;
+    }
+    let json: Value = res.json().await.unwrap_or(Value::Null);
+    let mut raw_msgs = if let Some(arr) = json.as_array() {
+        arr.clone()
+    } else if let Some(arr) = json["data"].as_array() {
+        arr.clone()
+    } else {
+        return false;
+    };
+    if raw_msgs.is_empty() {
+        return false;
+    }
+    raw_msgs.reverse();
+    let Ok(Some(target_id)) = find_trailing_barren_resume_id(raw_msgs) else {
+        return false;
+    };
+    let mut stage_req = client
+        .post(format!("{base_url}/revert/stage"))
+        .json(&serde_json::json!({ "messageID": target_id, "files": false }));
+    if let Some(a) = &auth {
+        stage_req = stage_req.header("Authorization", a);
+    }
+    let Ok(stage_res) = stage_req.send().await else {
+        return false;
+    };
+    if !stage_res.status().is_success() {
+        return false;
+    }
+    let mut commit_req = client
+        .post(format!("{base_url}/revert/commit"))
+        .json(&serde_json::json!({}));
+    if let Some(a) = &auth {
+        commit_req = commit_req.header("Authorization", a);
+    }
+    commit_req
+        .send()
+        .await
+        .is_ok_and(|r| r.status().is_success())
+}
+
+pub(super) async fn resume_session_impl(session_id: String) -> Result<Value, String> {
+    if session_id.is_empty() {
+        return Ok(Value::Bool(false));
+    }
+    if let Ok(mut g) = st().lock() {
+        g.resumed_at.insert(session_id.clone(), now_ms());
+    }
+    let _ = clean_trailing_retries(&session_id).await;
+    let client = sidecar_client(15)?;
+    let enc = percent_encode_component(&session_id);
+    for _ in 0..20 {
+        let (base, pass) = st()
+            .lock()
+            .map(|g| (g.sidecar_url.clone(), g.sidecar_password.clone()))
+            .unwrap_or((None, None));
+        let res = if let Some(base) = base {
+            let auth = pass.map(|p| format!("Basic {}", STANDARD.encode(format!("opencode:{p}"))));
+            let mut req = client
+                .post(format!("{base}/api/session/{enc}/synthetic"))
+                .json(&serde_json::json!({ "text": super::AUTO_RESUME_TEXT, "metadata": { "autoResume": true } }));
+            if let Some(a) = &auth {
+                req = req.header("Authorization", a);
+            }
+            req.send().await.ok()
+        } else {
+            None
+        };
+        if let Some(r) = res {
+            if r.status().is_success() {
+                return Ok(Value::Bool(true));
+            }
+            if r.status().as_u16() < 500 {
+                break;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    Ok(Value::Bool(false))
+}
+
+pub(super) async fn session_model_impl(session_id: String) -> Result<Value, String> {
+    if session_id.is_empty() {
+        return Ok(crate::js_shim::undefined());
+    }
+    let (base, pass) = st()
+        .lock()
+        .map(|g| (g.sidecar_url.clone(), g.sidecar_password.clone()))
+        .unwrap_or((None, None));
+    let Some(base) = base else {
+        return Ok(crate::js_shim::undefined());
+    };
+    let client = sidecar_client(10)?;
+    let enc = percent_encode_component(&session_id);
+    let mut req = client.get(format!("{base}/api/session/{enc}"));
+    if let Some(p) = pass {
+        req = req.header(
+            "Authorization",
+            format!("Basic {}", STANDARD.encode(format!("opencode:{p}"))),
+        );
+    }
+    let Ok(res) = req.send().await else {
+        return Ok(crate::js_shim::undefined());
+    };
+    if !res.status().is_success() {
+        return Ok(crate::js_shim::undefined());
+    }
+    let body: Value = res.json().await.unwrap_or(Value::Null);
+    let model = &body["data"]["model"];
+    match (model["providerID"].as_str(), model["id"].as_str()) {
+        (Some(pid), Some(mid)) if !pid.is_empty() && !mid.is_empty() => {
+            Ok(Value::String(format!("{pid}/{mid}")))
+        }
+        _ => Ok(crate::js_shim::undefined()),
+    }
+}
+
+pub(super) async fn hunt_ip_impl(
+    command: Vec<String>,
+    force_probe: Option<bool>,
+    model: Option<String>,
+    time_str: Option<String>,
+) -> Result<Value, String> {
+    let start_mode = get_mode()?.as_str().unwrap_or("NONE").to_string();
+    let chain_str = super::normalize_chain(&load_saved().chain, &start_mode);
+    let mut chain = vec![start_mode.clone()];
+    chain.extend(
+        chain_str
+            .split(',')
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned),
+    );
+    if chain.len() == 1 && start_mode == "NONE" {
+        let msg = "pick WARP, Tor or Proxy first (None cannot change the IP)";
+        let _ = auto_status(format!("auto-rotate failed: {msg}"), Some(true), time_str);
+        return Ok(serde_json::json!({ "ok": false, "message": msg }));
+    }
+    let max = load_saved().attempts;
+    let mut stage = 0usize;
+    let mut broken = 0i64;
+    let mut rotate_fails = 0i64;
+    for attempt in 1..=max {
+        let mode = chain[stage].clone();
+        if mode != get_mode()?.as_str().unwrap_or("") {
+            let _ = auto_status(
+                format!(
+                    "switching to {} ({}/{})…",
+                    mode_label(&mode),
+                    stage + 1,
+                    chain.len()
+                ),
+                None,
+                None,
+            );
+            let applied = apply_mode(mode.clone()).await?;
+            if applied["ok"].as_bool() != Some(true) {
+                stage += 1;
+                if stage >= chain.len() {
+                    let _ = auto_status(
+                        format!(
+                            "auto-rotate failed: {}",
+                            applied["message"].as_str().unwrap_or("")
+                        ),
+                        Some(true),
+                        time_str,
+                    );
+                    return Ok(applied);
+                }
+                continue;
+            }
+            refill_pool_if_proxy();
+        }
+        let _ = auto_status(
+            format!("changing the IP - attempt {attempt}/{max}…"),
+            None,
+            None,
+        );
+        let cur_mode = get_mode()?.as_str().unwrap_or("NONE").to_string();
+        let before = st()
+            .lock()
+            .ok()
+            .and_then(|g| g.known.get(&cur_mode).cloned());
+        let mut net = remember_result(rotate(cur_mode.clone()).await?);
+        if net["ok"].as_bool() != Some(true) {
+            rotate_fails += 1;
+            if rotate_fails < 2 {
+                continue;
+            }
+            stage += 1;
+            if stage >= chain.len() {
+                let _ = auto_status(
+                    format!(
+                        "auto-rotate failed: {}",
+                        net["message"].as_str().unwrap_or("")
+                    ),
+                    Some(true),
+                    time_str,
+                );
+                return Ok(net);
+            }
+            rotate_fails = 0;
+            continue;
+        }
+        rotate_fails = 0;
+        if cur_mode == "WARP"
+            && let Some(ref ip) = net["ip"].as_str().map(ToOwned::to_owned)
+            && before.as_deref() == Some(ip.as_str())
+            && run_warp(&["status"]).await.0
+        {
+            if let Ok(mut g) = st().lock() {
+                g.prefer_warp_client = true;
+            }
+            let (client_res, _) = new_warp_registration().await;
+            if client_res["ok"].as_bool() == Some(true) {
+                net = remember_result(client_res);
+            } else if let Ok(mut g) = st().lock() {
+                g.prefer_warp_client = false;
+            }
+        }
+        let ip = net["ip"].as_str().map(ToOwned::to_owned);
+        if let Some(ref addr) = ip
+            && (before.as_deref() == Some(addr.as_str()) || is_burned(addr))
+        {
+            continue;
+        }
+        if load_saved().fast && force_probe != Some(true) {
+            let msg = format!(
+                "{} - not checked (fast mode)",
+                net["message"].as_str().unwrap_or("")
+            );
+            return Ok(serde_json::json!({ "ok": true, "ip": net["ip"], "message": msg }));
+        }
+        let ip_label = ip.as_deref().unwrap_or("the new IP");
+        let _ = auto_status(
+            format!("testing {ip_label} on a temporary session - attempt {attempt}/{max}…"),
+            None,
+            None,
+        );
+        let mut state = probe_ip_impl(command.clone(), model.clone().map(Value::String)).await?;
+        if state == "retry" {
+            tokio::time::sleep(Duration::from_millis(700)).await;
+            state = probe_ip_impl(command.clone(), model.clone().map(Value::String)).await?;
+            if state == "retry" {
+                state = "failed".into();
+            }
+        }
+        if state == "ok" {
+            let unit = if attempt == 1 { "try" } else { "tries" };
+            let msg = format!(
+                "{} - works after {attempt} {unit}",
+                net["message"].as_str().unwrap_or("")
+            );
+            return Ok(serde_json::json!({ "ok": true, "ip": net["ip"], "message": msg }));
+        }
+        let is_tunnel = st().lock().ok().is_some_and(|g| g.warp_tunnel);
+        if state == "limit" && cur_mode == "WARP" && is_tunnel && run_warp(&["status"]).await.0 {
+            if let Ok(mut g) = st().lock() {
+                g.prefer_warp_client = true;
+                g.warp_tunnel = false;
+            }
+            warp_direct_stop().await;
+            drop_gate_tunnels();
+        }
+        broken = if state == "failed" { broken + 1 } else { 0 };
+        let bmax = if get_mode()?.as_str() == Some("PROXY") {
+            max
+        } else {
+            2
+        };
+        if broken >= bmax {
+            stage += 1;
+            if stage >= chain.len() {
+                let msg = "the IP probe failed for a reason that is not a limit";
+                let _ = auto_status(format!("auto-rotate failed: {msg}"), Some(true), time_str);
+                return Ok(serde_json::json!({ "ok": false, "message": msg }));
+            }
+            broken = 0;
+        }
+    }
+    let msg = format!("no free IP after {max} tries");
+    let _ = auto_status(format!("auto-rotate failed: {msg}"), Some(true), time_str);
+    Ok(serde_json::json!({ "ok": false, "message": msg }))
+}

@@ -83,6 +83,7 @@ const getBase = (appId: string): Configuration => {
       "resources/**/*",
       "!resources/opencode-cli*",
       "!resources/tor{,/**/*}",
+      "!resources/native{,/**/*}",
       // Keep only the target platform's node-pty prebuild when cross-packaging with --cpu=*.
       ...CLI_BINARIES.filter((item) => item.os !== target.os || item.cpu !== target.cpu).map(
         (item) => `!**/node_modules/@lydell/node-pty-${item.os}-${item.cpu}{,/**/*}`,
@@ -107,6 +108,10 @@ const getBase = (appId: string): Configuration => {
         from: "resources/",
         to: "",
         filter: ["opencode-cli", "opencode-cli.exe", "opencode-cli.version"],
+      },
+      {
+        from: "resources/native",
+        to: "native",
       },
       // Portable Tor for the Tor mode (Windows), so nothing has to be installed next to the app. Linux/macOS use
       // the distribution's Tor (the app reports how to install it instead of shipping a second copy).

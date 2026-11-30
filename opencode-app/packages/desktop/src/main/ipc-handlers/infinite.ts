@@ -8,6 +8,7 @@ import {
   fetchList,
   getMode,
   getOptions,
+  getTokenStats,
   autoStatus,
   huntIp,
   leaveMode,
@@ -258,6 +259,7 @@ export const infiniteHandlers = InfiniteRpcs.toLayer(
       InfiniteClearBurned: () => Effect.promise(clearBurned).pipe(Effect.map(wireResult)),
       InfiniteCheckIp: () => Effect.promise(checkIp).pipe(Effect.map(wireResult)),
       InfiniteGetOptions: () => Effect.sync(getOptions),
+      InfiniteGetTokenStats: () => Effect.sync(getTokenStats),
       InfiniteSetOptions: (options) =>
         Effect.promise(() =>
           setOptions({ ...options, warpEngine: warpEngineOf(options.warpEngine) }).then(getOptions),

@@ -88,6 +88,12 @@ export type ElectronAPI = {
   infiniteProvidersSave(input: { deepaiKey: string; omnirouteUrl: string; omnirouteKey: string }): Promise<{ ok: boolean; message: string; ip?: string }>
   infiniteProvidersDeepAILogin(): Promise<{ ok: boolean; message: string; ip?: string }>
   infiniteGetOptions(): Promise<{ auto: boolean; country: string; custom: string; fast: boolean; attempts: number; rotateUrl: string; vpnLocations: string; socks: string; chain: string; warpEngine: string; burned: number }>
+  infiniteGetTokenStats(): Promise<{
+    allTime: { input: number; output: number; reasoning: number; cacheRead: number; cacheWrite: number; total: number }
+    ip: string
+    ipTokens: { input: number; output: number; reasoning: number; cacheRead: number; cacheWrite: number; total: number }
+    ipCount: number
+  }>
   infiniteSetOptions(options: { auto: boolean; country: string; custom: string; fast: boolean; attempts: number; rotateUrl: string; vpnLocations: string; socks: string; chain: string; warpEngine: string; burned: number }): Promise<{ auto: boolean; country: string; custom: string; fast: boolean; attempts: number; rotateUrl: string; vpnLocations: string; socks: string; chain: string; warpEngine: string; burned: number }>
   infiniteCheckIp(): Promise<{ ok: boolean; message: string; ip?: string }>
   infiniteRestoreSession(): Promise<{ ok: boolean; message: string; ip?: string }>

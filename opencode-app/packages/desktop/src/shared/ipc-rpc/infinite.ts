@@ -98,8 +98,27 @@ export const InfiniteToolInstall = Rpc.make("InfiniteToolInstall", {
 
 export const InfiniteDictate = Rpc.make("InfiniteDictate", { success: Result })
 
+const TokenCounts = Schema.Struct({
+  input: Schema.Number,
+  output: Schema.Number,
+  reasoning: Schema.Number,
+  cacheRead: Schema.Number,
+  cacheWrite: Schema.Number,
+  total: Schema.Number,
+})
+
+export const InfiniteGetTokenStats = Rpc.make("InfiniteGetTokenStats", {
+  success: Schema.Struct({
+    allTime: TokenCounts,
+    ip: Schema.String,
+    ipTokens: TokenCounts,
+    ipCount: Schema.Number,
+  }),
+})
+
 export const InfiniteRpcs = RpcGroup.make(
   InfiniteDictate,
+  InfiniteGetTokenStats,
   InfiniteToolPlan,
   InfiniteToolInstall,
   InfiniteRoute64Import,

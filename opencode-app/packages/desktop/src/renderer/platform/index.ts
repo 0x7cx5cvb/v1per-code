@@ -59,6 +59,7 @@ export function createDesktopPlatform(api: ElectronAPI, windowState: DesktopWind
       providersSave: (input) => api.infiniteProvidersSave(input),
       providersDeepAILogin: () => api.infiniteProvidersDeepAILogin(),
       getOptions: () => api.infiniteGetOptions(),
+      getTokenStats: () => api.infiniteGetTokenStats(),
       setOptions: (options) => api.infiniteSetOptions(options),
       checkIp: () => api.infiniteCheckIp(),
       restoreSession: () => api.infiniteRestoreSession(),
