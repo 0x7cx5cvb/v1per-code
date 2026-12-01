@@ -1,6 +1,7 @@
 import { encodeFilePath, getFilename } from "@opencode/util/path"
 import { parseSessionMention } from "@opencode/util/session-mention"
 import { serializePrompt } from "./prompt-parts"
+import { activePreset, withPreset, type PromptPreset } from "./presets"
 import type { FileSelection } from "@/workspaces/files/model"
 import type {
   AgentPart,
@@ -49,6 +50,8 @@ type BuildPromptRequestInput = {
   sessionDirectory: string
   // Comment mentions that name an existing file; when given, the others stay text and are not attached.
   existingMentions?: ReadonlySet<string>
+  // A saved prompt to send in front of this message; undefined reads the active preset.
+  preset?: PromptPreset | null
 }
 
 const absolute = (directory: string, path: string) => {
@@ -217,8 +220,11 @@ export function buildPromptRequest(input: BuildPromptRequestInput): PromptReques
     .filter(isPathAttachment)
     .map((part) => ({ name: part.filename, mime: part.mime, path: part.path }))
 
+  const preset = input.preset === undefined ? activePreset() : input.preset
+
   return {
-    text: [
+    // The preset rides in the sent text only: the transcript keeps what was typed.
+    text: withPreset([
       ...(text.trim() ? [text] : []),
       ...attachments.map(formatAttachmentReference),
       ...comments.map((comment) => {
@@ -228,7 +234,7 @@ export function buildPromptRequest(input: BuildPromptRequestInput): PromptReques
 
         return formatCommentNote(comment)
       }),
-    ].join("\n"),
+    ].join("\n"), preset),
     displayText: text,
     files: [...files, ...context, ...inline],
     agents,
