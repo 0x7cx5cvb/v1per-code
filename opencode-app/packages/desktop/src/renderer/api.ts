@@ -91,6 +91,7 @@ export const api: ElectronAPI = {
   infiniteGetMode: () => invoke("InfiniteGetMode"),
   infiniteSetMode: (mode) => invoke("InfiniteSetMode", { mode }).then(mutable),
   infiniteResetLimit: () => invoke("InfiniteResetLimit").then(mutable),
+  infiniteNewIp: () => invoke("InfiniteNewIp").then(mutable),
   infiniteStop: () => invoke("InfiniteStop").then(mutable),
   infiniteProvidersStatus: () => invoke("InfiniteProvidersStatus"),
   infiniteProvidersSave: (input) => invoke("InfiniteProvidersSave", input).then(mutable),

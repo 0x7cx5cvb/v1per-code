@@ -214,10 +214,14 @@ export const useSessionCommands = (actions: SessionCommandContext) => {
 
   const runCommandEffect = (effect: SessionCommandsEffect) => {
     if (effect.type === "compact.run") {
-      data.session.compact({ sessionID: effect.sessionID, model: actions.model() }).then(
+      // A synchronous throw (no model, a closed client) must settle the attempt too, or the control stays
+      // disabled behind its spinner until the session is reopened.
+      const fail = (cause: unknown) =>
+        dispatchCommands({ type: "compact.failed", attempt: effect.attempt, sessionID: effect.sessionID, cause })
+
+      Promise.try(() => data.session.compact({ sessionID: effect.sessionID, model: actions.model() })).then(
         () => dispatchCommands({ type: "compact.succeeded", attempt: effect.attempt, sessionID: effect.sessionID }),
-        (cause: unknown) =>
-          dispatchCommands({ type: "compact.failed", attempt: effect.attempt, sessionID: effect.sessionID, cause }),
+        fail,
       )
 
       return

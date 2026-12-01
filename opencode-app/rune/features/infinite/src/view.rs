@@ -202,11 +202,29 @@ pub fn bottom_bar<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
             crate::open_dialog(s, DialogKind::Status);
         });
 
-    let mut reset_btn = bar_btn(p, "inf-reset-btn", "Reset limit", busy);
+    // One press, same route, a new exit address: what people reach for when a provider starts
+    // answering "limit reached" and the session is still worth keeping.
+    let mut new_ip_btn = bar_btn(p, "inf-newip-btn", "New IP", busy).help(
+        "Gets a new exit address on the route in use. Keeps your session, your chat and your settings."
+            .to_string(),
+    );
+    if !busy {
+        new_ip_btn = new_ip_btn.on_press_tx(|s: &mut H, tx: &mut Tx| {
+            tx.instant();
+            crate::new_ip_now(s);
+        });
+    }
+
+    // Asks first: the press saves the sign-in aside and restarts the background service, so it
+    // should never happen from a slip of the mouse.
+    let mut reset_btn = bar_btn(p, "inf-reset-btn", "Reset limit", busy).help(
+        "Free limit already hit? Saves the session aside and renews the IP. Asks before doing it."
+            .to_string(),
+    );
     if !busy {
         reset_btn = reset_btn.on_press_tx(|s: &mut H, tx: &mut Tx| {
             tx.instant();
-            crate::rotate_now(s);
+            crate::open_dialog(s, DialogKind::ResetLimit);
         });
     }
 
@@ -305,6 +323,7 @@ pub fn bottom_bar<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
         .child(modes_row)
         .child(adv_btn)
         .child(status_btn)
+        .child(new_ip_btn)
         .child(reset_btn)
         .child(auto_btn)
         .child(settings_btn)
@@ -333,11 +352,15 @@ pub fn dialog_layer<H: InfiniteHost + 'static>(s: &H, p: &Pal, cx: &Cx<H>) -> Ve
     let max_h = (win[1] - 48.0).max(320.0);
     let w = if is_settings {
         st.look.modal_w.min(max_w).max(420.0)
+    } else if kind == DialogKind::ResetLimit {
+        max_w.min(560.0)
     } else {
         DialogSize::Large.width(win[0]).min(max_w).max(480.0)
     };
     let h = if is_settings {
         st.look.modal_h.min(max_h).max(320.0)
+    } else if kind == DialogKind::ResetLimit {
+        max_h.min(400.0)
     } else {
         DialogSize::Large.height(win[1]).min(max_h).max(420.0)
     };
@@ -350,6 +373,10 @@ pub fn dialog_layer<H: InfiniteHost + 'static>(s: &H, p: &Pal, cx: &Cx<H>) -> Ve
         DialogKind::Providers => (
             "Providers",
             "DeepAI signs in with your DeepAI account. OmniRoute accepts a local or remote OpenAI-compatible URL and its API key. Both stay on this computer.",
+        ),
+        DialogKind::ResetLimit => (
+            "Reset limit",
+            "For when the free limit has already been hit. Nothing is deleted: the session is kept in a backup folder.",
         ),
         DialogKind::SettingsBasic | DialogKind::SettingsAdvanced | DialogKind::Personalization => (
             "Settings",
@@ -436,6 +463,7 @@ pub fn dialog_layer<H: InfiniteHost + 'static>(s: &H, p: &Pal, cx: &Cx<H>) -> Ve
 
     let body_content = match kind {
         DialogKind::Status => status_body(s, p),
+        DialogKind::ResetLimit => reset_limit_body(s, p),
         DialogKind::SettingsBasic => basic_settings_body(s, p),
         DialogKind::SettingsAdvanced => advanced_settings_body(s, p),
         DialogKind::Providers => providers_body(s, p),
@@ -649,6 +677,75 @@ fn status_body<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
     out
 }
 
+/// Confirmation for "Reset limit". Explains what the press does before anything is moved.
+fn reset_limit_body<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
+    let st = s.infinite();
+    let busy = st.busy;
+    let mode = mode_label(&st.mode).to_string();
+
+    let step = |n: &'static str, line: String| {
+        row()
+            .w_full()
+            .gap(12.0)
+            .child(
+                el()
+                    .size(22.0, 22.0)
+                    .radius(11.0)
+                    .center()
+                    .fill(p.layer2)
+                    .child(text(n.to_owned()).font(SMALL).color(p.muted)),
+            )
+            .child(text(line).font(SMALL).color(p.muted).grow(1.0).min_w(0.0).wrap())
+    };
+
+    let go = button("Reset limit", ButtonVariant::Danger)
+        .disabled(busy)
+        .on_press_tx(|s: &mut H, tx: &mut Tx| {
+            tx.instant();
+            crate::close_dialog(s, tx);
+            crate::reset_limit_now(s);
+        })
+        .build(kit(p));
+
+    col()
+        .key("inf-reset-body")
+        .w_full()
+        .gap(18.0)
+        .child(
+            col()
+                .w_full()
+                .gap(10.0)
+                .child(step("1", "Your sign-in is moved to a backup folder. Nothing is deleted.".to_string()))
+                .child(step(
+                    "2",
+                    format!("A new IP is picked through {mode}, so the free limit starts over."),
+                ))
+                .child(step(
+                    "3",
+                    "The background service restarts to pick up the new session. Your chats and settings stay."
+                        .to_string(),
+                )),
+        )
+        .child(
+            row()
+                .w_full()
+                .gap(10.0)
+                .wrap()
+                .center_y()
+                .child(go)
+                .child(
+                    button("Cancel", ButtonVariant::Ghost)
+                        .on_press_tx(|s: &mut H, tx: &mut Tx| crate::close_dialog(s, tx))
+                        .build(kit(p)),
+                )
+                .child(
+                    text("You can put it back later from Settings, under Saved session.")
+                        .font(SMALL)
+                        .color(p.faint),
+                ),
+        )
+}
+
 fn basic_settings_body<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
     let st = s.infinite();
     let busy = st.busy;
@@ -721,6 +818,21 @@ fn basic_settings_body<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
                 .build(kit(p)),
         );
 
+    let reset_limit_btn = button("Reset limit", ButtonVariant::Danger)
+        .disabled(busy)
+        .on_press_tx(|s: &mut H, tx: &mut Tx| {
+            tx.instant();
+            crate::open_dialog(s, DialogKind::ResetLimit);
+        })
+        .build(kit(p));
+    let restore_btn = button("Restore saved session", ButtonVariant::Ghost)
+        .disabled(busy)
+        .on_press_tx(|s: &mut H, tx: &mut Tx| {
+            tx.instant();
+            crate::restore_session_now(s);
+        })
+        .build(kit(p));
+
     let mut reset_row = row().w_full().gap(12.0).wrap().center_y().child(
         button("Restore defaults", ButtonVariant::Ghost)
             .disabled(busy)
@@ -792,6 +904,19 @@ fn basic_settings_body<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
             "Recent connection changes",
             "The last ten changes on this computer. Nothing is sent anywhere.",
             history_col,
+        ))
+        .child(card_box(
+            p,
+            "inf-card-limit",
+            "Free limit reached?",
+            "Saves the session aside and renews the IP, so the free limit starts over. It asks before doing it, and nothing is deleted.",
+            row()
+                .w_full()
+                .gap(10.0)
+                .wrap()
+                .center_y()
+                .child(reset_limit_btn)
+                .child(restore_btn),
         ))
         .child(card_box(
             p,

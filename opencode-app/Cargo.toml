@@ -78,7 +78,7 @@ members = [
     "rune/crates/ureq-web",
     "rune/crates/win-install",
 ]
-exclude = ["rune/apps/browser-engine", "rune/apps/office-engine", "rune/crates/office-preview"]
+exclude = ["rune/apps/browser-engine", "rune/apps/office-engine", "rune/crates/office-preview", "crates/rune-portable"]
 
 [workspace.package]
 edition = "2024"

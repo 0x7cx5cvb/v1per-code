@@ -73,6 +73,13 @@ pub(super) fn warp_tunnel_path() -> PathBuf {
             return p;
         }
     }
+    // Same courtesy Tor already gets: a `wireproxy` the user installed (package manager, PATH entry)
+    // is a valid tunnel. Without this, a build whose `resources` directory is missing had no way to
+    // find one at all, and the WARP button answered "not available" with a working binary on PATH.
+    let found = on_path(&name);
+    if Path::new(&found).exists() {
+        return PathBuf::from(found);
+    }
     PathBuf::from("resources").join("bin").join(name)
 }
 
@@ -97,7 +104,24 @@ fn iso_now() -> String {
     format!("{yr:04}-{mo:02}-{d:02}T{h:02}:{m:02}:{s:02}.000Z")
 }
 
-fn kill_lingering(port: u16) {
+/// Image name (lower case) of the process with this PID, from `tasklist`. Windows only.
+fn process_image(pid: &str) -> Option<String> {
+    let filter = format!("PID eq {pid}");
+    let mut cmd = Command::new("tasklist");
+    cmd.args(["/FI", filter.as_str(), "/FO", "CSV", "/NH"]);
+    #[cfg(target_os = "windows")]
+    cmd.creation_flags(0x0800_0000);
+    let out = cmd.output().ok()?;
+    let text = String::from_utf8_lossy(&out.stdout).to_string();
+    let first = text.lines().next()?.trim().trim_start_matches('"').to_string();
+    let name = first.split('"').next()?.to_ascii_lowercase();
+    if name.is_empty() { None } else { Some(name) }
+}
+
+/// Frees `port` by killing the process listening on it, but only when its image name contains one
+/// of `names` (`tor`, `wireproxy`). Whatever else holds the port is somebody else's program and is
+/// left alone; the caller then fails to bind and says so instead of killing it.
+pub(crate) fn kill_lingering(port: u16, names: &[&str]) {
     if cfg!(target_os = "windows") {
         let mut cmd = Command::new("netstat");
         cmd.args(["-ano", "-p", "tcp"]);
@@ -110,6 +134,7 @@ fn kill_lingering(port: u16) {
                     && line.contains("LISTENING")
                     && let Some(pid) = line.split_whitespace().last()
                     && pid != "0"
+                    && process_image(pid).is_some_and(|image| names.iter().any(|n| image.contains(*n)))
                 {
                     let mut k = Command::new("taskkill");
                     k.args(["/PID", pid, "/F", "/T"]);
@@ -131,7 +156,7 @@ pub(super) async fn warp_direct_stop() {
             let _ = c.kill();
             let _ = c.wait();
         }
-        kill_lingering(WARP_DIRECT_PORT);
+        kill_lingering(WARP_DIRECT_PORT, &["wireproxy"]);
     })
     .await
     .ok();

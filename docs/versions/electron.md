@@ -1,0 +1,138 @@
+# Electron version
+
+The classic desktop is an Electron app: the OpenCode window is Chromium, wrapped by `packages/desktop`. It ships with its own installer and, on Windows and Linux, with the terminal launchers that do the same job in a console.
+
+- Current desktop: **2.2.33**, published in release **v2.61.1**.
+- Windows: `OpenCode-Infinite-Desktop.exe` (272 MB), a one-click installer.
+- Linux: `opencode-desktop-linux-x86_64.AppImage`, one file that runs as it is.
+- macOS: the last build is 2.2.32 (release v2.60.31); a new one needs a Mac to compile.
+
+Looking for the native shell instead? See [Rune](rune.md).
+
+## Install
+
+### Windows
+
+`OpenCode-Infinite-Desktop.exe` installs the app. It needs no terminal, no Cloudflare WARP app, no WireGuard and no administrator rights. The installer is not Authenticode-signed, so SmartScreen may warn; check the SHA-256 before choosing **More info › Run anyway**.
+
+1. Install and open it.
+2. Use the bottom bar: **Auto**, **None**, **Advanced**, **Status**, **New IP**, **Reset limit**, **Auto-rotate**, **Settings**.
+3. On the first free-tier limit, Infinite changes the IP and continues the chat by itself.
+
+### Linux
+
+```bash
+chmod +x opencode-desktop-linux-x86_64.AppImage
+./opencode-desktop-linux-x86_64.AppImage
+```
+
+The AppImage is x64 only and updates itself from `latest-linux.yml`. They use the system `warp-cli`, `tor` and `wg-quick` when those modes are selected; the built-in WARP tunnel needs no driver. A missing prerequisite is reported, never silently replaced by a route you did not pick.
+
+### macOS
+
+`opencode-desktop-mac-arm64.app.tar` (Apple Silicon) or `opencode-desktop-mac-x64.app.tar` (Intel). Extract with `tar -xf`, move `OpenCode.app` to **Applications**, then open it. macOS 13 or newer.
+
+The bundle is ad-hoc signed, not notarized. On first launch, right-click **Open**, or:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/OpenCode.app
+```
+
+## What the desktop includes
+
+- **Auto:** uses the installed Cloudflare WARP client when it answers; otherwise the WARP tunnel built into the app.
+- **Network modes:** built-in WARP, Tor, HTTP proxy, SOCKS5, Route64, Mullvad and Windscribe. Only OpenCode uses the selected route; the browser and other apps stay direct.
+- **New IP:** changes the exit address on the route in use and tests it on a temporary chat; the conversation is untouched.
+- **Reset limit:** obtains a new IP without deleting the conversation, and tests the new address before the chat comes back.
+- **Auto-rotate:** after a free limit, new IPs are tried on a temporary chat. Default is **15 attempts** (15 to 50 in Settings). The first IP that answers is used, then the waiting chats resume.
+- **Stop:** releases the network lock immediately if an attempt hangs.
+- **No visible `continue`:** the resume is a hidden message; the temporary probe chat is deleted.
+- **Red notice:** “free limit reached / changing IP” appears in the chat and in the bottom bar. The full IP and timings appear only with **Settings › Basic › Full detail**.
+- **Providers:** DeepAI and OmniRoute are normal OpenCode providers in **Settings › Providers**.
+- **Updates:** the version is in **Settings › About**; the in-app updater installs the next Electron build from this repository (`latest.yml` on Windows, `latest-linux.yml` for the AppImage).
+- **Appearance:** themes, background image, text color and voice dictation.
+
+## Terminal launchers
+
+`OpenCode Infinite.bat` runs the normal OpenCode on Windows with WARP, Tor, free proxies, SOCKS5, Route64, WireGuard/VPN Gate, IP search, automatic resume and a portable configuration. One file, no installation. `opencode-infinite.sh` is the Linux equivalent. There is no macOS launcher; use the desktop app there.
+
+```powershell
+$d = [Environment]::GetFolderPath('Desktop')
+iwr 'https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.31/OpenCode-Infinite.bat' -UseBasicParsing -OutFile "$d\OpenCode-Infinite.bat"
+& "$d\OpenCode-Infinite.bat"
+```
+
+```bash
+mkdir -p ~/.local/share/opencode-infinite
+curl -fsSL 'https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.31/opencode-infinite.sh' \
+  -o ~/.local/share/opencode-infinite/opencode-infinite.sh
+bash ~/.local/share/opencode-infinite/opencode-infinite.sh
+```
+
+The launcher asks before installing anything.
+
+## Connection modes
+
+| Mode | Desktop | Launcher | Notes |
+|---|---|---|---|
+| **WARP** | Auto / built-in | Yes | Cloudflare WARP in local proxy mode. A new registration gives a new exit IP. |
+| **TOR** | Yes | Yes | Portable Tor on Windows; the system Tor on Linux and macOS. |
+| **PROXY** | Yes | Yes | Free HTTP proxies or your own `host:port` list. Dead entries are skipped. |
+| **SOCKS5** | Yes | Yes | Your SOCKS5 servers, exposed to OpenCode through a local HTTP bridge. |
+| **ROUTE64** | Yes | Yes | Your WireGuard configuration, with a fixed exit. |
+| **MULLVAD / WINDSCRIBE** | Yes | Yes | Rotates locations through the installed client. |
+| **NONE** | Yes | Yes | Direct connection. |
+| **VPN GATE** | — | Windows only | Public OpenVPN servers; needs an administrator window. |
+
+## How a limit is recovered
+
+1. OpenCode reports `provider.free-limit`.
+2. Infinite takes the network lock and changes the exit.
+3. It sends one short message on a temporary chat, through the running service, to prove the new IP can answer.
+4. If the probe answers, the temporary chat is deleted and the waiting chats receive a hidden resume message.
+5. If the IP is still limited, the next IP is tried.
+
+The temporary chat is the only session Infinite deletes.
+
+## Files and settings
+
+| What | Where |
+|---|---|
+| Desktop settings and network history | Electron `userData` folder (`infinite.json`) |
+| Providers and API keys | OpenCode config directory (`opencode.json`) |
+| OpenCode sessions | OpenCode data directory |
+| Launcher settings | `%LOCALAPPDATA%\opencode-infinite\` (Windows) or `~/.config/opencode-infinite/` (Linux) |
+| Infinite WARP registration | `warp-direct.json` in Infinite's state folder |
+| Probe sessions | Created with the title `IP probe`, deleted after the check |
+
+Do not share `opencode.json`, `auth.json` or the WARP registration file: they contain credentials.
+
+## Verify a download
+
+Each release has its own `SHA256SUMS`; the [v2.61.1 file](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.61.1/SHA256SUMS) covers every file in that release.
+
+```bash
+sha256sum -c SHA256SUMS
+```
+
+```powershell
+Get-FileHash .\OpenCode-Infinite-Desktop.exe -Algorithm SHA256
+```
+
+The `sha512` value inside `latest.yml` is updater metadata, not the public checksum.
+
+## Troubleshooting
+
+**The limit notice stays red and the IP does not change.** Open **Status › Fix connection**. It tests the available routes in order; if every one fails, the notice names the failure.
+
+**Auto-rotate runs but the chat hits the limit again.** That IP was already spent. Infinite remembers used IPs and does not hand the same one back immediately. If the account itself is limited, another IP cannot help.
+
+**WARP does not answer.** The desktop uses its bundled tunnel when the Cloudflare app is missing or stopped. Open **Status** to see whether the selected engine is available.
+
+**A provider does not appear.** Use **Settings › Providers**. DeepAI needs a browser sign-in or an API key; OmniRoute needs its server address and key.
+
+**`ECONNREFUSED 127.0.0.1:40000` after updating.** That port is the Cloudflare WARP proxy, not the OpenCode server. Update to desktop 2.2.31 or newer and restart; deleting `service.json`, the database or the chats is not necessary.
+
+## Build
+
+See [Build from source](../build.md).

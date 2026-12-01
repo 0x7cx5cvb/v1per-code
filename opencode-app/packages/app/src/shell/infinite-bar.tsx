@@ -271,6 +271,15 @@ export function InfiniteBar() {
         <button type="button" class={button} title="What works on this computer, and the fix if something does not." onClick={() => void dialog.show(() => <ConnectionDialog />)}>
           Status
         </button>
+        <button
+          type="button"
+          class={button}
+          disabled={busy()}
+          title="New exit address on the route in use. Keeps your session and the chat, and connects Auto first when nothing is connected."
+          onClick={() => void run("Getting a new IP…", () => infinite!.newIp?.() ?? infinite!.resetLimit())}
+        >
+          New IP
+        </button>
         <button type="button" class={button} disabled={busy()} onClick={() => void run("Limit reached — resetting the connection…", () => infinite!.resetLimit())}>
           Reset limit
         </button>

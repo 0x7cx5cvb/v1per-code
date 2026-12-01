@@ -8,25 +8,29 @@ mod probe;
 mod tor_proxy;
 mod warp;
 
+pub(crate) use warp::kill_lingering;
+
 use crate::js_shim as js;
 use net::{
     drop_gate_tunnels, ensure_proxy_gate_for_mode, native_dir, parse_trace_field, reachable,
-    run_clean_async, spawn_proxy_gate, spawn_socks_bridge,
+    run_clean_async, spawn_proxy_gate, spawn_socks_bridge, stop_socks_bridge,
 };
 use probe::{
-    clean_trailing_retries as clean_trailing_retries_impl, cleanup_probe_sessions_impl,
-    hunt_ip_impl, probe_ip_impl, resume_session_impl, session_model_impl,
+    cli_command_impl, clean_trailing_retries as clean_trailing_retries_impl,
+    cleanup_probe_sessions_impl, hunt_ip_impl, probe_ip_impl, resume_session_impl,
+    session_model_impl,
 };
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::Child;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tor_proxy::{
     pick_proxy, proxy_works, refill_pool, rotate_proxy, rotate_socks, rotate_tor, rotate_vpn,
-    start_tor,
+    start_tor, stop_tor,
 };
 use warp::{connect_warp, rotate_warp, warp_direct_stop, warp_proxy};
 
@@ -911,9 +915,181 @@ pub async fn apply_mode(next: String) -> Result<Value, String> {
             }
         }
         "MULLVAD" | "WINDSCRIBE" => remember_result(rotate_vpn(&next).await?),
+        "NONE" => {
+            disconnect_tunnels().await;
+            serde_json::json!({ "ok": true, "message": "No proxy (NONE)." })
+        }
         _ => serde_json::json!({ "ok": true, "message": "No proxy (NONE)." }),
     };
     Ok(res)
+}
+
+/// Is anything the engine starts still holding a port? Used to decide whether a click on NONE
+/// really has nothing to do, and to find tunnels a crashed run left behind.
+async fn tunnels_listening() -> bool {
+    tokio::task::spawn_blocking(|| local_listening(TOR_SOCKS) || local_listening(WARP_DIRECT_PORT))
+        .await
+        .unwrap_or(false)
+}
+
+/// Disconnecting means all of it: the Tor daemon kept warm for fast switching, the WARP tunnel, and
+/// the proxy gate that sits in front of them. Leaving NONE stale was how a `tor.exe` outlived the
+/// mode it belonged to and kept answering on 19050 for the next mode that wanted it.
+async fn disconnect_tunnels() {
+    if local_listening(TOR_SOCKS) || local_listening(TOR_CONTROL) {
+        stop_tor().await;
+    }
+    if local_listening(WARP_DIRECT_PORT) || st().lock().is_ok_and(|g| g.warp_child.is_some()) {
+        if let Ok(mut g) = st().lock() {
+            g.warp_tunnel = false;
+        }
+        warp_direct_stop().await;
+    }
+    stop_socks_bridge(TOR_HTTP);
+    stop_socks_bridge(SOCKS_HTTP);
+    drop_gate_tunnels();
+}
+
+/// What a click on a mode button costs, given where the app already is.
+#[derive(Debug, PartialEq, Eq)]
+pub(self) enum SwitchPlan {
+    /// Same mode and its tunnel answers: answer from state, touch nothing on the network.
+    Noop,
+    /// Same mode, nothing answers: the tunnel died under us, connect again.
+    Retry,
+    /// Different mode: tear the old one down, then connect the new one.
+    Move,
+}
+
+pub(self) fn plan_switch(previous: &str, next: &str, live: bool) -> SwitchPlan {
+    if previous != next {
+        return SwitchPlan::Move;
+    }
+    // NONE has nothing to connect, so a repeat click only has work to do when something is still
+    // listening. `rotate` and the free-list pick start a tunnel without changing the saved mode, and
+    // this is the click that has to put it down. For every other mode `live` means the tunnel answers.
+    if live {
+        SwitchPlan::Noop
+    } else {
+        SwitchPlan::Retry
+    }
+}
+
+/// The local port a mode answers on, when it has one. Remote modes (PROXY, the VPN clients) have
+/// nothing local to probe, so a repeat click re-runs their switch and lets them answer for themselves.
+pub(self) fn mode_port(mode: &str) -> Option<u16> {
+    match mode {
+        "WARP" => Some(WARP_DIRECT_PORT),
+        "TOR" => Some(TOR_SOCKS),
+        "SOCKS" => Some(SOCKS_HTTP),
+        _ => None,
+    }
+}
+
+fn local_listening(port: u16) -> bool {
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    TcpStream::connect_timeout(&addr, Duration::from_millis(150)).is_ok()
+}
+
+async fn mode_live(mode: &str) -> bool {
+    match mode_port(mode) {
+        Some(port) => tokio::task::spawn_blocking(move || local_listening(port))
+            .await
+            .unwrap_or(false),
+        None => false,
+    }
+}
+
+static SWITCH_LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+static SWITCH_EPOCH: OnceLock<AtomicU64> = OnceLock::new();
+
+fn switch_lock() -> &'static tokio::sync::Mutex<()> {
+    SWITCH_LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+}
+
+fn switch_epoch() -> &'static AtomicU64 {
+    SWITCH_EPOCH.get_or_init(|| AtomicU64::new(0))
+}
+
+fn next_switch_ticket() -> u64 {
+    switch_epoch().fetch_add(1, Ordering::SeqCst) + 1
+}
+
+fn switch_ticket() -> u64 {
+    switch_epoch().load(Ordering::SeqCst)
+}
+
+fn superseded() -> Value {
+    serde_json::json!({
+        "ok": false,
+        "superseded": true,
+        "message": "superseded by a newer switch",
+    })
+}
+
+/// The mode's own answer when nothing has to happen: no network, no spawn, no probe.
+fn local_status(mode: &str) -> Value {
+    if mode == "NONE" {
+        return serde_json::json!({ "ok": true, "message": "No proxy (NONE)." });
+    }
+    let ip = st()
+        .lock()
+        .ok()
+        .and_then(|g| g.known.get(mode).cloned())
+        .unwrap_or_default();
+    serde_json::json!({
+        "ok": true,
+        "ip": ip,
+        "cached": true,
+        "message": format!("{mode} already active"),
+    })
+}
+
+/// The whole click: leave the old mode, connect the new one, say what happened.
+///
+/// Port of Electron's `setModeFlow` (`ipc-handlers/infinite.ts:93`): `leaveMode` then `applyMode`.
+/// Safe to call on every click — the app and the sidecar both go through here:
+///
+/// * same mode, tunnel alive → answers immediately from state (0 network work);
+/// * same mode, tunnel dead → connects again;
+/// * different mode → stops what the old mode started, then connects;
+/// * clicked twice quickly → the newest click wins, the stale one returns `superseded` instead of
+///   opening a second tunnel on the port the new mode needs.
+pub async fn switch_mode(next: String) -> Result<Value, String> {
+    let started = Instant::now();
+    let next = next.trim().to_ascii_uppercase();
+    let mode = if next.is_empty() { "NONE".to_string() } else { next };
+
+    let ticket = next_switch_ticket();
+    let _guard = switch_lock().lock().await;
+    // While this click waited for the previous tunnel, the user may have asked for another mode.
+    if switch_ticket() != ticket {
+        return Ok(superseded());
+    }
+
+    let previous = load_saved().mode;
+    // For NONE, "live" is the opposite question: is there anything left to put down?
+    let settled = if mode == "NONE" {
+        !tunnels_listening().await
+    } else {
+        mode_live(&mode).await
+    };
+    let plan = plan_switch(&previous, &mode, settled);
+    let mut value = match plan {
+        SwitchPlan::Noop => local_status(&mode),
+        SwitchPlan::Retry => remember_result(apply_mode(mode.clone()).await?),
+        SwitchPlan::Move => {
+            leave_mode(previous.clone(), mode.clone()).await?;
+            remember_result(apply_mode(mode.clone()).await?)
+        }
+    };
+
+    if switch_ticket() != ticket {
+        return Ok(superseded());
+    }
+    value["mode"] = Value::String(mode);
+    value["ms"] = serde_json::json!(started.elapsed().as_millis() as u64);
+    Ok(value)
 }
 
 /// Port of `leaveMode` (`infinite.ts:1174`).
@@ -926,6 +1102,12 @@ pub async fn leave_mode(previous: String, next: String) -> Result<Value, String>
             g.warp_tunnel = false;
         }
         warp_direct_stop().await;
+    } else if previous == "TOR" {
+        // Tor is worth keeping warm across a switch to another tunnel: coming back is instant
+        // instead of a fresh 7 second bootstrap. Going to NONE is a disconnect, so it dies.
+        if next == "NONE" {
+            stop_tor().await;
+        }
     } else if previous == "ROUTE64" {
         let ps = "Start-Process -FilePath 'C:\\Program Files\\WireGuard\\wireguard.exe' -ArgumentList '/uninstalltunnelservice','route64' -Verb RunAs -Wait";
         let _ = run_clean_async("powershell", &["-NoProfile", "-Command", ps], 120_000).await;
@@ -1070,6 +1252,188 @@ pub async fn rotate_only() -> Result<Value, String> {
     Ok(remember_result(res))
 }
 
+/// How many addresses a button press tries before it reports the route as still spent. A press
+/// answers in seconds; the watcher keeps the full `attempts` budget for the background path.
+const MANUAL_TRIES: i64 = 4;
+
+/// The CLI the desktop already runs, when it can be found next to the app or on PATH.
+pub fn cli_command() -> Option<Vec<String>> {
+    cli_command_impl()
+}
+
+/// One probe, with a transport hiccup retried once so a stale socket is not read as a limit.
+async fn probe_state(command: Vec<String>) -> String {
+    let mut state = probe_ip_impl(command.clone(), None)
+        .await
+        .unwrap_or_else(|_| "failed".into());
+    if state == "retry" {
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        state = probe_ip_impl(command, None)
+            .await
+            .unwrap_or_else(|_| "failed".into());
+        if state == "retry" {
+            state = "failed".into();
+        }
+    }
+    state
+}
+
+/// Rotates until the free model really answers on the new address. This is what makes "the limit
+/// is back" true instead of hopeful: an address that answers "limit" is spent, so the next one is
+/// tried, up to `max_tries` addresses. With nothing connected it connects WARP first.
+pub(crate) async fn rotate_until_answer(max_tries: i64) -> Result<Value, String> {
+    let before = load_saved().mode;
+    let mut net = if before.is_empty() || before == "NONE" {
+        switch_mode("WARP".into()).await?
+    } else {
+        remember_result(rotate(before.clone()).await?)
+    };
+    let rotated = net["ok"].as_bool() == Some(true);
+    if !rotated {
+        net["mode"] = Value::String(if before.is_empty() { "WARP".into() } else { before });
+    }
+    let Some(command) = cli_command() else {
+        net["checked"] = Value::Bool(false);
+        net["mode"] = Value::String(load_saved().mode);
+        return Ok(net);
+    };
+    let budget = max_tries.max(1);
+    let mut state = if rotated {
+        probe_state(command.clone()).await
+    } else {
+        "failed".to_string()
+    };
+    let mut tries = 1;
+    let mut spent_route = String::new();
+    // The route could not hand out an address at all (Tor or the free list blocked): that is as spent
+    // as an address answering "limit". A probe that merely failed to run is neither.
+    let mut rotation_failed = !rotated;
+    let mut warp_failed = false;
+    while state == "limit" && tries < budget {
+        let current = load_saved().mode;
+        if current.is_empty() || current == "NONE" {
+            break;
+        }
+        spent_route = current.clone();
+        let again = match rotate(current).await {
+            Ok(v) => remember_result(v),
+            Err(_) => {
+                rotation_failed = true;
+                break;
+            }
+        };
+        if again["ok"].as_bool() != Some(true) {
+            rotation_failed = true;
+            break;
+        }
+        net = again;
+        tries += 1;
+        state = probe_state(command.clone()).await;
+    }
+    // Every address the route had is spent. The built-in tunnel usually still has one, so the press
+    // ends on a working route instead of on "limit" again; the message says which route changed.
+    let mut fell_back = false;
+    if (state == "limit" || rotation_failed)
+        && state != "ok"
+        && !matches!(load_saved().mode.as_str(), "WARP")
+    {
+        let spent = load_saved().mode;
+        if let Ok(warp) = switch_mode("WARP".into()).await
+            && warp["ok"].as_bool() == Some(true)
+        {
+            let tested = probe_state(command.clone()).await;
+            if tested == "ok" {
+                net = remember_result(warp);
+                state = tested;
+                spent_route = spent;
+                fell_back = true;
+            } else {
+                // WARP has no clean address either: leave the person on the route they chose.
+                warp_failed = true;
+                let _ = switch_mode(spent).await;
+            }
+        }
+    }
+    net["checked"] = Value::Bool(true);
+    net["tries"] = Value::from(tries as u64);
+    let label = net["message"].as_str().unwrap_or_default().to_string();
+    net["message"] = Value::String(match state.as_str() {
+        _ if fell_back => format!(
+            "{label} — {} had no usable address, so WARP is connected and answers.",
+            if spent_route.is_empty() {
+                "the route"
+            } else {
+                probe::mode_label(&spent_route)
+            }
+        ),
+        "ok" if tries == 1 => format!("{label} — the new address answers."),
+        "ok" => format!("{label} — works after {tries} addresses."),
+        "limit" => format!(
+            "{label} — still limited after {tries} addresses. Switch route and try again."
+        ),
+        _ => format!("{label} — the new address could not be tested."),
+    });
+    if warp_failed {
+        let said = net["message"].as_str().unwrap_or_default().to_string();
+        net["message"] = Value::String(format!("{said} WARP did not answer either."));
+    }
+    if state == "limit" {
+        net["ok"] = Value::Bool(false);
+        net["limited"] = Value::Bool(true);
+    }
+    net["mode"] = Value::String(load_saved().mode);
+    Ok(net)
+}
+
+/// One press that changes the exit address and nothing else ("New IP"). It rotates the route in
+/// use, tests the new address, and keeps rotating while the free model still answers "limit", so
+/// the button reports a working address or says plainly that the route has none left.
+pub async fn new_ip() -> Result<Value, String> {
+    let mut out = rotate_until_answer(MANUAL_TRIES).await?;
+    if out["ok"].as_bool() == Some(true)
+        && let Ok(checked) = check_ip().await
+        && checked["ok"].as_bool() == Some(true)
+        && let Some(ip) = checked["ip"].as_str().filter(|s| !s.is_empty())
+    {
+        out["ip"] = Value::String(ip.to_string());
+    }
+    Ok(out)
+}
+
+/// Port of `resetFlow` (`ipc-handlers/infinite.ts:105`): "Reset limit" saves the session aside and
+/// then renews the IP, so the account that hit the limit is not the one the next prompt uses.
+/// The desktop stops the sidecar around this call, so a running service cannot write the archived
+/// file back. The new address is tested the same way "New IP" tests it.
+pub async fn reset_limit() -> Result<Value, String> {
+    let archived = archive_auth().await?.as_bool().unwrap_or(false);
+    let net = rotate_until_answer(MANUAL_TRIES).await?;
+    Ok(with_reset_note(archived, net))
+}
+
+/// The note the button shows, kept apart so it can be checked without a disk.
+pub(crate) fn with_reset_note(archived: bool, net: Value) -> Value {
+    let note = if archived {
+        "Session saved and removed. "
+    } else {
+        "No session found. "
+    };
+    match net {
+        Value::Object(mut out) => {
+            let message = out
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            out.insert(
+                "message".into(),
+                Value::String(format!("{note}{message}")),
+            );
+            out.insert("archived".into(), Value::Bool(archived));
+            Value::Object(out)
+        }
+        other => other,
+    }
+}
 /// Port of `probeIp` (`infinite.ts:1304`).
 pub async fn probe_ip(command: Vec<String>, model: Option<Value>) -> Result<String, String> {
     probe_ip_impl(command, model).await
@@ -1343,10 +1707,62 @@ pub async fn clean_trailing_retries(session_id: String) -> Result<Value, String>
 #[cfg(test)]
 mod tests {
     use super::{
-        burned_expired, decide, find_trailing_barren_resume_id, limit_retry, limit_session, lock,
-        lock_holder, parse_socks, unlock_epoch,
+        SwitchPlan, burned_expired, decide, find_trailing_barren_resume_id, limit_retry,
+        limit_session, lock, lock_holder, mode_port, parse_socks, plan_switch, unlock_epoch,
     };
 
+    #[test]
+    fn a_spent_hunt_falls_back_to_warp_once() {
+        use super::probe::needs_warp_fallback;
+        assert!(needs_warp_fallback(true, "TOR", "PROXY"));
+        assert!(needs_warp_fallback(true, "NONE", "TOR"));
+        // Not spent (the probe broke for another reason): keep the route.
+        assert!(!needs_warp_fallback(false, "TOR", ""));
+        // WARP was already tried, as the route itself or in the chain.
+        assert!(!needs_warp_fallback(true, "WARP", "TOR"));
+        assert!(!needs_warp_fallback(true, "TOR", "proxy, warp"));
+    }
+
+    #[test]
+    fn a_click_costs_only_what_it_has_to() {
+        // Same mode, tunnel answering: nothing to do.
+        assert_eq!(plan_switch("TOR", "TOR", true), SwitchPlan::Noop);
+        assert_eq!(plan_switch("WARP", "WARP", true), SwitchPlan::Noop);
+        assert_eq!(plan_switch("NONE", "NONE", true), SwitchPlan::Noop);
+        // Same mode, nothing listening: the tunnel died, connect again.
+        // For NONE the flag is inverted by the caller: false means a tunnel is still up, and that
+        // is exactly the leftover a rotate leaves behind without touching the saved mode.
+        assert_eq!(plan_switch("NONE", "NONE", false), SwitchPlan::Retry);
+        assert_eq!(plan_switch("TOR", "TOR", false), SwitchPlan::Retry);
+        assert_eq!(plan_switch("WARP", "WARP", false), SwitchPlan::Retry);
+        // A different mode always tears the old one down first.
+        assert_eq!(plan_switch("TOR", "WARP", true), SwitchPlan::Move);
+        assert_eq!(plan_switch("WARP", "NONE", true), SwitchPlan::Move);
+        // Local ports are the ones the engine binds; remote modes have none to probe.
+        assert_eq!(mode_port("WARP"), Some(super::WARP_DIRECT_PORT));
+        assert_eq!(mode_port("TOR"), Some(super::TOR_SOCKS));
+        assert_eq!(mode_port("SOCKS"), Some(super::SOCKS_HTTP));
+        assert_eq!(mode_port("PROXY"), None);
+        assert_eq!(mode_port("MULLVAD"), None);
+        assert_eq!(mode_port("NONE"), None);
+    }
+
+
+    #[test]
+    fn reset_says_whether_it_saved_a_session() {
+        let net = serde_json::json!({ "ok": true, "ip": "192.0.2.10", "message": "Tor active" });
+        let saved = super::with_reset_note(true, net.clone());
+        assert_eq!(saved["message"], "Session saved and removed. Tor active");
+        assert_eq!(saved["archived"], true);
+        assert_eq!(saved["ip"], "192.0.2.10");
+        let none = super::with_reset_note(false, net);
+        assert_eq!(none["message"], "No session found. Tor active");
+        assert_eq!(none["archived"], false);
+        // A tunnel that refused keeps its own words; only the note is added.
+        let failed = super::with_reset_note(false, serde_json::json!({ "ok": false, "message": "no" }));
+        assert_eq!(failed["message"], "No session found. no");
+        assert_eq!(failed["ok"], false);
+    }
     #[test]
     fn core_pure_functions_match_contract() {
         let s = parse_socks("127.0.0.1:1080:u:p".into()).unwrap();

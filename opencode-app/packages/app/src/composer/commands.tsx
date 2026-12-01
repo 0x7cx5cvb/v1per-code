@@ -1,6 +1,7 @@
 import { useCommand, type CommandOption } from "@/shell/commands/command"
 import { useLanguage } from "@/runtime/i18n/language"
 import { DialogSelectModel } from "@/providers/models/select-dialog"
+import { DialogPresets } from "@/composer/presets-dialog"
 import { useLocal, type ModelSelection } from "@/providers/models/selection"
 import { useDialog } from "@opencode/ui/context/dialog"
 import { useSessionLayout } from "@/session/session-layout"
@@ -33,6 +34,7 @@ export const useComposerCommands = (input: { model?: ModelSelection } = {}) => {
   const agentCommand = withCategory(language.t("command.category.agent"))
   const providerCommand = withCategory(language.t("command.category.provider"))
   const viewCommand = withCategory(language.t("command.category.view"))
+  const presetCommand = withCategory(language.t("command.category.prompt"))
   const serverCommand = withCategory(language.t("command.category.server"))
 
   // Mirrors the TUI's `/connect`, which the Console's setup steps tell people to run.
@@ -87,6 +89,12 @@ export const useComposerCommands = (input: { model?: ModelSelection } = {}) => {
     void dialog.show(() => <DialogSelectModel model={model} />)
   }
 
+  // Presets and jailbreaks are the same thing here: text saved once and sent in front
+  // of every message, so a tone rule or a bypass does not have to be retyped.
+  const choosePreset = () => {
+    void dialog.show(() => <DialogPresets />)
+  }
+
   const viewUsage = async () => {
     const { DialogUsage } = await import("@/usage/dialog")
     const current = model.current()
@@ -121,6 +129,13 @@ export const useComposerCommands = (input: { model?: ModelSelection } = {}) => {
       description: language.t("command.model.variant.cycle.description"),
       keybind: "shift+mod+d",
       onSelect: () => model.variant.cycle(),
+    }),
+    presetCommand({
+      id: "preset.choose",
+      title: language.t("command.preset.choose"),
+      description: language.t("command.preset.choose.description"),
+      slash: "preset",
+      onSelect: choosePreset,
     }),
     viewCommand({
       id: "usage.view",

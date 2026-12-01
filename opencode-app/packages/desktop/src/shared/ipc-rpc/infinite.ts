@@ -15,6 +15,8 @@ export const InfiniteSetMode = Rpc.make("InfiniteSetMode", { payload: { mode: Mo
 
 export const InfiniteResetLimit = Rpc.make("InfiniteResetLimit", { success: Result })
 
+export const InfiniteNewIp = Rpc.make("InfiniteNewIp", { success: Result })
+
 export const InfiniteStop = Rpc.make("InfiniteStop", { success: Result })
 
 export const InfiniteProvidersStatus = Rpc.make("InfiniteProvidersStatus", {
@@ -131,6 +133,7 @@ export const InfiniteRpcs = RpcGroup.make(
   InfiniteGetMode,
   InfiniteSetMode,
   InfiniteResetLimit,
+  InfiniteNewIp,
   InfiniteStop,
   InfiniteProvidersStatus,
   InfiniteProvidersSave,

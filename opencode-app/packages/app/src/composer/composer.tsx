@@ -58,7 +58,8 @@ export function Composer(props: {
     const preview = props.model.model.preview
     const label = preview ? preview.label : props.model.model.label
 
-    if (label) return label
+    // A label with no model name would render an empty chip; fall through to the catalog name instead.
+    if (label?.model) return label
 
     return { provider: preview ? preview.provider : props.model.model.providerName, model: modelName() }
   }

@@ -58,7 +58,9 @@ export function composerModelLabels(
       const name = composerProviderName(provider.id, catalog, connected)
 
       return Object.values(provider.models).map((model) => {
-        const label = model.name.replace("(latest)", "").trim()
+        // A provider that reports no real name (some routes send "(latest)" or blank) would otherwise render an
+        // empty chip, so the id stands in.
+        const label = model.name.replace("(latest)", "").trim() || model.id
 
         return {
           key: composerModelLabelKey(provider.id, model.id),

@@ -78,6 +78,7 @@ pub enum DialogKind {
     #[default]
     Closed,
     Status,
+    ResetLimit,
     SettingsBasic,
     SettingsAdvanced,
     #[allow(dead_code)]
@@ -418,7 +419,10 @@ pub fn poll(host: &mut dyn InfiniteHost, now: f64, _tx: &mut Tx) -> bool {
                 st.mode = mode;
                 st.status_ok = Some(ok);
                 st.status_message = message;
-                st.history = history;
+                // A restore reports no history of its own; keep the one already on screen.
+                if !history.is_empty() {
+                    st.history = history;
+                }
                 if !ip.is_empty() {
                     st.current_ip = ip;
                 }
@@ -627,6 +631,30 @@ pub fn rotate_now(host: &mut dyn InfiniteHost) {
     worker::spawn_rotate(st.tx.clone(), waker, mode);
 }
 
+/// "New IP": one press, same mode, a different exit address. The session is never touched.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn new_ip_now(host: &mut dyn InfiniteHost) {
+    let waker = host.waker();
+    let st = host.infinite_mut();
+    if st.busy {
+        return;
+    }
+    st.busy = true;
+    st.status_message = "Getting a new IP…".into();
+    worker::spawn_new_ip(st.tx.clone(), waker);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn reset_limit_now(host: &mut dyn InfiniteHost) {
+    let waker = host.waker();
+    let st = host.infinite_mut();
+    if st.busy {
+        return;
+    }
+    st.busy = true;
+    st.status_message = "Resetting the limit…".into();
+    worker::spawn_reset_limit(st.tx.clone(), waker);
+}
 #[cfg(not(target_arch = "wasm32"))]
 pub fn fix_connection(host: &mut dyn InfiniteHost) {
     let waker = host.waker();
@@ -1141,10 +1169,10 @@ pub fn apply_modal_size(host: &mut dyn InfiniteHost) {
 #[cfg(not(target_arch = "wasm32"))]
 pub fn reset_modal_size(host: &mut dyn InfiniteHost) {
     let st = host.infinite_mut();
-    st.look.modal_w = 720.0;
-    st.look.modal_h = 640.0;
-    st.modal_w_input = TextEdit::new("720");
-    st.modal_h_input = TextEdit::new("640");
+    st.look.modal_w = worker::DEFAULT_MODAL_W;
+    st.look.modal_h = worker::DEFAULT_MODAL_H;
+    st.modal_w_input = TextEdit::new(&(worker::DEFAULT_MODAL_W as u32).to_string());
+    st.modal_h_input = TextEdit::new(&(worker::DEFAULT_MODAL_H as u32).to_string());
     worker::save_look(&st.look);
 }
 

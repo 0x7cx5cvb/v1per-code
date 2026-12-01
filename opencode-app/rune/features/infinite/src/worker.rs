@@ -41,12 +41,21 @@ pub struct LookSettings {
     pub win_dictation: bool,
 }
 
+/// The settings window opens this big. Wide enough for every tab at once.
+pub const DEFAULT_MODAL_W: f32 = 960.0;
+pub const DEFAULT_MODAL_H: f32 = 760.0;
+
+/// The size this window shipped with before it was made bigger. A stored value equal to it is
+/// treated as untouched, so the bigger default reaches installs that never resized by hand.
+const LEGACY_MODAL_W: f32 = 720.0;
+const LEGACY_MODAL_H: f32 = 640.0;
+
 impl Default for LookSettings {
     fn default() -> Self {
         Self {
             dialog_opacity: 95,
-            modal_w: 720.0,
-            modal_h: 640.0,
+            modal_w: DEFAULT_MODAL_W,
+            modal_h: DEFAULT_MODAL_H,
             bg_path: String::new(),
             bg_opacity: 78,
             text_color: String::new(),
@@ -82,10 +91,16 @@ pub fn load_look() -> LookSettings {
         s.dialog_opacity = n.clamp(30, 100) as u8;
     }
     if let Some(w) = v["modalW"].as_f64() {
-        s.modal_w = (w as f32).clamp(420.0, 1280.0);
+        let w = (w as f32).clamp(420.0, 1280.0);
+        if w != LEGACY_MODAL_W {
+            s.modal_w = w;
+        }
     }
     if let Some(h) = v["modalH"].as_f64() {
-        s.modal_h = (h as f32).clamp(320.0, 960.0);
+        let h = (h as f32).clamp(320.0, 960.0);
+        if h != LEGACY_MODAL_H {
+            s.modal_h = h;
+        }
     }
     if let Some(p) = v["bgPath"].as_str() {
         s.bg_path = p.to_string();
@@ -488,7 +503,7 @@ pub fn spawn_boot(
 pub fn spawn_set_mode(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>, choice: String) {
     infinite_core::watch::runtime().spawn(async move {
         if choice == "AUTO" {
-            let warp = infinite_core::engine::set_mode("WARP".into()).await.unwrap_or(Value::Null);
+            let warp = infinite_core::engine::switch_mode("WARP".into()).await.unwrap_or(Value::Null);
             if warp["ok"].as_bool() == Some(true) {
                 let ip = warp["ip"].as_str().unwrap_or("").to_string();
                 let message = warp["message"].as_str().unwrap_or("Auto: connected through WARP.").to_string();
@@ -508,7 +523,7 @@ pub fn spawn_set_mode(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>, choice:
                 );
                 return;
             }
-            let direct = infinite_core::engine::set_mode("NONE".into()).await.unwrap_or(Value::Null);
+            let direct = infinite_core::engine::switch_mode("NONE".into()).await.unwrap_or(Value::Null);
             let ok = direct["ok"].as_bool().unwrap_or(true);
             let ip = direct["ip"].as_str().unwrap_or("").to_string();
             let history = append_history("NONE", ok, &ip);
@@ -531,7 +546,10 @@ pub fn spawn_set_mode(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>, choice:
             return;
         }
 
-        let res = infinite_core::engine::set_mode(choice.clone()).await;
+        // Every button goes through the same switch: leave the old mode, connect, answer. A plain
+        // `set_mode` only saved the name and never started a tunnel, so the mode changed on screen
+        // and nothing was connected.
+        let res = infinite_core::engine::switch_mode(choice.clone()).await;
         let current = infinite_core::engine::get_mode()
             .ok()
             .and_then(|v| v.as_str().map(ToOwned::to_owned))
@@ -622,10 +640,68 @@ pub fn spawn_rotate(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>, mode: Str
     });
 }
 
+/// "New IP": rotates the route in use and reports the address it got. Nothing about the session
+/// changes, so the chat, the settings and the sign-in stay where they are; a route that had to be
+/// connected first needs the service restarted with its new proxy.
+pub fn spawn_new_ip(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>) {
+    infinite_core::watch::runtime().spawn(async move {
+        let before = infinite_core::engine::get_mode()
+            .ok()
+            .and_then(|v| v.as_str().map(ToOwned::to_owned))
+            .unwrap_or_default();
+        let res = infinite_core::engine::new_ip().await;
+        let after = infinite_core::engine::get_mode()
+            .ok()
+            .and_then(|v| v.as_str().map(ToOwned::to_owned))
+            .unwrap_or(before.clone());
+        match res {
+            Ok(v) => {
+                let ok = v["ok"].as_bool().unwrap_or(false);
+                let ip = v["ip"].as_str().unwrap_or("").to_string();
+                let used = v["mode"].as_str().unwrap_or(&after).to_string();
+                let history = append_history(&used, ok, &ip);
+                send_wake(
+                    &tx,
+                    &waker,
+                    WorkerMsg::ModeResult {
+                        selected: if used == "WARP" && before != "WARP" {
+                            "AUTO".into()
+                        } else {
+                            used.clone()
+                        },
+                        mode: after.clone(),
+                        ok,
+                        message: v["message"].as_str().unwrap_or("New IP").to_string(),
+                        ip,
+                        needs_restart: ok && before != after,
+                        history,
+                    },
+                );
+            }
+            Err(e) => {
+                let history = append_history(&after, false, "");
+                send_wake(
+                    &tx,
+                    &waker,
+                    WorkerMsg::ModeResult {
+                        selected: after.clone(),
+                        mode: after,
+                        ok: false,
+                        message: e,
+                        ip: String::new(),
+                        needs_restart: false,
+                        history,
+                    },
+                );
+            }
+        }
+    });
+}
+
 pub fn spawn_fix_connection(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>) {
     infinite_core::watch::runtime().spawn(async move {
         for candidate in ["WARP", "TOR", "PROXY", "NONE"] {
-            if let Ok(v) = infinite_core::engine::set_mode(candidate.into()).await
+            if let Ok(v) = infinite_core::engine::switch_mode(candidate.into()).await
                 && v["ok"].as_bool() == Some(true)
             {
                 let ip = v["ip"].as_str().unwrap_or("").to_string();
@@ -753,6 +829,57 @@ pub fn spawn_save_options(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>, inp
     });
 }
 
+/// "Reset limit": the session is put aside, then the IP is renewed. Restarts the sidecar even when
+/// the rotation fails, because the archived credentials must not keep running.
+pub fn spawn_reset_limit(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>) {
+    infinite_core::watch::runtime().spawn(async move {
+        let res = infinite_core::engine::reset_limit().await;
+        let current = infinite_core::engine::get_mode()
+            .ok()
+            .and_then(|v| v.as_str().map(ToOwned::to_owned))
+            .unwrap_or_default();
+        match res {
+            Ok(v) => {
+                let ok = v["ok"].as_bool().unwrap_or(false);
+                let archived = v["archived"].as_bool().unwrap_or(false);
+                let ip = v["ip"].as_str().unwrap_or("").to_string();
+                let history = append_history(&current, ok, &ip);
+                send_wake(
+                    &tx,
+                    &waker,
+                    WorkerMsg::ModeResult {
+                        selected: current.clone(),
+                        mode: current,
+                        ok,
+                        message: v["message"]
+                            .as_str()
+                            .unwrap_or("Limit reset")
+                            .to_string(),
+                        ip,
+                        needs_restart: ok || archived,
+                        history,
+                    },
+                );
+            }
+            Err(e) => {
+                let history = append_history(&current, false, "");
+                send_wake(
+                    &tx,
+                    &waker,
+                    WorkerMsg::ModeResult {
+                        selected: current.clone(),
+                        mode: current,
+                        ok: false,
+                        message: e,
+                        ip: String::new(),
+                        needs_restart: true, // the session may already be archived: restart so the sidecar does not keep its credentials
+                        history,
+                    },
+                );
+            }
+        }
+    });
+}
 pub fn spawn_clear_burned(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>) {
     infinite_core::watch::runtime().spawn(async move {
         let res = infinite_core::engine::clear_burned().await;
@@ -881,16 +1008,25 @@ pub fn spawn_route64(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>, action: 
     });
 }
 
+/// Restoring writes `auth.json` back, so the sidecar has to restart for the identity to be used.
 pub fn spawn_restore_session(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>) {
     infinite_core::watch::runtime().spawn(async move {
+        let mode = infinite_core::engine::get_mode()
+            .ok()
+            .and_then(|v| v.as_str().map(ToOwned::to_owned))
+            .unwrap_or_default();
         match infinite_core::engine::restore_session().await {
             Ok(v) => send_wake(
                 &tx,
                 &waker,
-                WorkerMsg::IpChecked {
+                WorkerMsg::ModeResult {
+                    selected: mode.clone(),
+                    mode,
                     ok: v["ok"].as_bool().unwrap_or(true),
                     message: v["message"].as_str().unwrap_or("Session identity restored").to_string(),
                     ip: v["ip"].as_str().unwrap_or("").to_string(),
+                    needs_restart: v["ok"].as_bool() == Some(true),
+                    history: Vec::new(),
                 },
             ),
             Err(e) => send_wake(
@@ -975,7 +1111,7 @@ pub fn spawn_use_free_list(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>) {
             .and_then(|v| v.as_str().map(|s| s == "PROXY"))
             .unwrap_or(false);
         if ok && active_proxy {
-            let _ = infinite_core::engine::set_mode("PROXY".into()).await;
+            let _ = infinite_core::engine::switch_mode("PROXY".into()).await;
         }
         send_wake(
             &tx,
@@ -1098,4 +1234,47 @@ pub fn spawn_dictate(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>) {
             send_wake(&tx, &waker, WorkerMsg::DictateResult { ok, message });
         })
         .ok();
+}
+
+#[cfg(test)]
+mod look_tests {
+    use super::*;
+
+    fn with_state(contents: Option<&str>) -> std::path::PathBuf {
+        let root = std::env::temp_dir().join(format!("oc-look-{}-{}", std::process::id(), contents.map(str::len).unwrap_or(0)));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("temp state dir");
+        if let Some(text) = contents {
+            std::fs::write(root.join("infinite-look.json"), text).expect("write look file");
+        }
+        infinite_core::host::set_host_paths(infinite_core::host::HostPaths {
+            state_dir: Some(root.clone()),
+            ..Default::default()
+        });
+        root
+    }
+
+    #[test]
+    fn settings_window_defaults_bigger_and_keeps_a_chosen_size() {
+        // No file at all: the bigger default.
+        let root = with_state(None);
+        let fresh = load_look();
+        assert_eq!(fresh.modal_w, DEFAULT_MODAL_W);
+        assert_eq!(fresh.modal_h, DEFAULT_MODAL_H);
+        assert!(DEFAULT_MODAL_W > LEGACY_MODAL_W && DEFAULT_MODAL_H > LEGACY_MODAL_H);
+
+        // The size this window shipped with before counts as untouched, so the bigger default wins.
+        std::fs::write(root.join("infinite-look.json"), r#"{"modalW":720,"modalH":640}"#).expect("legacy file");
+        let legacy = load_look();
+        assert_eq!(legacy.modal_w, DEFAULT_MODAL_W);
+        assert_eq!(legacy.modal_h, DEFAULT_MODAL_H);
+
+        // A size the person actually chose is kept.
+        std::fs::write(root.join("infinite-look.json"), r#"{"modalW":880,"modalH":700}"#).expect("chosen file");
+        let chosen = load_look();
+        assert_eq!(chosen.modal_w, 880.0);
+        assert_eq!(chosen.modal_h, 700.0);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

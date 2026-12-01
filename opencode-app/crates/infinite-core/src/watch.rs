@@ -7,7 +7,7 @@ use crate::engine::{
     auto_status, check_ip, cleanup_probe_sessions, decide, get_mode, get_options, hunt_ip,
     known_ip, leave_mode, limit_retry, limit_session, lock, pending_contains, pending_insert,
     pending_is_empty, pending_take_all, prepare_mode, proxy_env, resume_session, rotate_only,
-    service_env, session_model, set_sidecar, unlock_epoch,
+    rotate_until_answer, service_env, session_model, set_sidecar, unlock_epoch,
 };
 use crate::host;
 use serde_json::Value;
@@ -280,7 +280,11 @@ pub fn start_background_watch(
                                 if should_swap {
                                     let _ = auto_status("free limit reached, changing the IP while the chat waits…".into(), None, None);
                                     if let Some(epoch) = lock(Some("limit swap".into()), Some(now_ms())).ok().and_then(|v| v.as_f64()) {
-                                        let r = rotate_only().await.unwrap_or(Value::Null);
+                                        let budget = get_options()
+                                            .ok()
+                                            .and_then(|v| v["attempts"].as_i64())
+                                            .unwrap_or(15);
+                                        let r = rotate_until_answer(budget).await.unwrap_or(Value::Null);
                                         let _ = unlock_epoch(epoch);
                                         upd_sse(r["message"].as_str().unwrap_or("").into(), r["ip"].as_str().map(ToOwned::to_owned));
                                     }
@@ -394,7 +398,13 @@ async fn trigger_rotate_async(
     else {
         return;
     };
-    let res = rotate_only().await;
+    let budget = get_options()
+        .ok()
+        .and_then(|v| v["attempts"].as_i64())
+        .unwrap_or(15);
+    // A new address is only worth resuming the chat on when the free model really answers on it;
+    // an address that still says "limit" is spent, so the next one is tried before the wait ends.
+    let res = rotate_until_answer(budget).await;
     let _ = unlock_epoch(epoch);
     let waiting = pending_take_all();
     if let Ok(r) = res {

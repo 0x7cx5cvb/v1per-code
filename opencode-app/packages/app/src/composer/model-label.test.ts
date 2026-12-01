@@ -61,6 +61,25 @@ test.each([
   })
 })
 
+test("a model with no usable name still labels its chip", () => {
+  const labels = composerModelLabels(
+    catalog(
+      provider("omniroute", "OmniRoute", {
+        models: [
+          ["antigravity/gemini-3-flash", "(latest)"],
+          ["blank", "  "],
+        ],
+      }),
+    ),
+  )
+
+  expect(label(labels, "omniroute", "antigravity/gemini-3-flash")).toEqual({
+    provider: "OmniRoute",
+    model: "antigravity/gemini-3-flash",
+  })
+  expect(label(labels, "omniroute", "blank")).toEqual({ provider: "OmniRoute", model: "blank" })
+})
+
 test("only connected providers get labels", () => {
   const labels = composerModelLabels(catalog(root, managed, provider("openai", "OpenAI")), [managed.id])
 

@@ -256,32 +256,6 @@ pub async fn stop() -> Result<Value, String> {
     Ok(js::undefined())
 }
 
-fn kill_lingering(port: u16) {
-    if cfg!(target_os = "windows") {
-        let mut cmd = Command::new("netstat");
-        cmd.args(["-ano", "-p", "tcp"]);
-        #[cfg(target_os = "windows")]
-        cmd.creation_flags(0x0800_0000);
-        if let Ok(out) = cmd.output() {
-            let needle = format!("127.0.0.1:{port}");
-            for line in String::from_utf8_lossy(&out.stdout).lines() {
-                if line.contains(&needle)
-                    && line.contains("LISTENING")
-                    && let Some(pid) = line.split_whitespace().last()
-                    && pid != "0"
-                {
-                    let mut k = Command::new("taskkill");
-                    k.args(["/PID", pid, "/F", "/T"]);
-                    #[cfg(target_os = "windows")]
-                    k.creation_flags(0x0800_0000);
-                    let _ = k.output();
-                }
-            }
-        }
-    }
-    std::thread::sleep(Duration::from_millis(100));
-}
-
 fn ready_probe(port: u16, timeout_ms: u64) -> bool {
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
     let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(timeout_ms))
@@ -311,7 +285,9 @@ pub async fn start(port: f64) -> Result<Value, String> {
     }
     let _ = stop().await?;
     let port_u16 = port as u16;
-    kill_lingering(port_u16);
+    // Only a leftover wireproxy is ours to kill; another program on the port is left alone.
+    crate::engine::kill_lingering(port_u16, &["wireproxy"]);
+    std::thread::sleep(Duration::from_millis(100));
 
     let stored = read_profile();
     let has_v6 = stored

@@ -12,6 +12,7 @@ import { ApplicationLifecycle } from "../lifecycle"
 import { finishFirstLaunchOnboarding, isFirstLaunchOnboardingPending } from "../lifecycle/onboarding"
 import { BackgroundService } from "../service/background-service"
 import { StaleProcesses } from "../service/stale-processes"
+import { staleRoots } from "../service/stale-roots"
 import { SidecarCredentials } from "../service/sidecar-credentials"
 import { getWindowID, setBackgroundColor } from "../windows"
 import { sender } from "./context"
@@ -41,7 +42,7 @@ export const appHandlers = AppRpcs.toLayer(
           // again instead of handing the window the failure it would show on its error page.
           Effect.catch((error) =>
             Effect.gen(function* () {
-              const stopped = yield* StaleProcesses.recover().pipe(Effect.catch(() => Effect.succeed([])))
+              const stopped = yield* StaleProcesses.recover(staleRoots()).pipe(Effect.catch(() => Effect.succeed([])))
 
               if (stopped.length === 0) return yield* Effect.fail(error)
 
