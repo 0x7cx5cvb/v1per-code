@@ -494,7 +494,62 @@ pub(super) fn cli_command_impl() -> Option<Vec<String>> {
     None
 }
 
+/// Same fallback as `rotate_until_answer`: when every route in the chain is spent ("limit" or no
+/// address at all), the built-in WARP tunnel usually still has one. If WARP does not answer either,
+/// the route the person chose is put back and the message says so.
 pub(super) async fn hunt_ip_impl(
+    command: Vec<String>,
+    force_probe: Option<bool>,
+    model: Option<String>,
+    time_str: Option<String>,
+) -> Result<Value, String> {
+    let chosen = get_mode()?.as_str().unwrap_or("NONE").to_string();
+    let mut net = hunt_chain(command.clone(), force_probe, model.clone(), time_str.clone()).await?;
+    let exhausted = net
+        .as_object_mut()
+        .and_then(|o| o.remove("exhausted"))
+        .is_some();
+    if !needs_warp_fallback(exhausted, &chosen, &load_saved().chain) {
+        return Ok(net);
+    }
+    let _ = auto_status("every route is spent, trying WARP…".into(), None, None);
+    let warp = apply_mode("WARP".into()).await?;
+    if warp["ok"].as_bool() == Some(true) {
+        let mut state = probe_ip_impl(command.clone(), model.clone().map(Value::String)).await?;
+        if state == "retry" {
+            tokio::time::sleep(Duration::from_millis(700)).await;
+            state = probe_ip_impl(command, model.map(Value::String)).await?;
+        }
+        if state == "ok" {
+            let msg = format!(
+                "{} - {} had no usable address, so WARP is connected and answers",
+                warp["message"].as_str().unwrap_or(""),
+                mode_label(&chosen)
+            );
+            return Ok(serde_json::json!({ "ok": true, "ip": warp["ip"], "message": msg }));
+        }
+    }
+    let _ = apply_mode(chosen.clone()).await;
+    let msg = format!(
+        "{} WARP did not answer either, so {} is restored.",
+        net["message"].as_str().unwrap_or(""),
+        mode_label(&chosen)
+    );
+    let _ = auto_status(format!("auto-rotate failed: {msg}"), Some(true), time_str);
+    net["message"] = Value::String(msg);
+    Ok(net)
+}
+
+/// WARP is the fallback only for a spent chain that has not already tried it.
+pub(super) fn needs_warp_fallback(exhausted: bool, chosen: &str, chain: &str) -> bool {
+    exhausted
+        && chosen != "WARP"
+        && !super::normalize_chain(chain, chosen)
+            .split(',')
+            .any(|m| m == "WARP")
+}
+
+async fn hunt_chain(
     command: Vec<String>,
     force_probe: Option<bool>,
     model: Option<String>,
@@ -543,6 +598,8 @@ pub(super) async fn hunt_ip_impl(
                         Some(true),
                         time_str,
                     );
+                    let mut applied = applied;
+                    applied["exhausted"] = Value::Bool(true);
                     return Ok(applied);
                 }
                 continue;
@@ -575,6 +632,7 @@ pub(super) async fn hunt_ip_impl(
                     Some(true),
                     time_str,
                 );
+                net["exhausted"] = Value::Bool(true);
                 return Ok(net);
             }
             rotate_fails = 0;
@@ -658,5 +716,5 @@ pub(super) async fn hunt_ip_impl(
     }
     let msg = format!("no free IP after {max} tries");
     let _ = auto_status(format!("auto-rotate failed: {msg}"), Some(true), time_str);
-    Ok(serde_json::json!({ "ok": false, "message": msg }))
+    Ok(serde_json::json!({ "ok": false, "message": msg, "exhausted": true }))
 }

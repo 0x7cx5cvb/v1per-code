@@ -1712,6 +1712,18 @@ mod tests {
     };
 
     #[test]
+    fn a_spent_hunt_falls_back_to_warp_once() {
+        use super::probe::needs_warp_fallback;
+        assert!(needs_warp_fallback(true, "TOR", "PROXY"));
+        assert!(needs_warp_fallback(true, "NONE", "TOR"));
+        // Not spent (the probe broke for another reason): keep the route.
+        assert!(!needs_warp_fallback(false, "TOR", ""));
+        // WARP was already tried, as the route itself or in the chain.
+        assert!(!needs_warp_fallback(true, "WARP", "TOR"));
+        assert!(!needs_warp_fallback(true, "TOR", "proxy, warp"));
+    }
+
+    #[test]
     fn a_click_costs_only_what_it_has_to() {
         // Same mode, tunnel answering: nothing to do.
         assert_eq!(plan_switch("TOR", "TOR", true), SwitchPlan::Noop);
