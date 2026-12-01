@@ -29,6 +29,9 @@ if (built) await copyBuiltCliToResources(cli)
 
 if (!built) await downloadCliToResources(channel === "beta" ? "beta" : undefined)
 
+// Without the Infinite addons the main process fails at startup, so every build stages them.
+await $`bun ./script/build-native.ts`
+
 await $`bunx electron-vite build`
 
 await verifyBundles(path.join(dir, "out"))
