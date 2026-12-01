@@ -25,7 +25,7 @@ Moving any of them breaks updates for copies that are already installed. They st
 
 ## Versioning
 
-- The Rune desktop follows the app version (`2.61.0`).
+- The Rune desktop follows the app version (`2.61.1`).
 - The Electron desktop has its own version (`2.2.32`) inside the release line (`v2.60.31`).
 - The terminal launchers keep their own versions (`2.60.28` on Windows, `linux-0.4.9` on Linux) because their code changes on its own schedule.
 

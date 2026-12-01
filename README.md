@@ -8,7 +8,7 @@ There are **two desktop versions**. They share the same engine and the same reco
 |---|---|---|
 | Shell | Rust, drawn by `rune` | Chromium + Electron |
 | Install | unzip, one executable | installer for each platform |
-| Current | **2.61.0** | **2.2.32** (release v2.60.31) |
+| Current | **2.61.1** | **2.2.32** (release v2.60.31) |
 | Package | `opencode-rune-win-x64.zip` (181 MB) | `OpenCode-Infinite-Desktop.exe` (299 MB) |
 | Unpacked | about 500 MB | about 1.6 GB |
 | Terminal launchers | not shipped with it | `OpenCode Infinite.bat`, `opencode-infinite.sh` |
@@ -39,8 +39,8 @@ Verify a download against `SHA256SUMS` before running it.
 
 | System | File | Version |
 |---|---|---|
-| Windows 10/11 x64 | [`opencode-rune-win-x64.zip`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.61.0/opencode-rune-win-x64.zip) | Rune **2.61.0** |
-| Linux x64 | [`opencode-rune-linux-x64.tar.gz`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.61.0/opencode-rune-linux-x64.tar.gz) | Rune **2.61.0** |
+| Windows 10/11 x64 | [`opencode-rune-win-x64.zip`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.61.1/opencode-rune-win-x64.zip) | Rune **2.61.1** |
+| Linux x64 | [`opencode-rune-linux-x64.tar.gz`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.61.1/opencode-rune-linux-x64.tar.gz) | Rune **2.61.1** |
 | Windows 10/11 x64 | [`OpenCode-Infinite-Desktop.exe`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite-desktop/2.60.31/OpenCode-Infinite-Desktop.exe) | Electron **2.2.32** |
 | Windows 10/11 x64 | [`OpenCode Infinite.bat`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.31/OpenCode-Infinite.bat) | launcher **2.60.28** |
 | Linux x64 | [`opencode-infinite.sh`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.31/opencode-infinite.sh) | launcher **linux-0.4.9** |

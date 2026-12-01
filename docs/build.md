@@ -24,7 +24,7 @@ The CLI embeds `packages/app/dist`, so a UI change needs this build before eithe
 ## Rune desktop
 
 ```bash
-OPENCODE_CHANNEL=latest OPENCODE_VERSION=2.61.0 \
+OPENCODE_CHANNEL=latest OPENCODE_VERSION=2.61.1 \
   bun script/build-rune.ts --profile release-thin --out dist/rune
 ```
 

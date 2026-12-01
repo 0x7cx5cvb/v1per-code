@@ -2,7 +2,7 @@
 
 The Rune desktop is the native shell: the window, the tabs, the menus and the Infinite bar are drawn by Rust (`rune`), and the OpenCode engine runs beside it as a bundled CLI sidecar on the loopback interface. There is no Chromium and no Electron runtime.
 
-- Current: **2.61.0**.
+- Current: **2.61.1**.
 - Windows: `opencode-rune-win-x64.zip` (181 MB, about 500 MB unpacked).
 - Linux: `opencode-rune-linux-x64.tar.gz` (188 MB).
 - Unpacked it is roughly one third of the Electron build, with the same engine and the same connection modes.
@@ -35,7 +35,7 @@ The bar under the prompt is the whole network control. Every button reports what
 | **None** | Direct connection; stops every tunnel the app started. |
 | **Fewer** | Collapses the mode row to one line. |
 | **Status** | Current mode, exit IP and what the engine is doing. |
-| **New IP** | One press, same route, a new exit address. Keeps the chat and the session, tests the new address on a temporary chat, and keeps rotating while the free model still answers "limit". If the route runs out of clean addresses it connects WARP and says so. |
+| **New IP** | One press, same route, a new exit address. Keeps the chat and the session, tests the new address on a temporary chat, and keeps rotating while the free model still answers "limit". If the route runs out of clean addresses it connects WARP and says so; if WARP does not answer either, your route is put back. |
 | **Reset limit** | Asks first, saves the session, then gets a new IP. It tests the new address the same way, so the chat does not come back to a route that still answers "limit". |
 | **Auto-rotate** | After a free limit, tries new IPs on a temporary chat until one answers. |
 | **Settings** | Everything below. |
@@ -46,7 +46,7 @@ Clicking a different mode while one is connecting is safe: the newest click wins
 
 **Reset limit** opens a confirmation dialog. It explains what will happen and offers **Reset limit** and **Cancel**; nothing changes until you confirm.
 
-Both **New IP** and **Reset limit** finish by testing the new address on a temporary chat with the free model. An address that still answers "limit" is spent, so the next one is tried, up to four addresses on a button press and up to **Attempts** (15 by default) in the background. When the route has nothing clean left, the press connects WARP and stops there, with a message naming the route it left; that is the only case where a button changes the route for you.
+Both **New IP** and **Reset limit** finish by testing the new address on a temporary chat with the free model. An address that still answers "limit" is spent, so the next one is tried, up to four addresses on a button press and up to **Attempts** (15 by default) in the background. When the route has nothing clean left, the press connects WARP and stops there, with a message naming the route it left; that is the only case where a button changes the route for you. If WARP has no clean address either, the route you chose is restored and the message ends with "WARP did not answer either".
 
 On confirm it:
 
@@ -59,7 +59,7 @@ The plain-English result is shown in the bar: `Session saved and removed. Tor ne
 
 If you reset by mistake, **Settings › Basic › Free limit reached?** has a **Restore saved session** button. It brings back the newest backup and restarts the sidecar again. The same card holds the reset button, so the whole flow is reachable from Settings.
 
-Auto-rotate follows the same rules: 15 attempts by default, 15 to 50 in Settings. Used IPs are remembered and are not handed back immediately.
+Auto-rotate follows the same rules: 15 attempts by default, 15 to 50 in Settings. Used IPs are remembered and are not handed back immediately. When every route in the chain is spent and the chain does not already include WARP, it tries WARP last, and restores the route you chose if WARP does not answer.
 
 ## Settings
 
