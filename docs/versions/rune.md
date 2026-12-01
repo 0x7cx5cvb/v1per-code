@@ -1,0 +1,102 @@
+# Rune version
+
+The Rune desktop is the native shell: the window, the tabs, the menus and the Infinite bar are drawn by Rust (`rune`), and the OpenCode engine runs beside it as a bundled CLI sidecar on the loopback interface. There is no Chromium and no Electron runtime.
+
+- Current: **2.61.0**.
+- Windows: `opencode-rune-win-x64.zip` (181 MB, about 500 MB unpacked).
+- Linux: `opencode-rune-linux-x64.tar.gz` (188 MB).
+- Unpacked it is roughly one third of the Electron build, with the same engine and the same connection modes.
+
+Looking for the Electron app instead? See [Electron](electron.md).
+
+## Install
+
+1. Download the archive for your system from the [latest release](https://gitlab.com/jekooo/opencode-infinite/-/releases/permalink/latest).
+2. Unpack it anywhere you can write to.
+3. Run `opencode-desktop.exe` (Windows) or `opencode-desktop` (Linux).
+
+Nothing is installed system-wide and no administrator rights are needed. The first launch unpacks its own copy of the CLI into the app's data folder and starts it; that sidecar is what answers on the loopback interface.
+
+The Windows build is not code-signed, so SmartScreen may warn on the first run. Check the SHA-256 in `SHA256SUMS` before choosing **More info › Run anyway**.
+
+## The bottom bar
+
+The bar under the prompt is the whole network control. Every button reports what it did in the status line, and a mode that cannot connect says why instead of pretending.
+
+| Button | What it does |
+|---|---|
+| **Auto** | Uses the installed WARP client when it answers, otherwise the WARP tunnel built into the app. |
+| **WARP** | Built-in WARP tunnel: new registration, new exit IP, no driver and no admin rights. |
+| **Tor** | Starts the bundled Tor on the loopback SOCKS/HTTP ports and routes OpenCode through it. |
+| **Proxy** | Free HTTP proxy list, or your own `host:port` entries. Dead entries are skipped. |
+| **SOCKS5** | Your SOCKS5 servers, exposed to OpenCode through a local HTTP bridge. |
+| **Route64** | Imports your WireGuard configuration and uses it as a fixed exit. |
+| **Mullvad** / **Windscribe** | Rotates locations through the installed client. |
+| **None** | Direct connection; stops every tunnel the app started. |
+| **Fewer** | Collapses the mode row to one line. |
+| **Status** | Current mode, exit IP and what the engine is doing. |
+| **Reset limit** | Asks first, saves the session, then gets a new IP. |
+| **Auto-rotate** | After a free limit, tries new IPs on a temporary chat until one answers. |
+| **Settings** | Everything below. |
+
+Clicking a different mode while one is connecting is safe: the newest click wins and the stale attempt reports `superseded`.
+
+## Reset limit, and getting the session back
+
+**Reset limit** opens a confirmation dialog. It explains what will happen and offers **Reset limit** and **Cancel**; nothing changes until you confirm.
+
+On confirm it:
+
+1. saves the current OpenCode session to a backup,
+2. removes it, so the account starts clean,
+3. changes the exit IP with the mode you picked,
+4. restarts the sidecar so the new session is the one it serves.
+
+The plain-English result is shown in the bar: `Session saved and removed. Tor new circuit`, or `No session found. …` when there was nothing to save.
+
+If you reset by mistake, **Settings › Basic › Free limit reached?** has a **Restore saved session** button. It brings back the newest backup and restarts the sidecar again. The same card holds the reset button, so the whole flow is reachable from Settings.
+
+Auto-rotate follows the same rules: 15 attempts by default, 15 to 50 in Settings. Used IPs are remembered and are not handed back immediately.
+
+## Settings
+
+The settings window opens at **960 × 760** and remembers whatever size you drag it to. It is not tied to the size of the main window, so it stays readable on a large display.
+
+- **Basic** — auto-rotate, attempts, full detail, the free-limit card with reset and restore.
+- **Advanced** — WARP engine (`client`, `builtin`, `auto`), custom proxies, rotate URL, SOCKS5 list, a chain of modes, Route64 import, VPN locations by country code.
+- **Personalization** — color scheme, theme, zoom, background image and opacity, reduced motion, dialog size.
+- **About** — version, update check.
+
+Values are normalized when saved: a country code is two letters or empty, a proxy is trimmed and deduplicated, a rotate URL must be `http(s)`, a SOCKS entry becomes `socks5://host:port`, and attempts are clamped to 15–50. What the engine reads back is what the window showed.
+
+## Prompt presets
+
+`/preset` opens a picker of saved prompt text — jailbreak text, tone rules, standing instructions. The active preset is sent ahead of every message and stays out of the transcript, so it behaves like a per-message system prompt on any provider. Entries are stored locally and can be added, edited or removed from the picker.
+
+## Files and settings
+
+| What | Where |
+|---|---|
+| App data, sessions, sidecar copy | `%APPDATA%\rune-opencode\` (Windows), `~/.local/share/rune-opencode/` (Linux) |
+| Infinite settings and history | `infinite.json`, `infinite/infinite-history.json` in that folder |
+| Appearance and dialog size | `infinite/infinite-look.json` |
+| Providers and API keys | the OpenCode config directory (`opencode.json`, `auth.json`) |
+| Sidecar connection details | `service.json` in the OpenCode config directory |
+
+`auth.json`, `service.json` and the WARP registration contain credentials. Do not paste them into a bug report.
+
+## Troubleshooting
+
+**A mode says it is not installed.** That build shipped without the helper it needs. The Windows bundle carries Tor and the WARP sidecar; Linux and macOS use the system `tor`, `warp-cli` and `wg-quick`.
+
+**The IP does not change.** Open **Status**; if the route is up but the exit did not move, that route is blocked for this network. Pick another mode.
+
+**The chat is gone after a reset.** It was saved, not deleted: **Settings › Basic › Restore saved session**.
+
+**The window looks wrong after a restart.** Resize it once; the layout is rebuilt from the window's own size. The dialog size is independent and stored separately.
+
+**Nothing starts.** Check `%APPDATA%\rune-opencode\cli\` — the sidecar is unpacked there on first run. A stale `opencode-cli.exe` can be deleted; it is re-extracted on the next launch.
+
+## Build
+
+See [Build from source](../build.md).
