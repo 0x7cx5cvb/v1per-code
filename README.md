@@ -7,9 +7,9 @@ There are **two desktop versions**. They share the same engine and the same reco
 | | **Rune** (native) | **Electron** (classic) |
 |---|---|---|
 | Shell | Rust, drawn by `rune` | Chromium + Electron |
-| Install | unzip, one executable | installer for each platform |
-| Current | **2.61.1** | **2.2.32** (release v2.60.31) |
-| Package | `opencode-rune-win-x64.zip` (181 MB) | `OpenCode-Infinite-Desktop.exe` (299 MB) |
+| Install | none, one portable executable | one-click installer (Windows), AppImage (Linux) |
+| Current | **2.61.1** | **2.2.33** (release v2.61.1) |
+| Package | `opencode-rune-win-x64.exe` (212 MB, portable) | `OpenCode-Infinite-Desktop.exe` (272 MB) |
 | Unpacked | about 500 MB | about 1.6 GB |
 | Terminal launchers | not shipped with it | `OpenCode Infinite.bat`, `opencode-infinite.sh` |
 | Guide | [docs/versions/rune.md](docs/versions/rune.md) | [docs/versions/electron.md](docs/versions/electron.md) |
@@ -20,7 +20,7 @@ Both versions talk to the same CLI sidecar and use the same connection modes, so
 
 | I want… | Use… |
 |---|---|---|
-| The small, fast desktop app | **Rune**, download the zip from the [latest release](https://gitlab.com/jekooo/opencode-infinite/-/releases/permalink/latest), unzip it, run `opencode-desktop.exe` |
+| The small, fast desktop app | **Rune**, download `opencode-rune-win-x64.exe` from the [latest release](https://gitlab.com/jekooo/opencode-infinite/-/releases/permalink/latest) and run it |
 | The Electron app with its own installer | **Electron desktop**, run `OpenCode-Infinite-Desktop.exe` |
 | A single file that runs in a terminal | `OpenCode Infinite.bat` on Windows or `opencode-infinite.sh` on Linux |
 | To continue a chat after a free-tier limit | either desktop with **Auto** enabled |
@@ -39,18 +39,20 @@ Verify a download against `SHA256SUMS` before running it.
 
 | System | File | Version |
 |---|---|---|
-| Windows 10/11 x64 | [`opencode-rune-win-x64.zip`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.61.1/opencode-rune-win-x64.zip) | Rune **2.61.1** |
-| Linux x64 | [`opencode-rune-linux-x64.tar.gz`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.61.1/opencode-rune-linux-x64.tar.gz) | Rune **2.61.1** |
-| Windows 10/11 x64 | [`OpenCode-Infinite-Desktop.exe`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite-desktop/2.60.31/OpenCode-Infinite-Desktop.exe) | Electron **2.2.32** |
-| Windows 10/11 x64 | [`OpenCode Infinite.bat`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.31/OpenCode-Infinite.bat) | launcher **2.60.28** |
-| Linux x64 | [`opencode-infinite.sh`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.31/opencode-infinite.sh) | launcher **linux-0.4.9** |
-| Debian / Ubuntu x64 | [`opencode-desktop-linux-amd64.deb`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.31/opencode-desktop-linux-amd64.deb) | Electron **2.2.32** |
-| Fedora / RHEL x64 | [`opencode-desktop-linux-x86_64.rpm`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.31/opencode-desktop-linux-x86_64.rpm) | Electron **2.2.32** |
-| Linux x64 (portable) | [`opencode-desktop-linux-x86_64.AppImage`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.31/opencode-desktop-linux-x86_64.AppImage) | Electron **2.2.32** |
-| macOS 13+ Apple Silicon | [`opencode-desktop-mac-arm64.app.tar`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.31/opencode-desktop-mac-arm64.app.tar) | Electron **2.2.32** |
-| macOS 13+ Intel | [`opencode-desktop-mac-x64.app.tar`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.31/opencode-desktop-mac-x64.app.tar) | Electron **2.2.32** |
+Each app is one file: download it and run it.
 
-The Rune build is Windows and Linux x64 only. The Electron desktop and the terminal launchers cover Windows, Linux and macOS as listed above. Neither desktop installer is code-signed: verify the SHA-256 before running it.
+| System | File | Version |
+|---|---|---|
+| Windows 10/11 x64 | [`opencode-rune-win-x64.exe`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.61.1/opencode-rune-win-x64.exe) | Rune **2.61.1** |
+| Linux x64 | [`opencode-rune-linux-x64`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.61.1/opencode-rune-linux-x64) | Rune **2.61.1** |
+| Windows 10/11 x64 | [`OpenCode-Infinite-Desktop.exe`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite-desktop/2.61.1/OpenCode-Infinite-Desktop.exe) | Electron **2.2.33** |
+| Linux x64 | [`opencode-desktop-linux-x86_64.AppImage`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite-desktop/2.61.1/opencode-desktop-linux-x86_64.AppImage) | Electron **2.2.33** |
+| macOS 13+ Apple Silicon | [`opencode-desktop-mac-arm64.app.tar`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.31/opencode-desktop-mac-arm64.app.tar) | Electron **2.2.32** (previous release) |
+| macOS 13+ Intel | [`opencode-desktop-mac-x64.app.tar`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.31/opencode-desktop-mac-x64.app.tar) | Electron **2.2.32** (previous release) |
+
+Rune for Windows and Linux is a portable executable: the first start unpacks the app into your data folder (`%LOCALAPPDATA%\rune-opencode-portable` or `~/.local/share/rune-opencode-portable`) and every start after that opens it directly. The Electron installer for Windows installs per user without asking anything and opens the app. The AppImage runs as it is (`chmod +x` first). Both apps update themselves: Rune from `latest-rune.yml`, Electron from `latest.yml` (Windows) and `latest-linux.yml` (Linux).
+
+macOS builds need a Mac to compile, so this release has none; the macOS Electron 2.2.32 above still works. Neither app is code-signed: verify the SHA-256 in `SHA256SUMS` before running it.
 
 ## Security and privacy
 

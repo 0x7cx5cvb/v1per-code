@@ -2,9 +2,10 @@
 
 The classic desktop is an Electron app: the OpenCode window is Chromium, wrapped by `packages/desktop`. It ships with its own installer and, on Windows and Linux, with the terminal launchers that do the same job in a console.
 
-- Current desktop: **2.2.32**, published in release **v2.60.31**.
-- Windows installer: `OpenCode-Infinite-Desktop.exe` (299 MB).
-- Installer formats: NSIS (Windows), AppImage / deb / rpm (Linux), `.app.tar` (macOS).
+- Current desktop: **2.2.33**, published in release **v2.61.1**.
+- Windows: `OpenCode-Infinite-Desktop.exe` (272 MB), a one-click installer.
+- Linux: `opencode-desktop-linux-x86_64.AppImage`, one file that runs as it is.
+- macOS: the last build is 2.2.32 (release v2.60.31); a new one needs a Mac to compile.
 
 Looking for the native shell instead? See [Rune](rune.md).
 
@@ -25,12 +26,7 @@ chmod +x opencode-desktop-linux-x86_64.AppImage
 ./opencode-desktop-linux-x86_64.AppImage
 ```
 
-```bash
-sudo apt install ./opencode-desktop-linux-amd64.deb
-sudo dnf install ./opencode-desktop-linux-x86_64.rpm
-```
-
-The Linux packages are x64 only. They use the system `warp-cli`, `tor` and `wg-quick` when those modes are selected; the built-in WARP tunnel needs no driver. A missing prerequisite is reported, never silently replaced by a route you did not pick.
+The AppImage is x64 only and updates itself from `latest-linux.yml`. They use the system `warp-cli`, `tor` and `wg-quick` when those modes are selected; the built-in WARP tunnel needs no driver. A missing prerequisite is reported, never silently replaced by a route you did not pick.
 
 ### macOS
 
@@ -53,7 +49,7 @@ xattr -dr com.apple.quarantine /Applications/OpenCode.app
 - **No visible `continue`:** the resume is a hidden message; the temporary probe chat is deleted.
 - **Red notice:** “free limit reached / changing IP” appears in the chat and in the bottom bar. The full IP and timings appear only with **Settings › Basic › Full detail**.
 - **Providers:** DeepAI and OmniRoute are normal OpenCode providers in **Settings › Providers**.
-- **Updates:** the version is in **Settings › About**; the in-app updater installs the next Electron build from this repository.
+- **Updates:** the version is in **Settings › About**; the in-app updater installs the next Electron build from this repository (`latest.yml` on Windows, `latest-linux.yml` for the AppImage).
 - **Appearance:** themes, background image, text color and voice dictation.
 
 ## Terminal launchers
@@ -113,7 +109,7 @@ Do not share `opencode.json`, `auth.json` or the WARP registration file: they co
 
 ## Verify a download
 
-Each release has its own `SHA256SUMS`; the [v2.60.31 file](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.31/SHA256SUMS) covers every file in that release.
+Each release has its own `SHA256SUMS`; the [v2.61.1 file](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.61.1/SHA256SUMS) covers every file in that release.
 
 ```bash
 sha256sum -c SHA256SUMS

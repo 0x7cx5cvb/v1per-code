@@ -23,12 +23,28 @@ The CLI embeds `packages/app/dist`, so a UI change needs this build before eithe
 
 ## Rune desktop
 
+`build-rune.ts` stages a CLI that is already built and the Tor and WARP helpers from `packages/desktop/resources` (`tor/Tor/tor.exe` and `bin/wireproxy.exe` on Windows, `bin/wireproxy-linux-x64` on Linux; they are not in git). Build the web UI and the CLI first:
+
 ```bash
-OPENCODE_CHANNEL=latest OPENCODE_VERSION=2.61.1 \
-  bun script/build-rune.ts --profile release-thin --out dist/rune
+export OPENCODE_CHANNEL=latest OPENCODE_VERSION=2.61.1
+(cd packages/app && bun run build)
+(cd packages/cli && bun run build --single --baseline)   # Linux: --single is enough for Rune
+bun script/build-rune.ts --profile release-thin --out dist/rune
 ```
 
-That builds the native shell, builds and stages the CLI sidecar, stages the Tor and WARP helpers, and leaves a runnable bundle in `dist/rune`. `--fast` forces a local build (`local` / `0.0.1`), which is what you want while iterating, as long as you are not testing the updater.
+That builds the native shell and leaves a runnable bundle in `dist/rune`. `--fast` forces a local build (`local` / `0.0.1`), which is what you want while iterating, as long as you are not testing the updater. On Linux (or WSL) set `CARGO_TARGET_DIR` to a Linux path: `.cargo/config.toml` points the target directory at a Windows path.
+
+For a release, pack the bundle for the updater and wrap it into the portable executable:
+
+```powershell
+tar.exe -a -c -f dist\release-2.61.1\publish\opencode-rune-win-x64.zip -C dist\rune *
+bun script\build-rune-portable.ts --version 2.61.1 --payload dist\release-2.61.1\publish\opencode-rune-win-x64.zip --out dist\release-2.61.1\publish\opencode-rune-win-x64.exe
+```
+
+```bash
+tar -czf dist/release-2.61.1/publish/opencode-rune-linux-x64.tar.gz -C dist/rune .
+bun script/build-rune-portable.ts --version 2.61.1 --payload dist/release-2.61.1/publish/opencode-rune-linux-x64.tar.gz --out dist/release-2.61.1/publish/opencode-rune-linux-x64
+```
 
 The staging step skips a CLI that is already in place. To make sure a rebuild carries a fresh sidecar, delete the staged copy first:
 
@@ -38,27 +54,26 @@ Remove-Item opencode-app\dist\windows-x64\opencode-cli.exe, opencode-app\dist\wi
 
 ## Electron desktop
 
-```bash
+The Electron app has its own version (see [Releases](releases.md)); `OPENCODE_VERSION` must be that one. It bundles the baseline CLI from `packages/cli/dist` (build it first, as above), and `bun run build` also compiles the Infinite napi addons into `resources/native` (`script/build-native.ts`), so it builds only for the machine it runs on.
+
+```powershell
 cd packages/desktop
-OPENCODE_CHANNEL=prod bun run build
-OPENCODE_CHANNEL=prod bun run pack
+$env:OPENCODE_CHANNEL = "prod"; $env:OPENCODE_VERSION = "2.2.33"
+bun run build
+bun run pack                                   # the unpacked app in dist/desktop/app
+Copy-Item -Recurse ..\..\dist\desktop\app ..\..\dist\electron-win-app
+$env:OPENCODE_DESKTOP_APP = "..\..\dist\electron-win-app"
+bun run pack                                   # the installer and latest.yml in packages/desktop/dist
 ```
 
-`OPENCODE_TARGET` selects the package:
-
-| Target | Output |
-|---|---|
-| `windows-x64` | Windows installer |
-| `linux-x64` | AppImage, deb and rpm |
-| `darwin-arm64` | macOS Apple Silicon app |
-| `darwin-x64` | macOS Intel app |
+On Linux, the AppImage alone (rpm needs `rpmbuild`):
 
 ```bash
-OPENCODE_TARGET=linux-x64 OPENCODE_CHANNEL=prod bun run build
-OPENCODE_TARGET=linux-x64 OPENCODE_CHANNEL=prod bun run pack
+OPENCODE_CHANNEL=prod OPENCODE_VERSION=2.2.33 bun run build
+bunx electron-builder --linux --x64 --publish never --config electron-builder.config.ts -c.linux.target=AppImage
 ```
 
-The unpacked Windows app lands in `packages/desktop/dist/win-unpacked`. macOS bundles are ad-hoc signed; notarization needs an Apple Developer account.
+macOS packages can only be built on a Mac: electron-builder refuses to package for macOS elsewhere, and the napi addons have to be compiled for macOS. Bundles are ad-hoc signed; notarization needs an Apple Developer account.
 
 ## Tests
 

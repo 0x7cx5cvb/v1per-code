@@ -34,7 +34,6 @@ interface Entry {
 const ENTRIES: Entry[] = [
   { key: "win-x64", protocol: "windows-x64", artifact: "opencode-rune-win-x64.zip", format: "zip", kind: "app" },
   { key: "linux-x64", protocol: "linux-x64", artifact: "opencode-rune-linux-x64.tar.gz", format: "tar.gz", kind: "app" },
-  { key: "cli-win-x64", artifact: "opencode-cli-win-x64.exe", format: "exe", kind: "cli" },
 ]
 
 function arg(name: string): string | undefined {

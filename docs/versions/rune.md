@@ -3,19 +3,21 @@
 The Rune desktop is the native shell: the window, the tabs, the menus and the Infinite bar are drawn by Rust (`rune`), and the OpenCode engine runs beside it as a bundled CLI sidecar on the loopback interface. There is no Chromium and no Electron runtime.
 
 - Current: **2.61.1**.
-- Windows: `opencode-rune-win-x64.zip` (181 MB, about 500 MB unpacked).
-- Linux: `opencode-rune-linux-x64.tar.gz` (188 MB).
+- Windows: `opencode-rune-win-x64.exe` (212 MB, portable; about 500 MB once unpacked).
+- Linux: `opencode-rune-linux-x64` (188 MB, portable).
+- macOS: not built; it needs a Mac to compile.
 - Unpacked it is roughly one third of the Electron build, with the same engine and the same connection modes.
 
 Looking for the Electron app instead? See [Electron](electron.md).
 
 ## Install
 
-1. Download the archive for your system from the [latest release](https://gitlab.com/jekooo/opencode-infinite/-/releases/permalink/latest).
-2. Unpack it anywhere you can write to.
-3. Run `opencode-desktop.exe` (Windows) or `opencode-desktop` (Linux).
+1. Download the file for your system from the [latest release](https://gitlab.com/jekooo/opencode-infinite/-/releases/permalink/latest).
+2. Run it: `opencode-rune-win-x64.exe` on Windows; on Linux `chmod +x opencode-rune-linux-x64` and then `./opencode-rune-linux-x64`.
 
-Nothing is installed system-wide and no administrator rights are needed. The first launch unpacks its own copy of the CLI into the app's data folder and starts it; that sidecar is what answers on the loopback interface.
+That one file carries the whole app: the window, the CLI sidecar, Tor and the WARP tunnel. The first start unpacks them into `%LOCALAPPDATA%\rune-opencode-portable\<version>` (Windows) or `~/.local/share/rune-opencode-portable/<version>` (Linux), which takes a few seconds; every start after that opens the app straight away. Nothing is installed system-wide and no administrator rights are needed. The app then copies the CLI into its data folder and starts it; that sidecar is what answers on the loopback interface.
+
+Updates come from `latest-rune.yml`, which points at the `.zip` (Windows) and `.tar.gz` (Linux) of the same app in the package registry; the updater downloads those, so they stay published even though the release page shows the executables.
 
 The Windows build is not code-signed, so SmartScreen may warn on the first run. Check the SHA-256 in `SHA256SUMS` before choosing **More info › Run anyway**.
 
@@ -97,6 +99,8 @@ Values are normalized when saved: a country code is two letters or empty, a prox
 **The chat is gone after a reset.** It was saved, not deleted: **Settings › Basic › Restore saved session**.
 
 **The window looks wrong after a restart.** Resize it once; the layout is rebuilt from the window's own size. The dialog size is independent and stored separately.
+
+**The portable executable shows "Unpacking failed".** Free some disk space in the data folder above and run it again; a half-unpacked folder is replaced on the next start.
 
 **Nothing starts.** Check `%APPDATA%\rune-opencode\cli\` — the sidecar is unpacked there on first run. A stale `opencode-cli.exe` can be deleted; it is re-extracted on the next launch.
 
