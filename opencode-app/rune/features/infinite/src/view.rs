@@ -202,11 +202,14 @@ pub fn bottom_bar<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
             crate::open_dialog(s, DialogKind::Status);
         });
 
-    let mut reset_btn = bar_btn(p, "inf-reset-btn", "Reset limit", busy);
+    let mut reset_btn = bar_btn(p, "inf-reset-btn", "Reset limit", busy).help(
+        "Saves the session aside and renews the IP, for when the free limit has already been hit."
+            .to_string(),
+    );
     if !busy {
         reset_btn = reset_btn.on_press_tx(|s: &mut H, tx: &mut Tx| {
             tx.instant();
-            crate::rotate_now(s);
+            crate::reset_limit_now(s);
         });
     }
 

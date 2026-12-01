@@ -1249,6 +1249,40 @@ pub async fn rotate_only() -> Result<Value, String> {
     Ok(remember_result(res))
 }
 
+/// Port of `resetFlow` (`ipc-handlers/infinite.ts:105`): "Reset limit" saves the session aside and
+/// then renews the IP, so the account that hit the limit is not the one the next prompt uses.
+/// The desktop stops the sidecar around this call, so a running service cannot write the archived
+/// file back.
+pub async fn reset_limit() -> Result<Value, String> {
+    let archived = archive_auth().await?.as_bool().unwrap_or(false);
+    let net = rotate_only().await?;
+    Ok(with_reset_note(archived, net))
+}
+
+/// The note the button shows, kept apart so it can be checked without a disk.
+pub(crate) fn with_reset_note(archived: bool, net: Value) -> Value {
+    let note = if archived {
+        "Session saved and removed. "
+    } else {
+        "No session found. "
+    };
+    match net {
+        Value::Object(mut out) => {
+            let message = out
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            out.insert(
+                "message".into(),
+                Value::String(format!("{note}{message}")),
+            );
+            out.insert("archived".into(), Value::Bool(archived));
+            Value::Object(out)
+        }
+        other => other,
+    }
+}
 /// Port of `probeIp` (`infinite.ts:1304`).
 pub async fn probe_ip(command: Vec<String>, model: Option<Value>) -> Result<String, String> {
     probe_ip_impl(command, model).await
@@ -1550,6 +1584,22 @@ mod tests {
         assert_eq!(mode_port("NONE"), None);
     }
 
+
+    #[test]
+    fn reset_says_whether_it_saved_a_session() {
+        let net = serde_json::json!({ "ok": true, "ip": "192.0.2.10", "message": "Tor active" });
+        let saved = super::with_reset_note(true, net.clone());
+        assert_eq!(saved["message"], "Session saved and removed. Tor active");
+        assert_eq!(saved["archived"], true);
+        assert_eq!(saved["ip"], "192.0.2.10");
+        let none = super::with_reset_note(false, net);
+        assert_eq!(none["message"], "No session found. Tor active");
+        assert_eq!(none["archived"], false);
+        // A tunnel that refused keeps its own words; only the note is added.
+        let failed = super::with_reset_note(false, serde_json::json!({ "ok": false, "message": "no" }));
+        assert_eq!(failed["message"], "No session found. no");
+        assert_eq!(failed["ok"], false);
+    }
     #[test]
     fn core_pure_functions_match_contract() {
         let s = parse_socks("127.0.0.1:1080:u:p".into()).unwrap();

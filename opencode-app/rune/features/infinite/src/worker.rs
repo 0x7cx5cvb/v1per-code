@@ -756,6 +756,57 @@ pub fn spawn_save_options(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>, inp
     });
 }
 
+/// "Reset limit": the session is put aside, then the IP is renewed. Restarts the sidecar even when
+/// the rotation fails, because the archived credentials must not keep running.
+pub fn spawn_reset_limit(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>) {
+    infinite_core::watch::runtime().spawn(async move {
+        let res = infinite_core::engine::reset_limit().await;
+        let current = infinite_core::engine::get_mode()
+            .ok()
+            .and_then(|v| v.as_str().map(ToOwned::to_owned))
+            .unwrap_or_default();
+        match res {
+            Ok(v) => {
+                let ok = v["ok"].as_bool().unwrap_or(false);
+                let archived = v["archived"].as_bool().unwrap_or(false);
+                let ip = v["ip"].as_str().unwrap_or("").to_string();
+                let history = append_history(&current, ok, &ip);
+                send_wake(
+                    &tx,
+                    &waker,
+                    WorkerMsg::ModeResult {
+                        selected: current.clone(),
+                        mode: current,
+                        ok,
+                        message: v["message"]
+                            .as_str()
+                            .unwrap_or("Limit reset")
+                            .to_string(),
+                        ip,
+                        needs_restart: ok || archived,
+                        history,
+                    },
+                );
+            }
+            Err(e) => {
+                let history = append_history(&current, false, "");
+                send_wake(
+                    &tx,
+                    &waker,
+                    WorkerMsg::ModeResult {
+                        selected: current.clone(),
+                        mode: current,
+                        ok: false,
+                        message: e,
+                        ip: String::new(),
+                        needs_restart: false,
+                        history,
+                    },
+                );
+            }
+        }
+    });
+}
 pub fn spawn_clear_burned(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>) {
     infinite_core::watch::runtime().spawn(async move {
         let res = infinite_core::engine::clear_burned().await;

@@ -628,6 +628,17 @@ pub fn rotate_now(host: &mut dyn InfiniteHost) {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+pub fn reset_limit_now(host: &mut dyn InfiniteHost) {
+    let waker = host.waker();
+    let st = host.infinite_mut();
+    if st.busy {
+        return;
+    }
+    st.busy = true;
+    st.status_message = "Resetting the limit…".into();
+    worker::spawn_reset_limit(st.tx.clone(), waker);
+}
+#[cfg(not(target_arch = "wasm32"))]
 pub fn fix_connection(host: &mut dyn InfiniteHost) {
     let waker = host.waker();
     let st = host.infinite_mut();
