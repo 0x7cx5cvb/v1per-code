@@ -872,7 +872,7 @@ pub fn spawn_reset_limit(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>) {
                         ok: false,
                         message: e,
                         ip: String::new(),
-                        needs_restart: false,
+                        needs_restart: true, // the session may already be archived: restart so the sidecar does not keep its credentials
                         history,
                     },
                 );

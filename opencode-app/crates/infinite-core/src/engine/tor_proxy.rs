@@ -129,8 +129,8 @@ pub(super) async fn start_tor() -> Value {
         // Tor would exit on bind and "Tor active" would then come from a process this app does not
         // own, so clear the port first.
         let _ = tokio::task::spawn_blocking(|| {
-            kill_lingering(TOR_SOCKS);
-            kill_lingering(TOR_CONTROL);
+            kill_lingering(TOR_SOCKS, &["tor.exe"]);
+            kill_lingering(TOR_CONTROL, &["tor.exe"]);
         })
         .await;
         let exe = tor_exe();
@@ -204,8 +204,8 @@ pub(super) async fn stop_tor() {
             let _ = c.kill();
             let _ = c.wait();
         }
-        kill_lingering(TOR_SOCKS);
-        kill_lingering(TOR_CONTROL);
+        kill_lingering(TOR_SOCKS, &["tor.exe"]);
+        kill_lingering(TOR_CONTROL, &["tor.exe"]);
     })
     .await
     .ok();

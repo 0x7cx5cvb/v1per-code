@@ -1303,6 +1303,10 @@ pub(crate) async fn rotate_until_answer(max_tries: i64) -> Result<Value, String>
     };
     let mut tries = 1;
     let mut spent_route = String::new();
+    // The route could not hand out an address at all (Tor or the free list blocked): that is as spent
+    // as an address answering "limit". A probe that merely failed to run is neither.
+    let mut rotation_failed = !rotated;
+    let mut warp_failed = false;
     while state == "limit" && tries < budget {
         let current = load_saved().mode;
         if current.is_empty() || current == "NONE" {
@@ -1311,9 +1315,13 @@ pub(crate) async fn rotate_until_answer(max_tries: i64) -> Result<Value, String>
         spent_route = current.clone();
         let again = match rotate(current).await {
             Ok(v) => remember_result(v),
-            Err(_) => break,
+            Err(_) => {
+                rotation_failed = true;
+                break;
+            }
         };
         if again["ok"].as_bool() != Some(true) {
+            rotation_failed = true;
             break;
         }
         net = again;
@@ -1323,7 +1331,10 @@ pub(crate) async fn rotate_until_answer(max_tries: i64) -> Result<Value, String>
     // Every address the route had is spent. The built-in tunnel usually still has one, so the press
     // ends on a working route instead of on "limit" again; the message says which route changed.
     let mut fell_back = false;
-    if state != "ok" && !matches!(load_saved().mode.as_str(), "WARP") {
+    if (state == "limit" || rotation_failed)
+        && state != "ok"
+        && !matches!(load_saved().mode.as_str(), "WARP")
+    {
         let spent = load_saved().mode;
         if let Ok(warp) = switch_mode("WARP".into()).await
             && warp["ok"].as_bool() == Some(true)
@@ -1334,6 +1345,10 @@ pub(crate) async fn rotate_until_answer(max_tries: i64) -> Result<Value, String>
                 state = tested;
                 spent_route = spent;
                 fell_back = true;
+            } else {
+                // WARP has no clean address either: leave the person on the route they chose.
+                warp_failed = true;
+                let _ = switch_mode(spent).await;
             }
         }
     }
@@ -1356,6 +1371,10 @@ pub(crate) async fn rotate_until_answer(max_tries: i64) -> Result<Value, String>
         ),
         _ => format!("{label} — the new address could not be tested."),
     });
+    if warp_failed {
+        let said = net["message"].as_str().unwrap_or_default().to_string();
+        net["message"] = Value::String(format!("{said} WARP did not answer either."));
+    }
     if state == "limit" {
         net["ok"] = Value::Bool(false);
         net["limited"] = Value::Bool(true);
