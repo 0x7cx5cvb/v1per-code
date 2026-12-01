@@ -202,6 +202,19 @@ pub fn bottom_bar<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
             crate::open_dialog(s, DialogKind::Status);
         });
 
+    // One press, same route, a new exit address: what people reach for when a provider starts
+    // answering "limit reached" and the session is still worth keeping.
+    let mut new_ip_btn = bar_btn(p, "inf-newip-btn", "New IP", busy).help(
+        "Gets a new exit address on the route in use. Keeps your session, your chat and your settings."
+            .to_string(),
+    );
+    if !busy {
+        new_ip_btn = new_ip_btn.on_press_tx(|s: &mut H, tx: &mut Tx| {
+            tx.instant();
+            crate::new_ip_now(s);
+        });
+    }
+
     // Asks first: the press saves the sign-in aside and restarts the background service, so it
     // should never happen from a slip of the mouse.
     let mut reset_btn = bar_btn(p, "inf-reset-btn", "Reset limit", busy).help(
@@ -310,6 +323,7 @@ pub fn bottom_bar<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
         .child(modes_row)
         .child(adv_btn)
         .child(status_btn)
+        .child(new_ip_btn)
         .child(reset_btn)
         .child(auto_btn)
         .child(settings_btn)

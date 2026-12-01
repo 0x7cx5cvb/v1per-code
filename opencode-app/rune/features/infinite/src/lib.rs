@@ -631,6 +631,19 @@ pub fn rotate_now(host: &mut dyn InfiniteHost) {
     worker::spawn_rotate(st.tx.clone(), waker, mode);
 }
 
+/// "New IP": one press, same mode, a different exit address. The session is never touched.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn new_ip_now(host: &mut dyn InfiniteHost) {
+    let waker = host.waker();
+    let st = host.infinite_mut();
+    if st.busy {
+        return;
+    }
+    st.busy = true;
+    st.status_message = "Getting a new IP…".into();
+    worker::spawn_new_ip(st.tx.clone(), waker);
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub fn reset_limit_now(host: &mut dyn InfiniteHost) {
     let waker = host.waker();

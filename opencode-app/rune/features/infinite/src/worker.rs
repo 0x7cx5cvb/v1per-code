@@ -640,6 +640,64 @@ pub fn spawn_rotate(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>, mode: Str
     });
 }
 
+/// "New IP": rotates the route in use and reports the address it got. Nothing about the session
+/// changes, so the chat, the settings and the sign-in stay where they are; a route that had to be
+/// connected first needs the service restarted with its new proxy.
+pub fn spawn_new_ip(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>) {
+    infinite_core::watch::runtime().spawn(async move {
+        let before = infinite_core::engine::get_mode()
+            .ok()
+            .and_then(|v| v.as_str().map(ToOwned::to_owned))
+            .unwrap_or_default();
+        let res = infinite_core::engine::new_ip().await;
+        let after = infinite_core::engine::get_mode()
+            .ok()
+            .and_then(|v| v.as_str().map(ToOwned::to_owned))
+            .unwrap_or(before.clone());
+        match res {
+            Ok(v) => {
+                let ok = v["ok"].as_bool().unwrap_or(false);
+                let ip = v["ip"].as_str().unwrap_or("").to_string();
+                let used = v["mode"].as_str().unwrap_or(&after).to_string();
+                let history = append_history(&used, ok, &ip);
+                send_wake(
+                    &tx,
+                    &waker,
+                    WorkerMsg::ModeResult {
+                        selected: if used == "WARP" && before != "WARP" {
+                            "AUTO".into()
+                        } else {
+                            used.clone()
+                        },
+                        mode: after.clone(),
+                        ok,
+                        message: v["message"].as_str().unwrap_or("New IP").to_string(),
+                        ip,
+                        needs_restart: ok && before != after,
+                        history,
+                    },
+                );
+            }
+            Err(e) => {
+                let history = append_history(&after, false, "");
+                send_wake(
+                    &tx,
+                    &waker,
+                    WorkerMsg::ModeResult {
+                        selected: after.clone(),
+                        mode: after,
+                        ok: false,
+                        message: e,
+                        ip: String::new(),
+                        needs_restart: false,
+                        history,
+                    },
+                );
+            }
+        }
+    });
+}
+
 pub fn spawn_fix_connection(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>) {
     infinite_core::watch::runtime().spawn(async move {
         for candidate in ["WARP", "TOR", "PROXY", "NONE"] {

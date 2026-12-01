@@ -15,7 +15,7 @@ Looking for the native shell instead? See [Rune](rune.md).
 `OpenCode-Infinite-Desktop.exe` installs the app. It needs no terminal, no Cloudflare WARP app, no WireGuard and no administrator rights. The installer is not Authenticode-signed, so SmartScreen may warn; check the SHA-256 before choosing **More info › Run anyway**.
 
 1. Install and open it.
-2. Use the bottom bar: **Auto**, **None**, **Advanced**, **Status**, **Reset limit**, **Auto-rotate**, **Settings**.
+2. Use the bottom bar: **Auto**, **None**, **Advanced**, **Status**, **New IP**, **Reset limit**, **Auto-rotate**, **Settings**.
 3. On the first free-tier limit, Infinite changes the IP and continues the chat by itself.
 
 ### Linux
@@ -46,7 +46,8 @@ xattr -dr com.apple.quarantine /Applications/OpenCode.app
 
 - **Auto:** uses the installed Cloudflare WARP client when it answers; otherwise the WARP tunnel built into the app.
 - **Network modes:** built-in WARP, Tor, HTTP proxy, SOCKS5, Route64, Mullvad and Windscribe. Only OpenCode uses the selected route; the browser and other apps stay direct.
-- **Reset limit:** obtains a new IP without deleting the conversation.
+- **New IP:** changes the exit address on the route in use and tests it on a temporary chat; the conversation is untouched.
+- **Reset limit:** obtains a new IP without deleting the conversation, and tests the new address before the chat comes back.
 - **Auto-rotate:** after a free limit, new IPs are tried on a temporary chat. Default is **15 attempts** (15 to 50 in Settings). The first IP that answers is used, then the waiting chats resume.
 - **Stop:** releases the network lock immediately if an attempt hangs.
 - **No visible `continue`:** the resume is a hidden message; the temporary probe chat is deleted.

@@ -35,7 +35,8 @@ The bar under the prompt is the whole network control. Every button reports what
 | **None** | Direct connection; stops every tunnel the app started. |
 | **Fewer** | Collapses the mode row to one line. |
 | **Status** | Current mode, exit IP and what the engine is doing. |
-| **Reset limit** | Asks first, saves the session, then gets a new IP. |
+| **New IP** | One press, same route, a new exit address. Keeps the chat and the session, tests the new address on a temporary chat, and keeps rotating while the free model still answers "limit". If the route runs out of clean addresses it connects WARP and says so. |
+| **Reset limit** | Asks first, saves the session, then gets a new IP. It tests the new address the same way, so the chat does not come back to a route that still answers "limit". |
 | **Auto-rotate** | After a free limit, tries new IPs on a temporary chat until one answers. |
 | **Settings** | Everything below. |
 
@@ -44,6 +45,8 @@ Clicking a different mode while one is connecting is safe: the newest click wins
 ## Reset limit, and getting the session back
 
 **Reset limit** opens a confirmation dialog. It explains what will happen and offers **Reset limit** and **Cancel**; nothing changes until you confirm.
+
+Both **New IP** and **Reset limit** finish by testing the new address on a temporary chat with the free model. An address that still answers "limit" is spent, so the next one is tried, up to four addresses on a button press and up to **Attempts** (15 by default) in the background. When the route has nothing clean left, the press connects WARP and stops there, with a message naming the route it left; that is the only case where a button changes the route for you.
 
 On confirm it:
 

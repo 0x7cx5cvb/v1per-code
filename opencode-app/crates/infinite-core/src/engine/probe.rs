@@ -11,6 +11,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use futures::stream::{FuturesUnordered, StreamExt};
 use serde_json::Value;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -28,7 +29,7 @@ fn is_transport_retry(msg: &str) -> bool {
         || lower.contains("network error")
 }
 
-fn mode_label(m: &str) -> &str {
+pub(super) fn mode_label(m: &str) -> &str {
     match m {
         "WARP" => "WARP",
         "TOR" => "Tor",
@@ -462,6 +463,35 @@ pub(super) async fn session_model_impl(session_id: String) -> Result<Value, Stri
         }
         _ => Ok(crate::js_shim::undefined()),
     }
+}
+
+/// The CLI this app runs. A rotation is only trusted once this binary answers on the new address:
+/// the staged copy in the app's own data directory first, then the one beside the resources, then
+/// whatever PATH has.
+pub(super) fn cli_command_impl() -> Option<Vec<String>> {
+    let exe = if cfg!(windows) {
+        "opencode-cli.exe"
+    } else {
+        "opencode-cli"
+    };
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    let staged = crate::host::user_data_dir().join("cli");
+    if let Ok(entries) = std::fs::read_dir(&staged) {
+        let mut stages: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+        stages.sort();
+        dirs.extend(stages.into_iter().rev());
+    }
+    dirs.extend(crate::host::resource_dirs());
+    if let Some(path) = std::env::var_os("PATH") {
+        dirs.extend(std::env::split_paths(&path));
+    }
+    for dir in dirs {
+        let candidate = dir.join(exe);
+        if candidate.is_file() {
+            return Some(vec![candidate.to_string_lossy().into_owned()]);
+        }
+    }
+    None
 }
 
 pub(super) async fn hunt_ip_impl(

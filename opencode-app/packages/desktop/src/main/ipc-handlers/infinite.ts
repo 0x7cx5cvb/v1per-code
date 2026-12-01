@@ -19,7 +19,6 @@ import {
   pending,
   resumeSession,
   sessionModel,
-  rotateOnly,
   setMode,
   setOptions,
   startWatch,
@@ -102,13 +101,37 @@ export const infiniteHandlers = InfiniteRpcs.toLayer(
         }),
       )
 
-    // "Reset limit": the session is archived while the service is stopped, then the IP is renewed.
+    // "New IP": rotates the route in use and tests the new address on a throwaway probe session, so a press
+    // reports an address that really answers instead of one that is already spent. With nothing connected it
+    // connects the same route the Auto button takes first.
+    const newIpFlow = () =>
+      guarded("getting a new IP",
+        Effect.gen(function* () {
+          const cli = yield* desktopCli.resolve
+          const mode = getMode()
+          if (!mode || mode === "NONE") {
+            yield* stopService
+            yield* Effect.tryPromise(() => setMode("WARP"))
+            yield* Effect.tryPromise(() => leaveMode(mode, "WARP"))
+          }
+          return yield* withService(() => huntIp(cli.command, true))
+        }),
+      )
+
+    // "Reset limit": the session is archived while the service is stopped, then the IP is renewed and the new
+    // address is tested the same way, so the chat does not come back to a route that still answers "limit".
     const resetFlow = () =>
       guarded("resetting the limit",
         Effect.gen(function* () {
+          const cli = yield* desktopCli.resolve
           yield* stopService
           const archived = yield* Effect.tryPromise(archiveAuth)
-          const net = yield* withService(rotateOnly)
+          const mode = getMode()
+          if (!mode || mode === "NONE") {
+            yield* Effect.tryPromise(() => setMode("WARP"))
+            yield* Effect.tryPromise(() => leaveMode(mode, "WARP"))
+          }
+          const net = yield* withService(() => huntIp(cli.command, true))
           const note = archived ? "Session saved and removed. " : "No session found. "
           return { ...net, message: note + net.message }
         }),
@@ -190,14 +213,16 @@ export const infiniteHandlers = InfiniteRpcs.toLayer(
           ),
         ),
       ),
-      // The chat is retrying the free limit itself: only the IP changes (the old one is remembered as used), no probe.
+      // The chat is retrying the free limit itself: change the IP and test it on a throwaway session, so the
+      // resend goes out on an address that answers instead of the next spent one in the pool.
       () =>
         void runFork(
           guarded(
             "changing the IP",
             Effect.gen(function* () {
+              const cli = yield* desktopCli.resolve
               const started = Date.now()
-              const net = yield* Effect.tryPromise(rotateOnly)
+              const net = yield* Effect.tryPromise(() => huntIp(cli.command, true))
               const seconds = ((Date.now() - started) / 1000).toFixed(1)
               autoStatus(
                 net.ok ? `new IP ${net.ip ?? ""} in ${seconds}s, the chat resends on it` : `IP change failed: ${net.message}`,
@@ -225,6 +250,7 @@ export const infiniteHandlers = InfiniteRpcs.toLayer(
       InfiniteGetMode: () => Effect.sync(getMode),
       InfiniteSetMode: ({ mode }) => setModeFlow(mode).pipe(Effect.map(wireResult)),
       InfiniteResetLimit: () => resetFlow().pipe(Effect.map(wireResult)),
+      InfiniteNewIp: () => newIpFlow().pipe(Effect.map(wireResult)),
       InfiniteProvidersStatus: () => recover(Effect.promise(() => providerStatus()), emptyProviders),
       InfiniteProvidersSave: (input: { deepaiKey: string; omnirouteUrl: string; omnirouteKey: string }) =>
         Effect.gen(function* () {

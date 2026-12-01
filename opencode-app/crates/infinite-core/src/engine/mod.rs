@@ -14,8 +14,9 @@ use net::{
     run_clean_async, spawn_proxy_gate, spawn_socks_bridge, stop_socks_bridge,
 };
 use probe::{
-    clean_trailing_retries as clean_trailing_retries_impl, cleanup_probe_sessions_impl,
-    hunt_ip_impl, probe_ip_impl, resume_session_impl, session_model_impl,
+    cli_command_impl, clean_trailing_retries as clean_trailing_retries_impl,
+    cleanup_probe_sessions_impl, hunt_ip_impl, probe_ip_impl, resume_session_impl,
+    session_model_impl,
 };
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
@@ -1249,13 +1250,142 @@ pub async fn rotate_only() -> Result<Value, String> {
     Ok(remember_result(res))
 }
 
+/// How many addresses a button press tries before it reports the route as still spent. A press
+/// answers in seconds; the watcher keeps the full `attempts` budget for the background path.
+const MANUAL_TRIES: i64 = 4;
+
+/// The CLI the desktop already runs, when it can be found next to the app or on PATH.
+pub fn cli_command() -> Option<Vec<String>> {
+    cli_command_impl()
+}
+
+/// One probe, with a transport hiccup retried once so a stale socket is not read as a limit.
+async fn probe_state(command: Vec<String>) -> String {
+    let mut state = probe_ip_impl(command.clone(), None)
+        .await
+        .unwrap_or_else(|_| "failed".into());
+    if state == "retry" {
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        state = probe_ip_impl(command, None)
+            .await
+            .unwrap_or_else(|_| "failed".into());
+        if state == "retry" {
+            state = "failed".into();
+        }
+    }
+    state
+}
+
+/// Rotates until the free model really answers on the new address. This is what makes "the limit
+/// is back" true instead of hopeful: an address that answers "limit" is spent, so the next one is
+/// tried, up to `max_tries` addresses. With nothing connected it connects WARP first.
+pub(crate) async fn rotate_until_answer(max_tries: i64) -> Result<Value, String> {
+    let before = load_saved().mode;
+    let mut net = if before.is_empty() || before == "NONE" {
+        switch_mode("WARP".into()).await?
+    } else {
+        remember_result(rotate(before.clone()).await?)
+    };
+    let rotated = net["ok"].as_bool() == Some(true);
+    if !rotated {
+        net["mode"] = Value::String(if before.is_empty() { "WARP".into() } else { before });
+    }
+    let Some(command) = cli_command() else {
+        net["checked"] = Value::Bool(false);
+        net["mode"] = Value::String(load_saved().mode);
+        return Ok(net);
+    };
+    let budget = max_tries.max(1);
+    let mut state = if rotated {
+        probe_state(command.clone()).await
+    } else {
+        "failed".to_string()
+    };
+    let mut tries = 1;
+    let mut spent_route = String::new();
+    while state == "limit" && tries < budget {
+        let current = load_saved().mode;
+        if current.is_empty() || current == "NONE" {
+            break;
+        }
+        spent_route = current.clone();
+        let again = match rotate(current).await {
+            Ok(v) => remember_result(v),
+            Err(_) => break,
+        };
+        if again["ok"].as_bool() != Some(true) {
+            break;
+        }
+        net = again;
+        tries += 1;
+        state = probe_state(command.clone()).await;
+    }
+    // Every address the route had is spent. The built-in tunnel usually still has one, so the press
+    // ends on a working route instead of on "limit" again; the message says which route changed.
+    let mut fell_back = false;
+    if state != "ok" && !matches!(load_saved().mode.as_str(), "WARP") {
+        let spent = load_saved().mode;
+        if let Ok(warp) = switch_mode("WARP".into()).await
+            && warp["ok"].as_bool() == Some(true)
+        {
+            let tested = probe_state(command.clone()).await;
+            if tested == "ok" {
+                net = remember_result(warp);
+                state = tested;
+                spent_route = spent;
+                fell_back = true;
+            }
+        }
+    }
+    net["checked"] = Value::Bool(true);
+    net["tries"] = Value::from(tries as u64);
+    let label = net["message"].as_str().unwrap_or_default().to_string();
+    net["message"] = Value::String(match state.as_str() {
+        _ if fell_back => format!(
+            "{label} — {} had no usable address, so WARP is connected and answers.",
+            if spent_route.is_empty() {
+                "the route"
+            } else {
+                probe::mode_label(&spent_route)
+            }
+        ),
+        "ok" if tries == 1 => format!("{label} — the new address answers."),
+        "ok" => format!("{label} — works after {tries} addresses."),
+        "limit" => format!(
+            "{label} — still limited after {tries} addresses. Switch route and try again."
+        ),
+        _ => format!("{label} — the new address could not be tested."),
+    });
+    if state == "limit" {
+        net["ok"] = Value::Bool(false);
+        net["limited"] = Value::Bool(true);
+    }
+    net["mode"] = Value::String(load_saved().mode);
+    Ok(net)
+}
+
+/// One press that changes the exit address and nothing else ("New IP"). It rotates the route in
+/// use, tests the new address, and keeps rotating while the free model still answers "limit", so
+/// the button reports a working address or says plainly that the route has none left.
+pub async fn new_ip() -> Result<Value, String> {
+    let mut out = rotate_until_answer(MANUAL_TRIES).await?;
+    if out["ok"].as_bool() == Some(true)
+        && let Ok(checked) = check_ip().await
+        && checked["ok"].as_bool() == Some(true)
+        && let Some(ip) = checked["ip"].as_str().filter(|s| !s.is_empty())
+    {
+        out["ip"] = Value::String(ip.to_string());
+    }
+    Ok(out)
+}
+
 /// Port of `resetFlow` (`ipc-handlers/infinite.ts:105`): "Reset limit" saves the session aside and
 /// then renews the IP, so the account that hit the limit is not the one the next prompt uses.
 /// The desktop stops the sidecar around this call, so a running service cannot write the archived
-/// file back.
+/// file back. The new address is tested the same way "New IP" tests it.
 pub async fn reset_limit() -> Result<Value, String> {
     let archived = archive_auth().await?.as_bool().unwrap_or(false);
-    let net = rotate_only().await?;
+    let net = rotate_until_answer(MANUAL_TRIES).await?;
     Ok(with_reset_note(archived, net))
 }
 

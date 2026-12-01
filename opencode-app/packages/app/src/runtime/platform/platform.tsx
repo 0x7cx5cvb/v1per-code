@@ -119,6 +119,8 @@ type PlatformBase = {
     getMode(): Promise<"WARP" | "TOR" | "PROXY" | "SOCKS" | "ROUTE64" | "MULLVAD" | "WINDSCRIBE" | "NONE">
     setMode(mode: "WARP" | "TOR" | "PROXY" | "SOCKS" | "ROUTE64" | "MULLVAD" | "WINDSCRIBE" | "NONE"): Promise<{ ok: boolean; message: string; ip?: string }>
     resetLimit(): Promise<{ ok: boolean; message: string; ip?: string }>
+    /** Rotates the route in use and reports the new address. Optional so older desktop builds still type-check. */
+    newIp?(): Promise<{ ok: boolean; message: string; ip?: string }>
     /** Cancels the action holding the connection lock, so another connection can be chosen at once. */
     stop(): Promise<{ ok: boolean; message: string; ip?: string }>
     providersStatus(): Promise<{ deepai: boolean; deepaiKey: boolean; omniroute: boolean; omnirouteKey: boolean; omnirouteUrl: string }>

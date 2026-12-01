@@ -54,6 +54,7 @@ export function createDesktopPlatform(api: ElectronAPI, windowState: DesktopWind
       getMode: () => api.infiniteGetMode(),
       setMode: (mode) => api.infiniteSetMode(mode),
       resetLimit: () => api.infiniteResetLimit(),
+      newIp: () => api.infiniteNewIp(),
       stop: () => api.infiniteStop(),
       providersStatus: () => api.infiniteProvidersStatus(),
       providersSave: (input) => api.infiniteProvidersSave(input),
