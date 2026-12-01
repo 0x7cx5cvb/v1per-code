@@ -8,6 +8,8 @@ mod probe;
 mod tor_proxy;
 mod warp;
 
+pub(crate) use warp::kill_lingering;
+
 use crate::js_shim as js;
 use net::{
     drop_gate_tunnels, ensure_proxy_gate_for_mode, native_dir, parse_trace_field, reachable,

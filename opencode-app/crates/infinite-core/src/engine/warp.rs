@@ -121,7 +121,7 @@ fn process_image(pid: &str) -> Option<String> {
 /// Frees `port` by killing the process listening on it, but only when its image name contains one
 /// of `names` (`tor`, `wireproxy`). Whatever else holds the port is somebody else's program and is
 /// left alone; the caller then fails to bind and says so instead of killing it.
-pub(super) fn kill_lingering(port: u16, names: &[&str]) {
+pub(crate) fn kill_lingering(port: u16, names: &[&str]) {
     if cfg!(target_os = "windows") {
         let mut cmd = Command::new("netstat");
         cmd.args(["-ano", "-p", "tcp"]);
