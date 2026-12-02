@@ -37,8 +37,6 @@ Verify a download against `SHA256SUMS` before running it.
 
 ## Contents of the release
 
-| System | File | Version |
-|---|---|---|
 Each app is one file: download it and run it.
 
 | System | File | Version |
@@ -54,13 +52,29 @@ Rune for Windows and Linux is a portable executable: the first start unpacks the
 
 macOS builds need a Mac to compile, so this release has none; the macOS Electron 2.2.32 above still works. Neither app is code-signed: verify the SHA-256 in `SHA256SUMS` before running it.
 
+## Terminal launchers (legacy)
+
+From before Rune existed: one file, no installation, the same recovery engine. `OpenCode Infinite.bat` is the Windows launcher, `opencode-infinite.sh` the Linux one; both pull in the normal OpenCode CLI themselves. The last build of each, and the Electron installer from that same release line, still work:
+
+| System | File | Version |
+|---|---|---|
+| Windows | [`OpenCode Infinite.bat`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.31/OpenCode-Infinite.bat) | release v2.60.31 |
+| Linux | [`opencode-infinite.sh`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.31/opencode-infinite.sh) | release v2.60.31 |
+| Windows 10/11 x64 (previous Electron installer) | [`OpenCode-Infinite-Desktop.exe`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.31/OpenCode-Infinite-Desktop.exe) | Electron **2.2.32** (previous release) |
+
+See [docs/versions/electron.md](docs/versions/electron.md#terminal-launchers) for the install commands.
+
 ## Security and privacy
 
 Nothing is collected and nothing is phoned home. The app talks to the model providers you configure and, when a limit is hit, to the tunnel you picked. Credentials stay on disk in the OpenCode profile (`auth.json`, `service.json`) and are never sent anywhere else.
 
 ## Credits
 
-OpenCode Infinite is an independent project built around [OpenCode](https://github.com/anomalyco/opencode). OpenCode, DeepAI and OmniRoute are separate projects with their own terms. The native shell is built on `rune`.
+- **jeko** — project author and maintainer.
+- **Richard-NDC** — the Rune desktop integration, the shared recovery engine, provider fixes and releases.
+- **S1lent** — the Windows terminal launcher.
+
+Built around [OpenCode](https://github.com/anomalyco/opencode); the native shell is built on `rune`.
 
 ## License
 
