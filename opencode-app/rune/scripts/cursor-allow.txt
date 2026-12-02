@@ -24,7 +24,7 @@ features/settings/src/pages/project.rs | ResizeRow | 1 | the startup script fiel
 crates/session-view/src/compaction.rs | Pointer | 1 | the quiet compaction divider: packages/session-ui/src/components/session-compaction.css:38
 crates/session-view/src/dock/question/classic.rs | Pointer | 1 | the custom answer's mark: packages/session-ui/src/components/question-prompt.css:390 [data-slot=question-custom-toggle]
 crates/session-view/src/fold.rs | Pointer | 1 | a user message's Read more: packages/session-ui/src/components/message-part.css:248 [data-slot=user-message-fold-toggle]
-crates/session-view/src/tools/execute.rs | Pointer | 3 | Execute's call rows and its more button: packages/session-ui/src/components/message-part.css:1052 and :1071
+crates/session-view/src/tools/execute.rs | Pointer | 3 | Execute's +N more, call row, and output row triggers: packages/session-ui/src/components/message-part.css:1052,1073
 crates/session-view/src/tools/lists.rs | Pointer | 1 | a long Read group: packages/session-ui/src/components/message-part.css:1900 [data-component=read-tool-group][role=button]
 crates/session-view/src/user_quotes.rs | Pointer | 1 | a quote that expands: packages/session-ui/src/components/message-part.css:2071 [data-expandable]
 features/composer-input/src/attachments/toast.rs | Pointer | 1 | an upload's cancel: packages/app/src/composer/attachments/attachments.css:85
@@ -87,7 +87,10 @@ crates/opencode-ui/src/style.rs | selectable | 1 | the transcript's readable tex
 crates/session-view/src/style.rs | selectable | 1 | a code block's text: inside Markdown, packages/session-ui/src/components/markdown.css:72
 crates/opencode-code-view/src/diff/chrome.rs | selectable | 1 | a diff's text: packages/session-ui/src/components/session-review.css:71 user-select: text
 crates/opencode-code-view/src/file/view.rs | selectable | 1 | a file's text: packages/gui-plugins/src/file/view.tsx:525 select-text
+crates/session-view/src/pickers/manage.rs | Pointer | 1 | paintable model visibility rows: packages/app/src/settings/settings.css:1822-1825 cursor: pointer
 features/files/src/frontmatter.rs | Pointer | 1 | a long frontmatter's Show all: packages/gui-plugins/src/file/artifact-view.css:296 cursor: pointer
+features/settings/src/pages/models.rs | Pointer | 1 | paintable model visibility rows: packages/app/src/settings/settings.css:1822-1825 cursor: pointer
+features/settings/src/pages/theme_picker.rs | Pointer | 2 | theme picker trigger and clear button: packages/app/src/settings/appearance/theme-picker.css:20,155 cursor: pointer
 features/files/src/html.rs | selectable | 1 | a file's source text: packages/gui-plugins/src/file/view.tsx:525 select-text
 features/files/src/markdown.rs | selectable | 1 | a Markdown file's text: packages/session-ui/src/components/markdown.css:72
 features/files/src/table_view.rs | selectable | 1 | a table file's cells: packages/gui-plugins/src/file/artifact-view.css:171 user-select: text

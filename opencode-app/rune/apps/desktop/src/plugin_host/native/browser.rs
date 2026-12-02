@@ -30,9 +30,13 @@ mod extensions;
 #[cfg(not(target_arch = "wasm32"))]
 mod devtools;
 #[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod github_pr;
+#[cfg(not(target_arch = "wasm32"))]
 mod history;
 #[cfg(not(target_arch = "wasm32"))]
 mod scope;
+#[cfg(not(target_arch = "wasm32"))]
+mod session_links;
 #[cfg(not(target_arch = "wasm32"))]
 mod viewport;
 #[cfg(target_arch = "wasm32")]
@@ -219,6 +223,7 @@ pub fn build(lua: &Lua, vmx: &std::rc::Rc<Vmx>, t: &Table) -> mlua::Result<()> {
     })?;
     chrome::service_methods(lua, t)?;
     history::service_methods(lua, vmx, t)?;
+    session_links::service_methods(lua, vmx, t)?;
     cookies::service_methods(lua, vmx, t)?;
     extensions::service_methods(lua, vmx, t)?;
     let raw: Function = vmx.asyncs.raw_get("Browser.OpenAsync")?;
@@ -615,6 +620,7 @@ pub fn version(app: &App) -> u64 {
     app.workspace_panes.browser.app_icons.finished().hash(&mut h);
     app.workspace_panes.browser.app_icons.sources.generation().hash(&mut h);
     app.workspace_panes.browser.cookies.counted().hash(&mut h);
+    github_pr::generation().hash(&mut h);
     for t in app.workspace_panes.browser.host.tabs().iter().filter(|t| !super::embeds::is_embed_tab(app, t.id)) {
         if let Some(d) = &t.device { (&d.preset, d.width, d.height, d.scale.map(f32::to_bits)).hash(&mut h); }
         (t.id, &t.url, &t.title, t.loading, t.can_go_back, t.can_go_forward, t.zoom.to_bits(), t.inspecting, &t.load_error, &t.favicon, &t.refusal, t.rejected).hash(&mut h);
@@ -643,7 +649,14 @@ pub fn version(app: &App) -> u64 {
     // Only the composer's focus: a region reading the composer would build again per keystroke.
     // The side region passes it in (`panels::view::side_region`).
     let side = app.kernel.slots.get(&crate::panels::SIDE);
-    (rune::Tracked::untracked(&app.composer).focused, side.focus.is_focused(), format!("{:?}", side.active_pane_focus), app.active_browser_tab_id()).hash(&mut h);
+    (
+        rune::Tracked::untracked(&app.composer).focused,
+        side.focus.is_focused(),
+        format!("{:?}", side.active_pane_focus),
+        app.active_browser_tab_id(),
+        super::super::editors::plugin_focused(app, "browser"),
+    )
+        .hash(&mut h);
     app.panel_session_id().and_then(|sid| side.sessions.get(sid)).map(|st| st.visibility.open()).hash(&mut h);
     h.finish()
 }
@@ -714,11 +727,23 @@ pub fn poll(app: &mut App, tx: &mut Tx) -> bool {
             changed = true;
         }
     }
-    changed |= crate::surfaces::browser::prompts::poll(app, tx, now) | crate::surfaces::browser::context_menu::poll(app, tx) | crate::surfaces::browser::comment::poll(app, tx) | crate::surfaces::browser::extensions::poll_popup_focus(app, tx);
-    if let Some(next) = app.workspace_panes.browser.devtools.values().map(|p| p.deadline).min() { tx.wake_after(next.saturating_duration_since(now).max(Duration::from_millis(25))); }
-    // A cookie import or Clear browsing data fails at its deadline even when nothing else wakes the app.
-    if let Some(next) = app.cookie_jobs_deadline() { tx.wake_after(next.saturating_duration_since(now).max(Duration::from_millis(25))); }
-    if let Some(next) = app.browser_visibility_wake() { tx.wake_after(next.saturating_duration_since(now).max(Duration::from_millis(25))); }
+    let (prompts_changed, prompts_wake) = crate::surfaces::browser::prompts::poll(app, tx, now);
+    changed |= prompts_changed | crate::surfaces::browser::context_menu::poll(app, tx) | crate::surfaces::browser::comment::poll(app, tx) | crate::surfaces::browser::extensions::poll_popup_focus(app, tx);
+    let earliest = [
+        prompts_wake,
+        app.workspace_panes.browser.devtools.values().map(|p| p.deadline).min(),
+        app.cookie_jobs_deadline(),
+        app.browser_visibility_wake(),
+    ]
+    .into_iter()
+    .flatten()
+    .min();
+    let wake_cell = &rune::Tracked::untracked(&app.workspace_panes.browser).visibility.poll_wake;
+    let mut wake = wake_cell.get();
+    if let Some(delay) = wake.step(now, earliest) {
+        tx.wake_after(delay);
+    }
+    wake_cell.set(wake);
     let picks: Vec<_> = if app.workspace_panes.browser.host.has_picked() { app.workspace_panes.browser.host.drain_picked_elements().collect() } else { Vec::new() };
     for pick in picks {
         app.open_browser_element_comment(pick.clone());

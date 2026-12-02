@@ -389,15 +389,22 @@ impl App {
         };
         // The window starts on the app's own server; its tabs' other servers join as they're listed.
         let server = servers::runtime::bind(self, server);
-        let doc = telemetry::startup("launch.window_doc", || restore::read_window(self));
-        let saved_tabs = doc.tabs.as_ref().map(|list| list.iter().map(|t| Tab::from_doc(t, doc.info(&t.key()))).collect());
-        self.kernel.slots.get_mut(&restore::RESTORE).unread_tabs = doc.unread_tabs.clone();
-        // Desktop's tabs come into a fresh profile's first window only.
-        let beta = self.window.fresh && server.base == DEFAULT_SERVER;
-        match saved_tabs.or_else(|| (beta && !deferred).then(tabs::from_beta).flatten()) {
-            Some(tabs) => *self.tabs = tabs,
-            None if deferred => self.launch.set_phase(ServerKey::SIDECAR, launch::Phase::Waiting { beta_tabs: beta, fallback_fixture }),
-            None => {}
+        let is_settings = self.window.is_settings();
+        let doc = if is_settings {
+            Default::default()
+        } else {
+            telemetry::startup("launch.window_doc", || restore::read_window(self))
+        };
+        if !is_settings {
+            let saved_tabs = doc.tabs.as_ref().map(|list| list.iter().map(|t| Tab::from_doc(t, doc.info(&t.key()))).collect());
+            self.kernel.slots.get_mut(&restore::RESTORE).unread_tabs = doc.unread_tabs.clone();
+            // Desktop's tabs come into a fresh profile's first window only.
+            let beta = self.window.fresh && server.base == DEFAULT_SERVER;
+            match saved_tabs.or_else(|| (beta && !deferred).then(tabs::from_beta).flatten()) {
+                Some(tabs) => *self.tabs = tabs,
+                None if deferred => self.launch.set_phase(ServerKey::SIDECAR, launch::Phase::Waiting { beta_tabs: beta, fallback_fixture }),
+                None => {}
+            }
         }
         if deferred && self.launch.phase(ServerKey::SIDECAR).is_none() {
             self.launch.set_phase(ServerKey::SIDECAR, launch::Phase::Waiting { beta_tabs: false, fallback_fixture });
@@ -414,6 +421,7 @@ impl App {
         crate::background_notice::sync_keep_running(self.settings.keep_service_running);
         *self.layout = layout_state::Shell::at_rest(self.settings.effective_tab_layout());
         tabs::pins::restore(self);
+        crate::shell::navigation::groups::restore(self);
         tabs::navigation_switch::restore(self);
         view::sidebar::recent_view::restore(self);
         self.load_open_in();
@@ -426,11 +434,13 @@ impl App {
         *self.kernel.slots.get_mut(&prompt_history::PROMPTS) = prompt_history::PromptHistory::load(attended());
         self.composer_ext.pickers.prefs = model_prefs::load();
         crate::pickers::saved::restore(self);
-        telemetry::startup("launch.restore_ui", || self.restore_ui(&doc, &server.base));
-        launch::saved::page_tab::note(self);
-        tabs::groups::restore(self);
-        tabs::auto_groups::restore(self);
-        tabs::sections::restore(self);
+        if !is_settings {
+            telemetry::startup("launch.restore_ui", || self.restore_ui(&doc, &server.base));
+            launch::saved::page_tab::note(self);
+            tabs::groups::restore(self);
+            tabs::auto_groups::restore(self);
+            tabs::sections::restore(self);
+        }
         *self.fixture_run.base_ms = wall_ms();
         *self.now_ms = *self.fixture_run.base_ms;
         let allow_send = !flag("--read-only") && attended();
@@ -497,7 +507,7 @@ impl App {
             tx.request_paste();
             return true;
         }
-        if let Some(forward) = history::bracket(ev, tx.physical_key()) {
+        if let Some(forward) = history::bracket(ev, tx) {
             self.navigate(forward, tx);
             return true;
         }
