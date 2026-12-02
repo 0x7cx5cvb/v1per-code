@@ -35,9 +35,9 @@ Source: https://github.com/anomalyco/opencode, branch `dev`.
 
 | | |
 | --- | --- |
-| First vendored | commit `2397e16c` (2026-11-16), base never recorded |
-| Last synced from | _TBD — fill in once the `sync-packages-upstream` branch lands_ |
-| Synced up to upstream | _TBD_ |
+| First vendored | commit `2397e16c` (2026-11-16), upstream base `caf8d6a554` (2026-11-08, found by file hashes) |
+| Last synced from | `sync-upstream-full` branch (three-way merge: base `caf8d6a554`, fork, upstream `dev`) |
+| Synced up to upstream | `a09228373` (2026-12-02) |
 
 ## Finding a base commit by hand
 

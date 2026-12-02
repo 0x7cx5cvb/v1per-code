@@ -4,6 +4,7 @@ import { setPinchZoomEnabled, setZoomLevel, webviewZoom, zoomLevel } from "../wi
 import { windowFullscreen } from "../window/fullscreen"
 import { DragCancelEvent } from "../../shared/ipc-transport"
 import { createPluginBridge } from "../plugins"
+import { createDeepLinks } from "../startup/deep-links"
 import { createDesktopFiles } from "./files"
 import { createDesktopMenuAction } from "./menu"
 import { createDesktopNotify } from "./notifications"
@@ -12,6 +13,7 @@ import { createDesktopStorage } from "./storage"
 export type DesktopWindowState = {
   id: string
   version: string
+  settingsWindow?: boolean
 }
 
 export function createDesktopPlatform(api: ElectronAPI, windowState: DesktopWindowState): Platform {
@@ -22,6 +24,8 @@ export function createDesktopPlatform(api: ElectronAPI, windowState: DesktopWind
     os,
     version: windowState.version,
     windowID: windowState.id,
+    settingsWindow: windowState.settingsWindow,
+    openSettingsWindow: (url) => api.openSettingsWindow(url),
     ...createDesktopFiles(api, os),
     ...createDesktopStorage(api),
     exportDebugLogs: () => api.exportDebugLogs(),
@@ -33,7 +37,9 @@ export function createDesktopPlatform(api: ElectronAPI, windowState: DesktopWind
     setForceFocus: (enabled) => api.setForceFocus(enabled),
     recordFatalRendererError: (error) => api.recordFatalRendererError(error),
     restart: async () => api.relaunch(),
-    notify: createDesktopNotify(api),
+    ...createDesktopNotify(api, os),
+    onSystemResume: (callback) => api.onSystemResumed(callback),
+    requestAttention: () => api.requestAttention(),
     fetch: (input, init) => {
       if (input instanceof Request) return fetch(input)
 
@@ -50,6 +56,11 @@ export function createDesktopPlatform(api: ElectronAPI, windowState: DesktopWind
     setPinchZoomEnabled,
     getSpellcheckEnabled: () => api.getSpellcheckEnabled(),
     setSpellcheckEnabled: (enabled) => api.setSpellcheckEnabled(enabled),
+    getSmoothScrollingEnabled: () => api.getSmoothScrollingEnabled(),
+    setSmoothScrollingEnabled: (enabled) => api.setSmoothScrollingEnabled(enabled),
+    getKeepServiceRunning: () => api.getKeepServiceRunning(),
+    setKeepServiceRunning: (enabled) => api.setKeepServiceRunning(enabled),
+    onDeepLinks: createDeepLinks(api),
     infinite: {
       getMode: () => api.infiniteGetMode(),
       setMode: (mode) => api.infiniteSetMode(mode),

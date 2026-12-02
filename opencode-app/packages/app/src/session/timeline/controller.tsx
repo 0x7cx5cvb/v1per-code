@@ -27,6 +27,7 @@ import {
   type SessionDeleteEvent,
 } from "@/session/delete-machine"
 import { useSessionExporter } from "@/session/commands/export-session"
+import { useSessionTitleRegenerator } from "@/session/commands/regenerate-title"
 import {
   createSessionHeaderTitleState,
   selectSessionHeaderTitleView,
@@ -36,6 +37,7 @@ import {
   type SessionHeaderTitleEvent,
 } from "./header-actions-machine"
 import { createTimelineProjection } from "./projection"
+import { createNextTimelineProjection } from "@opencode/session-ui/timeline-next"
 import { useServer } from "@/runtime/server/current"
 import type { ReasoningMode } from "@opencode/session-ui/timeline/projection"
 
@@ -70,7 +72,16 @@ export type TimelineSessionSource = {
   history: Pick<SessionModel["history"], "messages">
 }
 
-export function createTimelineController(input: { session: TimelineSessionSource; active: Accessor<boolean> }) {
+export function createTimelineController(input: {
+  session: TimelineSessionSource
+  active: Accessor<boolean>
+  /** Whether this timeline is the New timeline experiment. */
+  next: boolean
+  /** The server's `full_codemode` flag: without it, a script's changes neither show nor count. */
+  scriptDiffs: Accessor<boolean>
+  /** Flatten Code Mode scripts into native rows in the New timeline even when `full_codemode` is on. */
+  flattenCodeMode?: Accessor<boolean>
+}) {
   const navigate = useNavigate()
   const sdk = useWorkspaceLocation()
   const serverSDK = useServerSDK()
@@ -81,6 +92,7 @@ export function createTimelineController(input: { session: TimelineSessionSource
   const dialog = useDialog()
   const language = useLanguage()
   const exporter = useSessionExporter()
+  const titleRegenerator = useSessionTitleRegenerator()
 
   // Pending inputs and the handoff hold with the history while the view is detached, so a hidden view never shows
   // one against history it has not caught up with.
@@ -214,20 +226,32 @@ export function createTimelineController(input: { session: TimelineSessionSource
     return spanish ? "Límite gratuito alcanzado. Cambiando IP…" : "Free limit reached. Changing the IP…"
   }
 
-  const projection = createTimelineProjection({
+  const projectionInput = {
     sessionMessages: projectedMessages,
     status: input.session.data.status,
-    reasoningMode,
-    shellToolDefaultOpen: shellToolPartsExpanded,
-    editToolDefaultOpen: editToolPartsExpanded,
     timelineDetail,
     pendingInputIDs,
     queuedCompactionIDs,
     turnDiffs: settings.general.showTurnDiffs,
-    hideFreeLimit: () => autoRotate() && !recovering(),
-    recovering,
-    recoveryText,
-  })
+    scriptDiffs: input.scriptDiffs,
+  }
+
+  // The New timeline experiment builds its own rows and does not yet carry the auto-rotate recovery banner or the
+  // free-limit row it hides; a session on that path falls back to the classic free-limit row while recovering.
+  const projection = input.next
+    ? createNextTimelineProjection({
+        ...projectionInput,
+        flattenCodeMode: input.flattenCodeMode,
+      })
+    : createTimelineProjection({
+        ...projectionInput,
+        reasoningMode,
+        shellToolDefaultOpen: shellToolPartsExpanded,
+        editToolDefaultOpen: editToolPartsExpanded,
+        hideFreeLimit: () => autoRotate() && !recovering(),
+        recovering,
+        recoveryText,
+      })
 
   const errorMessage = (cause: unknown) =>
     Option.match(decodeErrorData(cause), {
@@ -455,8 +479,39 @@ export function createTimelineController(input: { session: TimelineSessionSource
           editable: editable(),
           currentTitle: titleLabel(),
         }),
+      // As in the TUI, `/rename <title>` renames and a bare `/rename` asks the server to generate a new title.
+      generating: () => {
+        const sessionID = input.session.identity.sessionID()
+
+        return !!sessionID && titleRegenerator.regenerating({ server: server.key, sessionID })
+      },
+      set: (title: string) => {
+        const sessionID = input.session.identity.sessionID()
+
+        if (!sessionID || !editable()) return
+        const next = title.trim()
+
+        if (!next) {
+          titleRegenerator.regenerate({ server: server.key, sessionID })
+
+          return
+        }
+
+        return Promise.try(() => serverSDK.api.session.update({ sessionID, title: next })).then(
+          () => {
+            data.session.invalidate(sessionID)
+
+            return data.session.sync(sessionID)
+          },
+          (cause: unknown) => {
+            showToast({ title: language.t("common.requestFailed"), description: errorMessage(cause) })
+          },
+        )
+      },
     },
     action: {
+      regenerateTitle: (id: string) => titleRegenerator.regenerate({ server: server.key, sessionID: id }),
+      regeneratingTitle: (id: string) => titleRegenerator.regenerating({ server: server.key, sessionID: id }),
       export: (id: string) => exporter.export({ server: server.key, sessionID: id }),
       exporting: (id: string) => exporter.exporting({ server: server.key, sessionID: id }),
       showDelete: (id: string) => dialog.show(() => <DeleteDialog sessionID={id} />),

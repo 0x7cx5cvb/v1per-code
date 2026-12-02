@@ -224,17 +224,26 @@ export function buildPromptRequest(input: BuildPromptRequestInput): PromptReques
 
   return {
     // The preset rides in the sent text only: the transcript keeps what was typed.
-    text: withPreset([
-      ...(text.trim() ? [text] : []),
-      ...attachments.map(formatAttachmentReference),
-      ...comments.map((comment) => {
-        if (comment.type === "note") return formatNoteComment(comment)
+    // Quotes lead, like an email reply, and the rest follows the user's own text.
+    text: withPreset(
+      [
+        ...comments.flatMap((comment) => (comment.type === "quote" ? [formatQuoteComment(comment)] : [])),
+        [
+          ...(text.trim() ? [text] : []),
+          ...attachments.map(formatAttachmentReference),
+          ...comments.flatMap((comment) => {
+            if (comment.type === "note") return [formatNoteComment(comment)]
 
-        if (comment.type === "quote") return formatQuoteComment(comment)
+            if (comment.type === "quote") return []
 
-        return formatCommentNote(comment)
-      }),
-    ].join("\n"), preset),
+            return [formatCommentNote(comment)]
+          }),
+        ].join("\n"),
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
+      preset,
+    ),
     displayText: text,
     files: [...files, ...context, ...inline],
     agents,
