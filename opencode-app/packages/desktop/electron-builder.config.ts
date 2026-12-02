@@ -134,8 +134,6 @@ const getBase = (appId: string): Configuration => {
               : [`wireproxy-darwin-${target.cpu}`],
       },
     ],
-    // AGENTS.md presets (`agents/*.md` at the repository root) are read from beside the executable.
-    extraFiles: [{ from: "../../../agents", to: "agents", filter: ["*.md"] }],
     // Electron stores cookies in plain text by default. The browser pane keeps sign-ins, so encrypt them with the OS
     // key store (Keychain, DPAPI, libsecret or kwallet). This is one-way: turning it off again loses every cookie.
     // https://www.electronjs.org/docs/latest/tutorial/fuses#cookieencryption
@@ -153,6 +151,8 @@ const getBase = (appId: string): Configuration => {
       // and turning the fuse off would also strip NODE_EXTRA_CA_CERTS from the environment the CLI and its terminals get.
       resetAdHocDarwinSignature: true,
     },
+    // AGENTS.md presets (`agents/*.md` at the repository root) are read from beside the executable.
+    extraFiles: [{ from: "../../../agents", to: "agents", filter: ["*.md"] }],
     afterPack: async (context) => {
       const arch = Arch[context.arch]
 

@@ -14,6 +14,7 @@ pub mod host;
 mod interface_mode;
 mod mode_card;
 mod navigation_mode;
+pub mod new_navigation;
 pub mod jobs;
 pub mod pages;
 pub mod prefs;
@@ -41,31 +42,17 @@ pub use types::{
     css_family, custom_name, font_index, step_zoom,
 };
 
-/// Overlay stack identifier for the Settings screen (`opencode_kernel::OverlayStack`).
 pub const OVERLAY_ID: &str = "dialog.settings";
-/// Overlay stack identifier for Settings › Providers' disconnect / remove confirmation.
 pub const PROVIDER_REMOVAL_OVERLAY_ID: &str = "dialog.settings.provider_removal";
-/// Overlay stack identifier for Settings › Worktrees' delete confirmation.
 pub const WORKTREE_DELETE_OVERLAY_ID: &str = "dialog.settings.worktree_delete";
-/// Overlay stack identifier for Settings › About's third-party notices dialog.
 pub const ABOUT_NOTICES_OVERLAY_ID: &str = "dialog.settings.about_notices";
+pub use pages::theme_picker::OVERLAY_ID as THEME_PICKER_OVERLAY_ID;
 
-/// Whether the Settings screen is open in this window (separate from persisted [`Settings`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum SettingsScreen {
-    #[default]
-    Closed,
-    Open,
-}
-
+pub enum SettingsScreen { #[default] Closed, Open }
 impl SettingsScreen {
-    pub fn is_open(self) -> bool {
-        matches!(self, Self::Open)
-    }
-
-    pub fn set_open(&mut self, open: bool) {
-        *self = if open { Self::Open } else { Self::Closed };
-    }
+    pub fn is_open(self) -> bool { matches!(self, Self::Open) }
+    pub fn set_open(&mut self, open: bool) { *self = if open { Self::Open } else { Self::Closed }; }
 }
 
 pub use prefs::question_composer_available;
@@ -120,10 +107,10 @@ pub struct Settings {
     pub tab_groups: Option<bool>,
     /// Experimental › Sidebar sections (`rune.settings`): opt-in.
     pub sidebar_sections: Option<bool>,
-    /// Smooth timeline motion: eased live deliveries, streamed text reveals, and rolling counts.
-    /// `None` until the user toggles it (`smoothTimelineV2`): the old `smoothTimeline` key saved
-    /// its `false` default for everyone, so it isn't read. Read [`Settings::smooth_timeline`].
+    /// Smooth timeline motion (`smoothTimelineV2`, default false). Read [`Settings::smooth_timeline`].
     pub smooth_timeline: Option<bool>,
+    /// Flatten Code Mode scripts into native rows (`newCodeModeTimeline`, `opencode#67515`).
+    pub new_code_mode_timeline: Option<bool>,
     /// macOS: Option in the terminal is Meta (Esc and the key, for a shell's word motions) instead
     /// of typing the layout's character. Off by default.
     pub terminal_option_meta: bool,
@@ -180,6 +167,8 @@ pub struct Settings {
     pub wrap_code_blocks: bool,
     /// Preferences › Timeline › Open file links in (Rune's own `fileLinks`).
     pub file_links: FileLinks,
+    /// Experimental › New navigation (`settings.v3` -> `navigation`, `opencode#67793`).
+    pub new_navigation: new_navigation::NavigationSettings,
 }
 
 impl Default for Settings {
@@ -212,6 +201,7 @@ impl Default for Settings {
             tab_groups: None,
             sidebar_sections: None,
             smooth_timeline: None,
+            new_code_mode_timeline: None,
             terminal_option_meta: false,
             terminal_marks: Vec::new(),
             language: None,
@@ -239,6 +229,7 @@ impl Default for Settings {
             turn_diffs: false,
             wrap_code_blocks: false,
             file_links: FileLinks::default(),
+            new_navigation: new_navigation::NavigationSettings::default(),
         }
     }
 }
@@ -253,6 +244,7 @@ impl Settings {
         if let Some(on) = self.question_composer { m.insert("questionComposer".into(), json!(on)); }
             if let Some(on) = self.sidebar_sections { m.insert("sidebarSections".into(), json!(on)); }
             if let Some(on) = self.smooth_timeline { m.insert("smoothTimelineV2".into(), json!(on)); }
+            if let Some(on) = self.new_code_mode_timeline { m.insert("newCodeModeTimeline".into(), json!(on)); }
         }
         v
     }
@@ -269,9 +261,7 @@ impl Settings {
     }
 
     /// Experimental › Smooth timeline (deliveries, text reveals, rolling counts): off unless turned on.
-    pub fn smooth_timeline(&self) -> bool {
-        self.smooth_timeline.unwrap_or(false)
-    }
+
 
     fn to_json_base(&self) -> Value {
         json!({
@@ -314,6 +304,7 @@ impl Settings {
             "showTurnDiffs": self.turn_diffs,
             "wrapCodeBlocks": self.wrap_code_blocks,
             "fileLinks": self.file_links.name(),
+            "navigation": self.new_navigation.to_json(),
         })
     }
 
@@ -357,6 +348,7 @@ impl Settings {
             tab_groups: v["tabGroups"].as_bool(),
             sidebar_sections: v["sidebarSections"].as_bool(),
             smooth_timeline: v["smoothTimelineV2"].as_bool(),
+            new_code_mode_timeline: v["newCodeModeTimeline"].as_bool(),
             terminal_option_meta: v["terminal"]["optionAsMeta"].as_bool().unwrap_or(false),
             terminal_marks: v["terminal"]["marks"]
                 .as_array()
@@ -410,6 +402,7 @@ impl Settings {
             turn_diffs: v["showTurnDiffs"].as_bool().unwrap_or(false),
             wrap_code_blocks: v["wrapCodeBlocks"].as_bool().unwrap_or(false),
             file_links: FileLinks::parse(v["fileLinks"].as_str()),
+            new_navigation: new_navigation::NavigationSettings::from_json(&v["navigation"]),
         }
     }
 
@@ -429,9 +422,19 @@ impl Settings {
         if self.navigation_prototype() { self.tab_grouping } else { TabGrouping::None }
     }
 
-    /// The shell layout (`tabLayout`, `settings/model.tsx`): List always uses the sidebar, and the
-    /// prototype has no Inbox, so both resolve to side tabs.
+    /// Whether the New navigation experiment is switched on and offered by this build.
+    pub fn new_navigation_enabled(&self) -> bool {
+        new_navigation::available() && self.new_navigation.enabled
+    }
+
+    /// The shell layout (`tabLayout`, `settings/model.tsx`).
     pub fn effective_tab_layout(&self) -> TabLayout {
+        if self.new_navigation_enabled() {
+            return match (self.new_navigation.mode, self.new_navigation.tab_position) {
+                (new_navigation::NavMode::Tabs, new_navigation::TabPosition::Top) => TabLayout::Horizontal,
+                _ => TabLayout::Vertical,
+            };
+        }
         let forced = self.navigation_prototype() && (self.navigation == Navigation::List || self.tab_layout == TabLayout::Inbox);
         if forced { TabLayout::Vertical } else { self.tab_layout }
     }
@@ -530,27 +533,26 @@ fn open_settings_inner(host: &mut dyn SettingsHost, page: pages::Page, return_fo
     pages::show_page(host, page);
 }
 
-/// Closes Settings, clears active search / shortcut capture / field focus, and notifies `OverlayStack`.
+/// Closes Settings, clears search / capture / focus, and notifies `OverlayStack` (no-op in a Settings window).
 pub fn close_settings(host: &mut dyn SettingsHost) {
+    if host.is_settings_window() { return; }
     let was_open = host.settings_open();
     host.set_settings_open(false);
     search::clear(host);
     host.settings_pages_mut().shortcuts.capture = pages::shortcuts::Capture::Idle;
     host.settings_pages_mut().models_reveal = pages::models::Reveal::Idle;
     host.settings_pages_mut().console_expanded = false;
+    pages::theme_picker::dispose(host);
     host.settings_pages_mut().blur_fields();
-    if was_open {
-        host.on_overlay_closed(OVERLAY_ID);
-    }
+    if was_open { host.on_overlay_closed(OVERLAY_ID); }
 }
 
-/// Changes the preferences and saves what the change touched over what's saved, so a launch
-/// argument that set one for this run only (`--color-theme`, `--tab-layout`, `--ui-font`)
-/// stays out of the saved preferences when another one is changed.
+/// Changes preferences, persists only touched keys, and notifies sibling windows.
 pub fn change_settings(host: &mut dyn SettingsHost, f: impl FnOnce(&mut Settings)) {
     let before = host.settings().to_json();
     f(host.settings_mut());
     persist_settings_diff(host.persists(), &before, host.settings());
+    host.on_settings_changed();
 }
 
 pub(crate) fn persist_settings_diff(persists: bool, before: &Value, settings: &Settings) {
@@ -611,11 +613,9 @@ pub fn settings_key(host: &mut dyn SettingsHost, ev: &KeyEvent, tx: &mut Tx) -> 
     false
 }
 
-/// Escape or Back to app leaves Settings.
+/// Escape or Back to app leaves Settings (no-op on root pages in a dedicated Settings window).
 pub fn back_to_app(host: &mut dyn SettingsHost, tx: &mut Tx) {
-    if host.try_navigate_back_from_settings(tx) {
-        return;
-    }
+    if host.is_settings_window() || host.try_navigate_back_from_settings(tx) { return; }
     close_settings(host);
     host.restore_focus_after_settings_close(tx);
 }

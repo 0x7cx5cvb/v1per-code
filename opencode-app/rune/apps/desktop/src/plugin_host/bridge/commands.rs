@@ -141,31 +141,33 @@ end
 "#;
 
 /// Runs an MCP tool's `call` and answers the call with what it returns or raises, whenever
-/// that is, recording the coroutine's `sessionId` in the VM registry while it runs.
+/// that is, recording the coroutine's target `sessionId` and original calling `callerId` in the VM
+/// registry while it runs.
 const TOOL: &str = r#"
-local finish, sessions = ...
-return function(f, id, args, context)
+local finish, sessions, callers = ...
+return function(f, id, args, context, callerId)
     local th = coroutine.running()
-    sessions[th] = if type(context) == "table" and type(context.sessionId) == "string" then context.sessionId else false
+    local target = if type(context) == "table" and type(context.sessionId) == "string" then context.sessionId else false
+    sessions[th] = target
+    callers[th] = if type(callerId) == "string" then callerId else target
     local ok, value = pcall(f, args, context)
     sessions[th] = nil
+    callers[th] = nil
     finish(id, ok, value)
 end
 "#;
 
-/// Session scope for the running Luau coroutine: `(Some(sid), _)` inside an MCP tool call, else
-/// `(None, in_flight)` with any in-flight MCP tool session IDs in this VM.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn current_tool_scope(lua: &mlua::Lua) -> (Option<Option<String>>, Vec<String>) {
-    let Ok(Some(sessions)) = lua.named_registry_value::<Option<mlua::Table>>("opencode.tool.sessions") else {
+fn read_tool_registry(lua: &mlua::Lua, key: &str) -> (Option<Option<String>>, Vec<String>) {
+    let Ok(Some(tbl)) = lua.named_registry_value::<Option<mlua::Table>>(key) else {
         return (None, Vec::new());
     };
-    let current = match sessions.raw_get::<mlua::Value>(lua.current_thread()) {
+    let current = match tbl.raw_get::<mlua::Value>(lua.current_thread()) {
         Ok(mlua::Value::String(s)) => Some(Some(s.to_string_lossy())),
         Ok(mlua::Value::Boolean(false)) => Some(None),
         _ => None,
     };
-    let in_flight = sessions
+    let in_flight = tbl
         .pairs::<mlua::Value, mlua::Value>()
         .flatten()
         .filter_map(|(_, v)| match v {
@@ -174,6 +176,20 @@ pub fn current_tool_scope(lua: &mlua::Lua) -> (Option<Option<String>>, Vec<Strin
         })
         .collect();
     (current, in_flight)
+}
+
+/// Target session scope for the running Luau coroutine: `(Some(sid), _)` inside an MCP tool call,
+/// else `(None, in_flight)` with any in-flight MCP tool target session IDs in this VM.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn current_tool_scope(lua: &mlua::Lua) -> (Option<Option<String>>, Vec<String>) {
+    read_tool_registry(lua, "opencode.tool.sessions")
+}
+
+/// Original calling MCP session ID (which may be a child subagent of the target tab) for the
+/// running Luau coroutine, used for per-session `experimental.browser` suppression checks.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn current_tool_caller(lua: &mlua::Lua) -> (Option<Option<String>>, Vec<String>) {
+    read_tool_registry(lua, "opencode.tool.callers")
 }
 
 /// The VM's `source` wrapper, made once and kept under `name` in its registry.
@@ -193,12 +209,18 @@ fn wrapper(lua: &mlua::Lua, name: &str, source: &str) -> mlua::Result<Function> 
             call.respond(tool_result(lua, ok, value));
             Ok(())
         })?;
-        let sessions = lua.create_table()?;
-        let meta = lua.create_table()?;
-        meta.raw_set("__mode", "k")?;
-        sessions.set_metatable(Some(meta))?;
+        let make_weak = || -> mlua::Result<mlua::Table> {
+            let tbl = lua.create_table()?;
+            let meta = lua.create_table()?;
+            meta.raw_set("__mode", "k")?;
+            tbl.set_metatable(Some(meta))?;
+            Ok(tbl)
+        };
+        let sessions = make_weak()?;
+        let callers = make_weak()?;
         lua.set_named_registry_value("opencode.tool.sessions", &sessions)?;
-        lua.load(source).set_name(format!("={name}")).call((host, sessions))?
+        lua.set_named_registry_value("opencode.tool.callers", &callers)?;
+        lua.load(source).set_name(format!("={name}")).call((host, sessions, callers))?
     };
     lua.set_named_registry_value(name, &f)?;
     Ok(f)
@@ -224,6 +246,18 @@ fn tool_result(lua: &mlua::Lua, ok: bool, value: mlua::Value) -> McpResult {
 /// How long an MCP tool's task may run before its call fails.
 const TOOL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
+/// Explicit timer-arming state for MCP call timeout wakes so each deadline is armed once.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum McpWake {
+    #[default]
+    Idle,
+    Armed(rune::time::Instant),
+}
+
+thread_local! {
+    static MCP_WAKE: std::cell::Cell<McpWake> = const { std::cell::Cell::new(McpWake::Idle) };
+}
+
 /// Answers the MCP calls whose tools ran past their time, and asks for a wake at the next
 /// deadline; true when one was answered.
 pub fn expire_calls(app: &mut App, tx: &mut Tx) -> bool {
@@ -233,14 +267,25 @@ pub fn expire_calls(app: &mut App, tx: &mut Tx) -> bool {
     let mut calls = app.plugins.mcp_calls.borrow_mut();
     let ids: Vec<u64> = calls.iter().filter(|(_, (_, at))| *at <= now).map(|(id, _)| *id).collect();
     let late: Vec<McpCall> = ids.into_iter().filter_map(|id| calls.remove(&id)).map(|(call, _)| call).collect();
-    if let Some(next) = calls.values().map(|(_, at)| *at).min() {
-        tx.wake_after(next.saturating_duration_since(now));
-    }
+    let next = calls.values().map(|(_, at)| *at).min();
+    MCP_WAKE.with(|cell| match (cell.get(), next) {
+        (_, None) => cell.set(McpWake::Idle),
+        (McpWake::Armed(prev), Some(at)) if prev > now && prev <= at => {}
+        (_, Some(at)) => {
+            cell.set(McpWake::Armed(at));
+            tx.wake_after(at.saturating_duration_since(now));
+        }
+    });
     let any = !late.is_empty();
     for call in late {
         call.respond(McpResult::error("The tool didn't answer in time"));
     }
     any
+}
+
+/// Effective keybind for plugin command `c`: Settings › Shortcuts override if set, else its default.
+fn effective_keybind(c: &Cmd) -> Option<&Keybind> {
+    crate::keymap::overrides::command(c.id).or(c.keybind.as_ref())
 }
 
 /// A Luau command's keybind.
@@ -249,8 +294,12 @@ pub fn key(app: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if !plain {
         crate::plugin_host::runtime::boot::adopt_later_kinds(app, &["Command"]);
     }
-    let hit = all(app).into_iter().find(|c| offered(app, c) && c.keybind.as_ref().is_some_and(|k| k.matches_tx(ev, tx)) && (!plain || c.editable || tx.focused().is_none()));
-    hit.is_some_and(|c| run(app, c.id, None, tx))
+    let hits: Vec<&'static str> = all(app)
+        .into_iter()
+        .filter(|c| offered(app, c) && effective_keybind(c).is_some_and(|k| k.matches_tx(ev, tx)) && (!plain || c.editable || tx.focused().is_none()))
+        .map(|c| c.id)
+        .collect();
+    hits.into_iter().any(|id| run(app, id, None, tx))
 }
 
 /// Whether `ev` is the chord (with Ctrl, Alt or the primary key) of a command a plugin offers
@@ -258,7 +307,17 @@ pub fn key(app: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
 /// keymap takes a modified chord on the document's capture phase before the terminal sees it
 /// (`command.tsx` `handleKeyDown`).
 pub fn takes_chord(app: &App, ev: &KeyEvent, tx: &Tx) -> bool {
-    (ev.mods.cmd || ev.mods.ctrl || ev.mods.alt) && all(app).iter().any(|c| offered(app, c) && c.keybind.as_ref().is_some_and(|k| k.matches_tx(ev, tx)))
+    if !(ev.mods.cmd || ev.mods.ctrl || ev.mods.alt) {
+        return false;
+    }
+    all(app).iter().any(|c| {
+        // Dormant browser pane-scoped commands (`enabled = function() return Browser:Focused() ~= nil end`)
+        // cannot fire while the browser plugin is asleep; `browser.open` has no `enabled` fn and still wakes it.
+        if c.id.starts_with("browser.") && dormant::recorded_fn(app, "browser", "commands", c.id, "enabled") {
+            return false;
+        }
+        offered(app, c) && effective_keybind(c).is_some_and(|k| k.matches_tx(ev, tx))
+    })
 }
 
 /// A chord (with Ctrl, Alt or the primary key) of a command of a plugin with panels, ahead of the
@@ -269,8 +328,16 @@ pub fn panel_key(app: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
     let panels: Vec<&str> = panels::providers(app).iter().map(|p| p.plugin).collect();
-    let hit = all(app).into_iter().find(|c| offered(app, c) && panels.iter().any(|p| c.id.strip_prefix(*p).is_some_and(|r| r.starts_with('.'))) && c.keybind.as_ref().is_some_and(|k| k.matches_tx(ev, tx)));
-    hit.is_some_and(|c| run(app, c.id, None, tx))
+    let hits: Vec<&'static str> = all(app)
+        .into_iter()
+        .filter(|c| {
+            offered(app, c)
+                && panels.iter().any(|p| c.id.strip_prefix(*p).is_some_and(|r| r.starts_with('.')))
+                && effective_keybind(c).is_some_and(|k| k.matches_tx(ev, tx))
+        })
+        .map(|c| c.id)
+        .collect();
+    hits.into_iter().any(|id| run(app, id, None, tx))
 }
 
 // ---- Menu items, links, code blocks, MCP and the app menu ------------------------------------------
@@ -459,11 +526,12 @@ pub fn mcp_call(app: &mut App, call: McpCall, session: &str, directory: &str, tx
         }
     };
     let input = services::json_to_data(&call.arguments);
+    let caller = call.session_id.clone().filter(|s| !s.is_empty()).unwrap_or_else(|| session.to_owned());
     let context = map([("sessionId", Data::String(session.to_owned())), ("directory", Data::String(directory.to_owned()))]);
     let id = app.plugins.next_mcp_call.get() + 1;
     app.plugins.next_mcp_call.set(id);
     app.plugins.mcp_calls.borrow_mut().insert(id, (call, rune::time::Instant::now() + TOOL_TIMEOUT));
-    if let Err(e) = cx::enter(app, || script.spawn_fn(&wrap, (f, id, input, context), Some(&mut *tx)))
+    if let Err(e) = cx::enter(app, || script.spawn_fn(&wrap, (f, id, input, context, caller), Some(&mut *tx)))
         && let Some((call, _)) = app.plugins.mcp_calls.borrow_mut().remove(&id)
     {
         call.respond(McpResult::error(e.message));

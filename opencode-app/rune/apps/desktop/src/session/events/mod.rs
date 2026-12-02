@@ -203,6 +203,8 @@ pub struct Done {
     pub transcript: bool,
     pub renamed: bool,
     pub project: bool,
+    /// Session and descendant IDs removed by `session.deleted`.
+    pub deleted: Vec<String>,
 }
 
 /// A session-scoped live event that changes what the open timeline shows, its tail included: a
@@ -283,9 +285,8 @@ impl App {
                     || e.done.queued_delivery
                     // A delivered steer's Pending fades as its prompt lands.
                     || e.done.steer_delivery
-                    || (ty == "session.text.delta" && e.done.transcript && self.opens_text_block(id, &e.data))
                     || (e.done.transcript
-                        && matches!(ty, "session.tool.input.started" | "session.tool.called" | "session.tool.success" | "session.tool.error")));
+                        && matches!(ty, "session.text.delta" | "session.reasoning.delta" | "session.reasoning.started" | "session.reasoning.ended" | "session.tool.input.started" | "session.tool.called" | "session.tool.success" | "session.tool.error")));
             if animate {
                 tx.animated();
             }
@@ -368,6 +369,10 @@ impl App {
         }
         done.selected = self.apply_selected(ty, data, &sid);
         done.info = done.selected.is_some() | self.apply_created(ty, data, &sid, now) | self.apply_archive(ty, data, &sid);
+        if ty == "session.deleted" && !sid.is_empty() {
+            let (removed, deleted) = self.apply_deleted(&sid);
+            (done.info, done.deleted) = (done.info | removed, deleted);
+        }
         if ty == "session.usage.updated" {
             done.info |= self.usage_updated(&sid, data["cost"].as_f64());
         }
@@ -555,9 +560,7 @@ impl App {
         let mut changed = self.note_agent(ty, data, &sid);
         changed |= done.status | self.status_landed(ty, data);
         changed |= self.note_review_event(ty, data);
-        if ty == "filesystem.changed" {
-            crate::files::watch::changed(self, data);
-        }
+        crate::files::watch::on_event(self, ty, data, &sid);
         if ty.starts_with("pty.") || ty.starts_with("persistent-pty.") {
             changed |= self.apply_pty_event(ty, data);
         }
@@ -582,8 +585,11 @@ impl App {
         }
         changed |= done.info;
         // What the tab saved of its session (its folder) follows the move.
-        if ty == "session.moved" && done.info { self.note_tab_titles(); }
-        if matches!(ty, "session.archived" | "session.unarchived") { self.session_search.invalidate(); }
+        if ty == "session.moved" && done.info { self.note_tab_titles(); self.ensure_session_worktrees(&sid, true); }
+        if matches!(ty, "session.archived" | "session.unarchived" | "session.deleted") { self.session_search.invalidate(); }
+        if matches!(ty, "session.deleted" | "session.archived" | "session.unarchived" | "session.created" | "session.renamed" | "session.moved") {
+            changed |= self.sync_home_project_sessions_event(&crate::servers::runtime::active(self).clone(), ty, data, &done.deleted);
+        }
         if ty == "session.text.delta" && self.shows_transcript(&sid) {
             crate::telemetry::streamed(&self.window.id, &sid, data);
         }
@@ -684,6 +690,8 @@ impl App {
             crate::settings::pages::extensions::on_config_updated(self);
             crate::settings::pages::project_extensions::on_updated(self, loc);
         }
+        changed |= crate::session::meta::flags::on_sse_event(self, ty, data);
+        if done.project { self.list_unlisted_worktrees(); }
         if done.project || done.renamed {
             self.session_search.invalidate();
             changed = true;
@@ -775,15 +783,15 @@ impl App {
         true
     }
 
-    /// Archives and metadata changed from other clients.
+    /// Archives and metadata changed from other clients (`inbox-archive.ts`, `opencode#67546`).
     fn apply_archive(&mut self, ty: &str, data: &Value, sid: &str) -> bool {
         if !matches!(ty, "session.archived" | "session.unarchived" | "session.metadata.updated") {
             return false;
         }
-        if ty == "session.unarchived" && self.session(sid).is_none() {
-            // Archived before this window read its sessions: it comes back from the inbox's archived list.
+        if ty == "session.unarchived" {
             self.unarchive_session_locally(sid);
-            return self.session(sid).is_some();
+            if self.session(sid).is_none() { self.fetch_info(sid); return false; }
+            return true;
         }
         let Some(i) = self.sessions.iter_mut().find(|i| i.id == sid) else { return false };
         match ty {
@@ -792,7 +800,6 @@ impl App {
                 let info = i.clone();
                 self.inbox_file(info);
             }
-            "session.unarchived" => i.archived = None,
             "session.metadata.updated" => i.metadata = data["metadata"].clone(),
             _ => return false,
         }

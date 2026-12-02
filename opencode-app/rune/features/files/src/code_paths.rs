@@ -223,8 +223,7 @@ pub(crate) fn execute_resolve_code_link(srv: &Server, dir: &str, path: &str) -> 
 pub(crate) fn execute_check_code_path(srv: &Server, dir: &str, target: &str) -> bool {
     let parent = opencode_kit::path::parent(target);
     super::data::fetch_live_dir(srv, dir, parent)
-        .iter()
-        .any(|(p, is_dir)| !is_dir && p == target)
+        .is_some_and(|entries| entries.iter().any(|(p, is_dir)| !is_dir && p == target))
 }
 
 /// `checkFileLinkExists` with no base: `~` names the server's `home` (no until it is known,
@@ -256,8 +255,7 @@ fn reply_path_exists(srv: &Server, dir: &str, home: &str, code: &str) -> bool {
     // Lists the folder instead of reading the file, so a check moves no content.
     let name = opencode_kit::path::basename(&path);
     super::data::fetch_live_dir(srv, dir, opencode_kit::path::parent(&path))
-        .iter()
-        .any(|(p, is_dir)| !is_dir && opencode_kit::path::basename(p) == name)
+        .is_some_and(|entries| entries.iter().any(|(p, is_dir)| !is_dir && opencode_kit::path::basename(p) == name))
 }
 
 /// The single-backtick code spans of Markdown `src` outside fenced blocks that read as paths.
@@ -439,7 +437,11 @@ pub fn open_file_picker(host: &mut dyn FilesHost, query: &str, tx: &mut Tx) {
         let pane = host.files_mut();
         pane.filter = rune::TextEdit::new(query);
         pane.filter.focused = true;
+        let ws = pane.sessions.entry(sid.clone()).or_default();
+        ws.highlighted_filter_path = None;
+        ws.narrow = ws.narrow.step(crate::narrow::NarrowFilesEvent::AllFiles);
     }
     host.open_side_tab(&sid, super::data::OPEN_TAB_KEY, true, true, false, tx);
-    crate::ops::request_sidebar_file_search(host);
+    host.set_file_filter(query, true);
+    crate::ops::request_file_search(host, &sid, query);
 }

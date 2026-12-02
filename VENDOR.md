@@ -14,7 +14,7 @@ Source: https://github.com/anomalyco/opencode-rune, branch `dev`.
 | --- | --- |
 | First vendored | commit `2397e16c` / `ebdec531` (2026-11-16 / 2026-11-30), base never recorded |
 | Last synced from | `f942608f` (2026-11-30) |
-| Synced up to upstream | `89a56296` (2026-11-30), `sync-rune-upstream` branch |
+| Synced up to upstream | `35420726` (2026-12-02), `sync-upstream-full` branch; files whose fork copy matched any upstream version were taken from upstream, so the gaps below are closed |
 
 Known gaps after the 2026-12-02 sync (present upstream, not carried over — re-check next sync):
 
@@ -35,9 +35,9 @@ Source: https://github.com/anomalyco/opencode, branch `dev`.
 
 | | |
 | --- | --- |
-| First vendored | commit `2397e16c` (2026-11-16), base never recorded |
-| Last synced from | _TBD — fill in once the `sync-packages-upstream` branch lands_ |
-| Synced up to upstream | _TBD_ |
+| First vendored | commit `2397e16c` (2026-11-16), upstream base `caf8d6a554` (2026-11-08, found by file hashes) |
+| Last synced from | `sync-upstream-full` branch (three-way merge: base `caf8d6a554`, fork, upstream `dev`) |
+| Synced up to upstream | `a09228373` (2026-12-02) |
 
 ## Finding a base commit by hand
 

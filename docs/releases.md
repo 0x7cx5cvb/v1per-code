@@ -27,8 +27,8 @@ Moving any of them breaks updates for copies that are already installed. They st
 
 ## Versioning
 
-- The Rune desktop follows the app version (`2.61.1`).
-- The Electron desktop has its own version (`2.2.33`) inside the release line (`v2.61.1`). Build it with `OPENCODE_VERSION` set to that version, not the release's: the app, its installer and `latest.yml` must all report the same number, or the updater treats the next build as a downgrade.
+- The Rune desktop follows the app version (`2.62.0`).
+- The Electron desktop has its own version (`2.2.34`) inside the release line (`v2.62.0`). Build it with `OPENCODE_VERSION` set to that version, not the release's: the app, its installer and `latest.yml` must all report the same number, or the updater treats the next build as a downgrade.
 - The terminal launchers keep their own versions (`2.60.28` on Windows, `linux-0.4.9` on Linux) because their code changes on its own schedule.
 
 That is why one release can contain three different version numbers: each one names the thing it versions, and **Settings › About** always reports the number of the app you are running.

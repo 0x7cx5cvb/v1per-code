@@ -2,8 +2,8 @@
 
 The classic desktop is an Electron app: the OpenCode window is Chromium, wrapped by `packages/desktop`. It ships with its own installer and, on Windows and Linux, with the terminal launchers that do the same job in a console.
 
-- Current desktop: **2.2.33**, published in release **v2.61.1**.
-- Windows: `OpenCode-Infinite-Desktop.exe` (272 MB), a one-click installer.
+- Current desktop: **2.2.34**, published in release **v2.62.0**.
+- Windows: `OpenCode-Infinite-Desktop.exe` (293 MB), a one-click installer.
 - Linux: `opencode-desktop-linux-x86_64.AppImage`, one file that runs as it is.
 - macOS: the last build is 2.2.32 (release v2.60.31); a new one needs a Mac to compile.
 
@@ -129,7 +129,7 @@ Do not share `opencode.json`, `auth.json` or the WARP registration file: they co
 
 ## Verify a download
 
-Each release has its own `SHA256SUMS`; the [v2.61.1 file](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.61.1/SHA256SUMS) covers every file in that release.
+Each release has its own `SHA256SUMS`; the [v2.62.0 file](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.62.0/SHA256SUMS) covers every file in that release.
 
 ```bash
 sha256sum -c SHA256SUMS

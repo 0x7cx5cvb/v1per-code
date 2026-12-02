@@ -374,13 +374,15 @@ pub fn run_native() {
     // Only an argument on the app's own scheme is a link (`deep_links`): the value of
     // `--server http://…` isn't one, and a second launch with it still brings the window forward.
     rune::url_schemes([launch::product().scheme()]);
-    if !headless() && !rune::single_instance(&launch::instance_id()) {
+    // Drive's runs are their own instance, in folders of their own (`launch::drive`).
+    let drive = launch::drive::requested();
+    if !headless() && !drive && !rune::single_instance(&launch::instance_id()) {
         return launch::trace::finish(0);
     }
     storage::claimed();
     // Start/discover the local OpenCode background service (`servers::sidecar`, official
     // `BackgroundService`) and ask for the first reads now (`launch::head_start`).
-    if !headless() {
+    if !headless() && !drive {
         servers::sidecar::start();
         launch::head_start();
     }
@@ -402,7 +404,7 @@ pub fn run_native() {
     // open instead of making it; a window does so only in a harness run rooted in its own folders,
     // to a log inside that root.
     harness_log::configure(
-        cfg!(debug_assertions) || headless(),
+        cfg!(debug_assertions) || headless() || drive,
         harness_writes()
             .then(|| std::env::var_os("RUNE_DIRS_ROOT"))
             .flatten()
@@ -417,6 +419,11 @@ pub fn run_native() {
         #[cfg(feature = "office")]
         office::engine::set_home(engine);
     }
+    // Drive's run has no window: none of a window launch's platform hooks (the Mac app's launch,
+    // the notification identity, the GPU/font warm-ups, the app icon) apply.
+    if drive {
+        return launch::drive::run();
+    }
     telemetry::startup("launch.platform", rune_mac::launch);
     telemetry::startup("launch.notifications", notifications::identify);
     telemetry::startup("launch.gpu", rune::prewarm_gpu);
@@ -424,6 +431,10 @@ pub fn run_native() {
     // on a below-normal thread once it's on screen, then hands over. Warming the GPU here put its
     // driver loads beside the launch's: the first frame came 8 ms and the first input 15 ms later
     // (p50, visible desktop), for a hand-over ~50 ms sooner that nobody sees.
+    // Linux: warms fontconfig's shared collection and common fallback families (symbols, emoji,
+    // CJK, monospace) on a background thread before the first frame so live layouts hit memory
+    // instead of falling back asynchronously. No-op on macOS and Windows.
+    telemetry::startup("launch.fonts", rune::text::prewarm_system_fonts);
     telemetry::startup("launch.icon", launch::apply_app_icon);
     let diagnostics = diagnostics::Diagnostics::default();
     if !headless() {

@@ -2,9 +2,9 @@
 
 The Rune desktop is the native shell: the window, the tabs, the menus and the Infinite bar are drawn by Rust (`rune`), and the OpenCode engine runs beside it as a bundled CLI sidecar on the loopback interface. There is no Chromium and no Electron runtime.
 
-- Current: **2.61.1**.
-- Windows: `opencode-rune-win-x64.exe` (212 MB, portable; about 500 MB once unpacked).
-- Linux: `opencode-rune-linux-x64` (188 MB, portable).
+- Current: **2.62.0**.
+- Windows: `opencode-rune-win-x64.exe` (224 MB, portable; about 500 MB once unpacked).
+- Linux: `opencode-rune-linux-x64` (177 MB, portable).
 - macOS: not built; it needs a Mac to compile.
 - Unpacked it is roughly one third of the Electron build, with the same engine and the same connection modes.
 

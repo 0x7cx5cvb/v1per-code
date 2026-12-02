@@ -14,13 +14,57 @@ use super::super::services::{method, with_app};
 use super::{handle_field, object, p};
 use crate::App;
 
+/// Built-in file plugin id and its filter editor index (`env.filter = ctx:CreateEditor("")` in
+/// `plugins/file/init.luau`).
+const PLUGIN: &str = "file";
+const FILTER_EDITOR: usize = 0;
+
+/// Prefills and optionally focuses the built-in `file` plugin's sidebar filter editor so Rust's
+/// `open_file_picker` lands in the visible Luau field (`plugins/file/panel.luau`).
+pub fn sync_picker_filter(app: &mut App, query: &str, focus: bool) {
+    if focus {
+        app.composer.focused = false;
+        super::super::blur_fields(app);
+    }
+    let edit = super::super::editors::get_mut(app, PLUGIN, FILTER_EDITOR);
+    edit.replace_text(query);
+    edit.focused = focus;
+    super::super::bump();
+}
+
+/// Keeps `FilesPane.filter`, narrow browse state, and keyboard focus aligned when the built-in
+/// `file` plugin opens its `file:open` launcher (`browse`).
+pub fn on_open_picker(app: &mut App, sid: &str, background: bool) {
+    let query = super::super::editors::text_in(app, PLUGIN, FILTER_EDITOR);
+    let focused = !background && super::super::editors::focused_in(app, PLUGIN, FILTER_EDITOR);
+    if focused {
+        app.composer.focused = false;
+        super::super::blur_fields(app);
+        super::super::editors::get_mut(app, PLUGIN, FILTER_EDITOR).focused = true;
+    }
+    let pane = app.kernel.slots.get_mut(&crate::files::FILES);
+    pane.filter = rune::TextEdit::new(query);
+    pane.filter.focused = focused;
+    let ws = pane.sessions.entry(sid.to_owned()).or_default();
+    ws.highlighted_filter_path = None;
+    ws.narrow = ws.narrow.step(crate::files::narrow::NarrowFilesEvent::AllFiles);
+}
+
 /// `Workspace:OpenTree` and `Workspace:OpenDocument`.
 pub fn build(lua: &Lua, t: &Table) -> mlua::Result<()> {
     method(lua, t, "OpenTree", |lua, directory: String| {
         let sid = with_app("Workspace:OpenTree", |app| {
             let sid = session_for(app, &directory).ok_or_else(|| mlua::Error::runtime(format!("Workspace:OpenTree: no session is open in {directory}")))?;
             // Listed once its session's folder is known (an empty one would list the server's own).
-            if !app.kernel.slots.get(&crate::files::FILES).sessions.get(&sid).is_some_and(|w| w.tree_load.is_ready()) && app.session(&sid).is_some_and(|i| !i.directory.is_empty()) {
+            let now = rune::time::Instant::now();
+            let can_ask = app
+                .kernel
+                .slots
+                .get(&crate::files::FILES)
+                .sessions
+                .get(&sid)
+                .is_none_or(|w| w.tree_load.can_request_live(now));
+            if can_ask && app.session(&sid).is_some_and(|i| !i.directory.is_empty()) {
                 let id = sid.clone();
                 app.later(Box::new(move |s: &mut App, tx: &mut Tx| {
                     tx.instant();
@@ -285,7 +329,7 @@ fn session_for(app: &App, directory: &str) -> Option<String> {
 pub fn version(app: &App, session: &str) -> u64 {
     let mut h = std::hash::DefaultHasher::new();
     if let Some(w) = app.kernel.slots.get(&crate::files::FILES).sessions.get(session) {
-        (w.tree_load.is_ready(), w.tree.visible_len(), w.known_files.len(), w.known_dirs.len(), w.expanded_dirs.len(), &w.search, &w.highlighted_filter_path).hash(&mut h);
+        (w.tree_load.is_ready(), w.tree_rev, w.tree.visible_len(), w.known_files.len(), w.known_dirs.len(), w.expanded_dirs.len(), &w.search, &w.highlighted_filter_path).hash(&mut h);
         let mut docs: Vec<_> = w.docs.iter().collect();
         docs.sort_by(|a, b| a.0.cmp(b.0));
         for (path, d) in docs {
@@ -323,7 +367,7 @@ pub fn missing_version(app: &App, session: &str, path: &str) -> Option<(bool, bo
 pub fn tree_version(app: &App, session: &str) -> u64 {
     let mut h = std::hash::DefaultHasher::new();
     if let Some(w) = app.kernel.slots.get(&crate::files::FILES).sessions.get(session) {
-        (w.tree_load.is_ready(), w.tree.visible_len(), w.known_files.len(), w.known_dirs.len(), w.expanded_dirs.len(), &w.search, &w.highlighted_filter_path).hash(&mut h);
+        (w.tree_load.is_ready(), w.tree_rev, w.tree.visible_len(), w.known_files.len(), w.known_dirs.len(), w.expanded_dirs.len(), &w.search, &w.highlighted_filter_path).hash(&mut h);
         let mut expanded_xor = 0u64;
         for dir in &w.expanded_dirs {
             let mut dh = std::hash::DefaultHasher::new();

@@ -9,7 +9,7 @@ import { emitIpcEvent } from "../ipc-events"
 import { ApplicationLifecycle } from "../lifecycle"
 import { endsApp } from "../lifecycle/machine"
 import { Shutdown } from "../lifecycle/shutdown"
-import { getMainWindows } from "../windows"
+import { getRendererWindows } from "../windows"
 import { BackgroundServiceMachine } from "./background-service-machine"
 import { cleanStages } from "./cli-stages"
 import { keptStages, serviceVersion, shouldRetryEnsure } from "./cli-version"
@@ -48,7 +48,7 @@ export const layer = Layer.effect(
         void cleanupProbeSessions().catch(() => undefined)
         // Every window moves its requests and event stream to the new origin, not only the one that reconnected.
         const event = new SidecarChanged({ url: data.url })
-        getMainWindows().forEach((win) => emitIpcEvent(win.webContents, event))
+        getRendererWindows().forEach((win) => emitIpcEvent(win.webContents, event))
       },
     })
 

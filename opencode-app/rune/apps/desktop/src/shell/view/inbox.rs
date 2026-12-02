@@ -144,7 +144,8 @@ enum Line {
 /// The list's rows in order: `drafts` drafts under their header, the open session's card when no
 /// group shows it, Needs attention under its header, the pinned and the recent sessions under the
 /// Recent header (`opencode#66494`, with Show more), Working when it isn't the shelf (peeking the
-/// selected session when collapsed, `opencode#66500`), Archived under its toggle, and the empty line.
+/// selected session when collapsed, `opencode#66500`), Archived under its toggle (peeking the
+/// selected archived session when collapsed, `opencode#67280`), and the empty line.
 fn items(order: &Order, ui: InboxUi, drafts: usize) -> Vec<Line> {
     let mut out = Vec::new();
     if drafts > 0 {
@@ -239,7 +240,14 @@ pub(crate) fn reveal(s: &App, key: &str, tx: &mut Tx) {
     let items = items(&order, ui, drafts.len());
     let epoch = epoch(&items, &order);
     let card = format!("ib-{key}");
-    let row = items.iter().find(|l| matches!(l, Line::Card { at, .. } if order.rows[*at].key == card)).map(|l| l.key(&order, &drafts, &epoch));
+    let row = items
+        .iter()
+        .find(|l| match l {
+            Line::Card { at, .. } => order.rows[*at].key == card,
+            Line::Draft { at, .. } => drafts[*at] == key,
+            _ => false,
+        })
+        .map(|l| l.key(&order, &drafts, &epoch));
     tx.scroll_into_view(row.unwrap_or(card));
 }
 
@@ -619,6 +627,7 @@ fn card(s: &App, p: &Pal, e: &Entry<'_>, in_shelf: bool, group: Group, card_epoc
 /// A card's right-click menu: Pin (or Unpin), Rename, Export…, the read mark, Archive (or
 /// Unarchive), then Delete…, each on the card's server.
 fn open_menu(s: &mut App, key: &str, archived: bool, at: rune::PointerPress, tx: &mut Tx) {
+    crate::session_menu::hydrate(s);
     let (server, id) = s.inbox_target(key);
     let pin = PinRef::new(server.clone(), id.clone());
     let pinned = pins::state(s).doc.is_pinned(&pin);
@@ -627,10 +636,13 @@ fn open_menu(s: &mut App, key: &str, archived: bool, at: rune::PointerPress, tx:
         crate::session_menu::Line::Item(i) if matches!(i.id, "read" | "unread") => Some(Item::new(i.id, i.title)),
         _ => None,
     })).flatten();
-    // `inbox.tsx:830-845,989-998` (opencode#66576): Rename, Pin/Unpin, Mark read/unread, ---, Copy >, Export…, ---, Archive/Unarchive, Delete….
+    // `inbox.tsx:930-945` (opencode#66576, opencode#67748): Rename, Regenerate title, Pin/Unpin, Mark read/unread, ---, Copy >, Export..., ---, Archive/Unarchive, Delete...
+    let regenerating = s.kernel.slots.get(&crate::session_menu::MENUS).generating(&server, &id);
+    let subagent = crate::servers::runtime::with_server(s, &server, |s| s.session(&id).is_some_and(|i| i.parent.is_some())).unwrap_or(false);
     let copy_sub = crate::servers::runtime::with_server(s, &server, |s| crate::session_menu::copy::submenu(s, &server, &id)).flatten();
     let mut menu = Menu::new(t!("command.category.session"))
-        .item(Item::new("rename", t!("common.rename")))
+        .item(Item::new("rename", t!("common.rename")).enabled(!regenerating))
+        .item(Item::new("regenerate-title", t!("common.regenerateTitle")).enabled(!subagent && !regenerating))
         .item(Item::new("pin", if pinned { t!("sidebar.recent.unpin") } else { t!("sidebar.recent.pin") }))
         .items(read)
         .separator();
@@ -650,7 +662,7 @@ fn open_menu(s: &mut App, key: &str, archived: bool, at: rune::PointerPress, tx:
             // Pins are shared with the other sidebar layouts (`usePins`).
             Some("pin") => pins::update(s, |doc| if pinned { doc.unpin(&pin) } else { doc.pin(pin) }),
             Some("rename") => s.open_rename_dialog(&target),
-            Some(action @ ("export" | "read" | "unread")) => crate::session_menu::run(s, &target, action, tx),
+            Some(action @ ("regenerate-title" | "export" | "read" | "unread")) => crate::session_menu::run(s, &target, action, tx),
             Some(action) if action.starts_with("copy:") => crate::session_menu::run(s, &target, action, tx),
             Some("archive") => s.on_inbox_row(&key, |s, id| s.archive_session(id, tx)),
             Some("unarchive") => s.on_inbox_row(&key, |s, id| s.unarchive_session(id)),
@@ -670,7 +682,7 @@ pub(crate) fn draft_ids(s: &App) -> Vec<String> {
     s.tabs
         .iter()
         .rev()
-        .filter(|t| t.is_draft() && (matches!(&*s.route, Route::Draft(id) if *id == t.id) || s.draft_has_content(&t.id)))
+        .filter(|t| t.is_draft() && s.tab_visible(t) && (matches!(&*s.route, Route::Draft(id) if *id == t.id) || s.draft_has_content(&t.id)))
         .map(|t| t.id.clone())
         .collect()
 }
@@ -734,3 +746,44 @@ static SERVER: Icon = Icon {
     view: 20.0,
     body: r#"<rect x="3.35547" y="1.92969" width="13.2857" height="16.1429" stroke="currentColor"/><rect x="3.35547" y="11.9297" width="13.2857" height="6.14286" stroke="currentColor"/><rect x="12.8555" y="14.2852" width="1.42857" height="1.42857" fill="currentColor"/><rect x="10" y="14.2852" width="1.42857" height="1.42857" fill="currentColor"/>"#,
 };
+
+mod archived_peek_scene {
+    use crate::App;
+    use crate::layout_state::TabLayout;
+    use opencode_kit::model::SessionInfo;
+
+    fn open_archived_peek(s: &mut App) {
+        crate::scenes::open_scene(s);
+        s.finish_stream();
+        s.settings.tab_layout = TabLayout::Inbox;
+        *s.layout = crate::layout_state::Shell::at_rest(TabLayout::Inbox);
+        let ui = &mut s.kernel.slots.get_mut(&crate::restore::RESTORE).inbox;
+        ui.working_expanded = true;
+        ui.archived_expanded = false;
+        let here = crate::servers::runtime::active(s).clone();
+        let t0 = *s.now_ms;
+        let dir = s.projects.first().map(|p| p.directory.clone()).unwrap_or_else(|| "/work/demo".into());
+        let make = |id: &str, title: &str, updated: i64, archived: Option<i64>| SessionInfo {
+            id: id.into(),
+            title: title.into(),
+            directory: dir.clone(),
+            updated,
+            idle: Some(updated),
+            viewed: Some(updated),
+            archived,
+            ..SessionInfo::default()
+        };
+        *s.sessions = vec![make("ses_peek_active", "Active session", t0, None)];
+        s.sidebar_inbox.archives.entry(here.clone()).or_default().list = vec![
+            make("ses_peek_archived_other", "Other archived session", t0 - 150, Some(t0 + 20)),
+            make("ses_peek_archived_selected", "Selected archived session", t0 - 50, Some(t0 + 10)),
+        ];
+        *s.route = crate::Route::Session { id: "ses_peek_archived_selected".into(), server: here };
+        s.sidebar_inbox.heard_sessions();
+        crate::inbox_model::settle_now(s, &mut rune::Tx::default());
+    }
+
+    rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
+        ("archived-peek", open_archived_peek),
+    ]);
+}
