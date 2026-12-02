@@ -65,6 +65,9 @@ await stageRuneTools({
   requireTools: !fast,
 })
 
+// AGENTS.md presets (`agents/*.md` at the repository root) are read from beside the executable.
+await cp(path.join(root, "..", "agents"), path.join(outDir, "agents"), { recursive: true })
+
 // The app runs the bundled CLI as its background service; a package without one silently falls
 // back to whatever CLI is on PATH, which is a different program's.
 const cliName = process.platform === "win32" ? "opencode-cli.exe" : "opencode-cli"

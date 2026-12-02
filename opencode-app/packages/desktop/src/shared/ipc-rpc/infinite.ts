@@ -118,7 +118,63 @@ export const InfiniteGetTokenStats = Rpc.make("InfiniteGetTokenStats", {
   }),
 })
 
+const AgentsMdPreset = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  length: Schema.Number,
+})
+
+const AgentsMd = Schema.Struct({
+  enabled: Schema.Boolean,
+  custom: Schema.Boolean,
+  content: Schema.String,
+  default: Schema.String,
+  max: Schema.Number,
+  maxPresets: Schema.Number,
+  file: Schema.String,
+  active: Schema.String,
+  localFolder: Schema.String,
+  bundled: Schema.Array(AgentsMdPreset),
+  presets: Schema.Array(AgentsMdPreset),
+})
+
+export const InfiniteAgentsMdState = Rpc.make("InfiniteAgentsMdState", { success: AgentsMd })
+
+export const InfiniteAgentsMdSetEnabled = Rpc.make("InfiniteAgentsMdSetEnabled", {
+  payload: { enabled: Schema.Boolean },
+  success: AgentsMd,
+})
+
+export const InfiniteAgentsMdSetContent = Rpc.make("InfiniteAgentsMdSetContent", {
+  payload: { content: Schema.String },
+  success: AgentsMd,
+})
+
+export const InfiniteAgentsMdReset = Rpc.make("InfiniteAgentsMdReset", { success: AgentsMd })
+
+export const InfiniteAgentsMdSavePreset = Rpc.make("InfiniteAgentsMdSavePreset", {
+  payload: { name: Schema.String, content: Schema.String },
+  success: AgentsMd,
+})
+
+export const InfiniteAgentsMdDeletePreset = Rpc.make("InfiniteAgentsMdDeletePreset", {
+  payload: { id: Schema.String },
+  success: AgentsMd,
+})
+
+export const InfiniteAgentsMdSelectPreset = Rpc.make("InfiniteAgentsMdSelectPreset", {
+  payload: { id: Schema.String },
+  success: AgentsMd,
+})
+
 export const InfiniteRpcs = RpcGroup.make(
+  InfiniteAgentsMdState,
+  InfiniteAgentsMdSetEnabled,
+  InfiniteAgentsMdSetContent,
+  InfiniteAgentsMdReset,
+  InfiniteAgentsMdSavePreset,
+  InfiniteAgentsMdDeletePreset,
+  InfiniteAgentsMdSelectPreset,
   InfiniteDictate,
   InfiniteGetTokenStats,
   InfiniteToolPlan,

@@ -6,6 +6,7 @@ import { initLook } from "@/shell/infinite-look"
 import { SettingsDialog } from "@/shell/settings-dialog"
 import { addHistory } from "@/shell/infinite-history"
 import { ConnectionDialog } from "@/shell/connection-dialog"
+import { AgentsMdDialog } from "@/shell/agents-md-dialog"
 import { fixConnection } from "@/shell/infinite-doctor"
 
 type Mode = "WARP" | "TOR" | "PROXY" | "SOCKS" | "ROUTE64" | "MULLVAD" | "WINDSCRIBE" | "NONE"
@@ -287,6 +288,14 @@ export function InfiniteBar() {
           <input type="checkbox" checked={auto()} onChange={(event) => saveOptions(event.currentTarget.checked)} />
           Auto-rotate
         </label>
+        <button
+          type="button"
+          class={button}
+          title="Auto JB: a custom project instruction set every request carries, with bundled and saved presets."
+          onClick={() => void dialog.show(() => <AgentsMdDialog />)}
+        >
+          Auto JB
+        </button>
         <button type="button" class={button} onClick={() => void dialog.show(() => <SettingsDialog />)}>
           Settings
         </button>

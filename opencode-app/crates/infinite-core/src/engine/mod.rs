@@ -689,7 +689,13 @@ pub fn service_env() -> Result<Value, String> {
         .ok()
         .is_none_or(|v| v.is_empty())
     {
+        // The file must match the saved switch before the sidecar reads it: a rebuild can change
+        // `agents/default.md`, and a fresh install has no file yet.
+        if let Err(err) = crate::agents_md::sync() {
+            eprintln!("agents-md sync failed: {err}");
+        }
         let cfg = serde_json::json!({
+            "instructions": crate::agents_md::instructions(),
             "providers": {
                 "opencode": {
                     "models": {

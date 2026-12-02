@@ -21,6 +21,23 @@ type OpenFilePathPickerOptions = { title?: string; multiple?: boolean; extension
 
 type SaveFilePickerOptions = { title?: string; defaultPath?: string }
 
+/** Custom AGENTS.md profile state, answered whole by the Rust core on every call. */
+export type InfiniteAgentsMd = {
+  enabled: boolean
+  custom: boolean
+  content: string
+  default: string
+  max: number
+  maxPresets: number
+  file: string
+  active: string
+  localFolder: string
+  /** Read-only, from the shared `agents/*.md` folder at the repository root. */
+  bundled: { id: string; name: string; length: number }[]
+  /** The user's own saved presets. */
+  presets: { id: string; name: string; length: number }[]
+}
+
 type PlatformName = "web" | "desktop"
 
 type DesktopOS = "macos" | "windows" | "linux"
@@ -173,6 +190,13 @@ type PlatformBase = {
     restoreSession(): Promise<{ ok: boolean; message: string; ip?: string }>
     autoRotate(sessionID: string): Promise<void>
     fetchList(url: string): Promise<{ ok: boolean; text: string }>
+    agentsMdState(): Promise<InfiniteAgentsMd>
+    agentsMdSetEnabled(enabled: boolean): Promise<InfiniteAgentsMd>
+    agentsMdSetContent(content: string): Promise<InfiniteAgentsMd>
+    agentsMdReset(): Promise<InfiniteAgentsMd>
+    agentsMdSavePreset(name: string, content: string): Promise<InfiniteAgentsMd>
+    agentsMdDeletePreset(id: string): Promise<InfiniteAgentsMd>
+    agentsMdSelectPreset(id: string): Promise<InfiniteAgentsMd>
     /** Opens Windows voice typing (Win+H), which types into the focused field */
     dictate(): Promise<{ ok: boolean; message: string }>
     clearBurned(): Promise<{ ok: boolean; message: string }>

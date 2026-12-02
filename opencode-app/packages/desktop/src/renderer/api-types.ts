@@ -14,6 +14,20 @@ import type {
   TitlebarTheme,
 } from "../shared/ipc-contract"
 
+export type InfiniteAgentsMd = {
+  enabled: boolean
+  custom: boolean
+  content: string
+  default: string
+  max: number
+  maxPresets: number
+  file: string
+  active: string
+  localFolder: string
+  bundled: { id: string; name: string; length: number }[]
+  presets: { id: string; name: string; length: number }[]
+}
+
 export type ElectronAPI = {
   awaitInitialization(): Promise<ServerReadyData>
   reconnectService(signal?: AbortSignal): Promise<ServerReadyData>
@@ -111,6 +125,13 @@ export type ElectronAPI = {
   infiniteRestoreSession(): Promise<{ ok: boolean; message: string; ip?: string }>
   infiniteAutoRotate(sessionID: string): Promise<void>
   infiniteFetchList(url: string): Promise<{ ok: boolean; text: string }>
+  infiniteAgentsMdState(): Promise<InfiniteAgentsMd>
+  infiniteAgentsMdSetEnabled(enabled: boolean): Promise<InfiniteAgentsMd>
+  infiniteAgentsMdSetContent(content: string): Promise<InfiniteAgentsMd>
+  infiniteAgentsMdReset(): Promise<InfiniteAgentsMd>
+  infiniteAgentsMdSavePreset(input: { name: string; content: string }): Promise<InfiniteAgentsMd>
+  infiniteAgentsMdDeletePreset(id: string): Promise<InfiniteAgentsMd>
+  infiniteAgentsMdSelectPreset(id: string): Promise<InfiniteAgentsMd>
   infiniteDictate(): Promise<{ ok: boolean; message: string; ip?: string }>
   infiniteClearBurned(): Promise<{ ok: boolean; message: string }>
   infiniteRoute64Import(text: string): Promise<{ ok: boolean; message: string; endpoint?: string }>

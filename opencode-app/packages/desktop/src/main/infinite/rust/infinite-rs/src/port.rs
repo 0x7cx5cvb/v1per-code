@@ -164,3 +164,39 @@ pub fn known_ip() -> Result<Value, String> {
 pub async fn clean_trailing_retries(session_id: String) -> Result<Value, String> {
     infinite_core::engine::clean_trailing_retries(session_id).await
 }
+
+pub fn agents_md_state() -> Result<Value, String> {
+    Ok(infinite_core::agents_md::state())
+}
+
+pub fn agents_md_set_enabled(enabled: bool) -> Result<Value, String> {
+    infinite_core::agents_md::set_enabled(enabled)?;
+    Ok(infinite_core::agents_md::state())
+}
+
+pub fn agents_md_set_content(content: String) -> Result<Value, String> {
+    infinite_core::agents_md::set_content(&content)?;
+    Ok(infinite_core::agents_md::state())
+}
+
+pub fn agents_md_reset() -> Result<Value, String> {
+    infinite_core::agents_md::reset_content()?;
+    Ok(infinite_core::agents_md::state())
+}
+
+pub fn agents_md_save_preset(name: String, content: String) -> Result<Value, String> {
+    infinite_core::agents_md::save_preset(&name, &content)?;
+    Ok(infinite_core::agents_md::state())
+}
+
+pub fn agents_md_delete_preset(id: String) -> Result<Value, String> {
+    infinite_core::agents_md::delete_preset(&id)?;
+    Ok(infinite_core::agents_md::state())
+}
+
+pub fn agents_md_select_preset(id: String) -> Result<Value, String> {
+    let content = infinite_core::agents_md::preset_content(&id)
+        .ok_or_else(|| "preset not found".to_string())?;
+    infinite_core::agents_md::set_content(&content)?;
+    Ok(infinite_core::agents_md::state())
+}

@@ -52,6 +52,24 @@ xattr -dr com.apple.quarantine /Applications/OpenCode.app
 - **Updates:** the version is in **Settings › About**; the in-app updater installs the next Electron build from this repository (`latest.yml` on Windows, `latest-linux.yml` for the AppImage).
 - **Appearance:** themes, background image, text color and voice dictation.
 
+## Auto JB (custom AGENTS.md profile)
+
+**Auto JB** in the bottom bar is a toggle for an extra, separate set of project instructions that
+rides ahead of every request, apart from the workspace's own AGENTS.md. No jailbreak text ships
+with it — it is the mechanism (a toggle, an editor, presets), and three things can feed it:
+
+- **Default** sends nothing, unless this checkout has `agents/default.md` at the repository root
+  — when it does, that file's content is what "Default" sends.
+- **Bundled presets** are every other `.md` file under that same repository `agents/` folder,
+  shared by both desktops (Rune and Electron read the same files). Add, rename or remove one and
+  rebuild to change the list; they cannot be deleted from the dialog.
+- **Your own presets** come from two places: type instructions into the dialog and click **Save**,
+  or drop a `.md` file into `<data>/agents-md/custom/` on this machine — shown in the dialog,
+  never shared, never committed to this repository.
+
+Turning it off clears the file the sidecar reads, so nothing is sent even though the setting stays
+configured; turning it back on needs no restart.
+
 ## Terminal launchers
 
 `OpenCode Infinite.bat` runs the normal OpenCode on Windows with WARP, Tor, free proxies, SOCKS5, Route64, WireGuard/VPN Gate, IP search, automatic resume and a portable configuration. One file, no installation. `opencode-infinite.sh` is the Linux equivalent. There is no macOS launcher; use the desktop app there.
@@ -99,6 +117,8 @@ The temporary chat is the only session Infinite deletes.
 | What | Where |
 |---|---|
 | Desktop settings and network history | Electron `userData` folder (`infinite.json`) |
+| Auto JB toggle, active content, saved presets | `agents-md.json` in that folder |
+| Auto JB: your own dropped-in `.md` presets | `agents-md/custom/` in that folder |
 | Providers and API keys | OpenCode config directory (`opencode.json`) |
 | OpenCode sessions | OpenCode data directory |
 | Launcher settings | `%LOCALAPPDATA%\opencode-infinite\` (Windows) or `~/.config/opencode-infinite/` (Linux) |
