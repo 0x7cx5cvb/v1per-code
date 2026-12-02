@@ -48,6 +48,14 @@ cd packages/desktop && bun run typecheck
 `rune/` itself ships with no automated tests, by its own upstream convention (see
 `opencode-app/rune/AGENTS.md`) — verify changes there by building and running the app.
 
+## Auto JB bundled presets
+
+The `agents/` folder at the repository root holds `.md` files for the **Auto JB** custom
+AGENTS.md-profile feature (see `docs/versions/rune.md` / `docs/versions/electron.md`), shared by
+both desktops. `agents/default.md`, if present, is what "Default" sends; every other `.md` file
+there becomes a read-only bundled preset. Never put real jailbreak-style instructions here — see
+the next section.
+
 ## Commits and merge requests
 
 - Conventional commit messages and MR titles: `type(scope): summary` (`feat`, `fix`, `docs`, `chore`,

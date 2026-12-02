@@ -690,6 +690,7 @@ pub fn service_env() -> Result<Value, String> {
         .is_none_or(|v| v.is_empty())
     {
         let cfg = serde_json::json!({
+            "instructions": crate::agents_md::instructions(),
             "providers": {
                 "opencode": {
                     "models": {

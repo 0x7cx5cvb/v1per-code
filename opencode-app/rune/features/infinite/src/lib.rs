@@ -84,6 +84,7 @@ pub enum DialogKind {
     #[allow(dead_code)]
     Providers,
     Personalization,
+    AgentsMd,
 }
 
 pub fn parse_hex_color(raw: &str) -> Option<Color> {
@@ -137,6 +138,14 @@ pub trait InfiniteHost: opencode_kernel::AppEnv + opencode_kernel::AppOverlays {
         true
     }
     fn toggle_appearance_interface_sounds(&mut self) {}
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Clone)]
+pub struct AgentsMdPreset {
+    pub id: String,
+    pub name: String,
+    pub length: usize,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -201,6 +210,15 @@ pub struct InfiniteState {
     pub last_token_poll: f64,
     pub last_ip_poll: f64,
     pub pending_sidecar_restart: bool,
+    pub agents_md_enabled: bool,
+    pub agents_md_custom: bool,
+    pub agents_md_active: String,
+    /// Read-only, from the shared `agents/*.md` folder at the repository root.
+    pub agents_md_bundled: Vec<AgentsMdPreset>,
+    pub agents_md_presets: Vec<AgentsMdPreset>,
+    pub agents_md_content: TextEdit,
+    pub agents_md_name: TextEdit,
+    pub agents_md_note: Option<(bool, String)>,
     tx: mpsc::Sender<worker::WorkerMsg>,
     rx: mpsc::Receiver<worker::WorkerMsg>,
 }
@@ -271,6 +289,14 @@ impl Default for InfiniteState {
             last_token_poll: 0.0,
             last_ip_poll: 0.0,
             pending_sidecar_restart: false,
+            agents_md_enabled: false,
+            agents_md_custom: false,
+            agents_md_active: "default".into(),
+            agents_md_bundled: Vec::new(),
+            agents_md_presets: Vec::new(),
+            agents_md_content: TextEdit::new(""),
+            agents_md_name: TextEdit::new(""),
+            agents_md_note: None,
             tx,
             rx,
         }
@@ -1219,6 +1245,9 @@ pub fn open_dialog(host: &mut dyn InfiniteHost, kind: DialogKind) {
             st.code_font_input = TextEdit::new(&code_f);
             st.terminal_font_input = TextEdit::new(&term_f);
         }
+        if kind == DialogKind::AgentsMd {
+            refresh_agents_md(host);
+        }
     }
     #[cfg(target_arch = "wasm32")]
     {
@@ -1234,6 +1263,29 @@ pub fn open_dialog(host: &mut dyn InfiniteHost, kind: DialogKind) {
         let tx = host.infinite().tx.clone();
         worker::spawn_refresh_status(tx, waker);
     }
+}
+
+/// Pulls the whole AGENTS.md state from the core, so the dialog always matches the file on disk.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn refresh_agents_md(host: &mut dyn InfiniteHost) {
+    let enabled = infinite_core::agents_md::enabled();
+    let custom = infinite_core::agents_md::custom();
+    let active = infinite_core::agents_md::active_preset();
+    let content = infinite_core::agents_md::content();
+    let to_preset = |preset: infinite_core::agents_md::Preset| AgentsMdPreset {
+        id: preset.id,
+        name: preset.name,
+        length: preset.content.len(),
+    };
+    let bundled = infinite_core::agents_md::bundled().into_iter().map(to_preset).collect();
+    let presets = infinite_core::agents_md::presets().into_iter().map(to_preset).collect();
+    let st = host.infinite_mut();
+    st.agents_md_enabled = enabled;
+    st.agents_md_custom = custom;
+    st.agents_md_active = active;
+    st.agents_md_content = TextEdit::new(&content);
+    st.agents_md_bundled = bundled;
+    st.agents_md_presets = presets;
 }
 
 pub fn close_dialog(host: &mut dyn InfiniteHost, tx: &mut Tx) {

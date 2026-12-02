@@ -78,6 +78,25 @@ Values are normalized when saved: a country code is two letters or empty, a prox
 
 `/preset` opens a picker of saved prompt text — jailbreak text, tone rules, standing instructions. The active preset is sent ahead of every message and stays out of the transcript, so it behaves like a per-message system prompt on any provider. Entries are stored locally and can be added, edited or removed from the picker.
 
+## Auto JB (custom AGENTS.md profile)
+
+**Auto JB** in the bottom bar is a different, separate mechanism from prompt presets above: a
+toggle for an extra set of *project* instructions, apart from the workspace's own AGENTS.md. No
+jailbreak text ships with it — only the mechanism (a toggle, an editor, presets) — and three
+things can feed it:
+
+- **Default** sends nothing, unless this checkout has `agents/default.md` at the repository root
+  — when it does, that file's content is what "Default" sends.
+- **Bundled presets** are every other `.md` file under that same repository `agents/` folder,
+  shared by both desktops (Rune and Electron read the same files). Add, rename or remove one and
+  rebuild to change the list; they cannot be deleted from the dialog.
+- **Your own presets** come from two places: type instructions into the dialog and click **Save
+  preset**, or drop a `.md` file into `<data>/agents-md/custom/` on this machine — shown in the
+  dialog, never shared, never committed to this repository.
+
+Turning it off clears the file the sidecar reads, so nothing is sent even though the setting stays
+configured; turning it back on needs no restart.
+
 ## Files and settings
 
 | What | Where |
@@ -85,6 +104,8 @@ Values are normalized when saved: a country code is two letters or empty, a prox
 | App data, sessions, sidecar copy | `%APPDATA%\rune-opencode\` (Windows), `~/.local/share/rune-opencode/` (Linux) |
 | Infinite settings and history | `infinite.json`, `infinite/infinite-history.json` in that folder |
 | Appearance and dialog size | `infinite/infinite-look.json` |
+| Auto JB toggle, active content, saved presets | `agents-md.json` in that folder |
+| Auto JB: your own dropped-in `.md` presets | `agents-md/custom/` in that folder |
 | Providers and API keys | the OpenCode config directory (`opencode.json`, `auth.json`) |
 | Sidecar connection details | `service.json` in the OpenCode config directory |
 

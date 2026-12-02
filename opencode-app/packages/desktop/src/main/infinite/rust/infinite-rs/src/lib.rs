@@ -597,6 +597,69 @@ pub fn find_trailing_barren_resume_id_wire() -> napi::Result<f64> {
 static S_DECIDE_0: wire::Schema = wire::Schema::Dyn;
 static S_DECIDE_OUT: wire::Schema = wire::Schema::Obj(&[("run", wire::Schema::Bool), ("pause", wire::Schema::OptJs(&wire::Schema::Bool)), ("retryMs", wire::Schema::OptJs(&wire::Schema::Num))]);
 
+/// `agentsMdState`.
+#[napi(js_name = "agentsMdState")]
+pub fn agents_md_state() -> napi::Result<String> {
+    run(move || {
+        let out = port::agents_md_state()?;
+        crate::js::to_json(&out)
+    })
+}
+
+/// `agentsMdSetEnabled`.
+#[napi(js_name = "agentsMdSetEnabled")]
+pub fn agents_md_set_enabled(enabled: bool) -> napi::Result<String> {
+    run(move || {
+        let out = port::agents_md_set_enabled(enabled)?;
+        crate::js::to_json(&out)
+    })
+}
+
+/// `agentsMdSetContent`.
+#[napi(js_name = "agentsMdSetContent")]
+pub fn agents_md_set_content(content: String) -> napi::Result<String> {
+    run(move || {
+        let out = port::agents_md_set_content(content)?;
+        crate::js::to_json(&out)
+    })
+}
+
+/// `agentsMdReset`.
+#[napi(js_name = "agentsMdReset")]
+pub fn agents_md_reset() -> napi::Result<String> {
+    run(move || {
+        let out = port::agents_md_reset()?;
+        crate::js::to_json(&out)
+    })
+}
+
+/// `agentsMdSavePreset`.
+#[napi(js_name = "agentsMdSavePreset")]
+pub fn agents_md_save_preset(name: String, content: String) -> napi::Result<String> {
+    run(move || {
+        let out = port::agents_md_save_preset(name, content)?;
+        crate::js::to_json(&out)
+    })
+}
+
+/// `agentsMdDeletePreset`.
+#[napi(js_name = "agentsMdDeletePreset")]
+pub fn agents_md_delete_preset(id: String) -> napi::Result<String> {
+    run(move || {
+        let out = port::agents_md_delete_preset(id)?;
+        crate::js::to_json(&out)
+    })
+}
+
+/// `agentsMdSelectPreset`.
+#[napi(js_name = "agentsMdSelectPreset")]
+pub fn agents_md_select_preset(id: String) -> napi::Result<String> {
+    run(move || {
+        let out = port::agents_md_select_preset(id)?;
+        crate::js::to_json(&out)
+    })
+}
+
 /// `decide` over the binary wire.
 #[napi(js_name = "decideWire")]
 pub fn decide_wire() -> napi::Result<f64> {

@@ -34,6 +34,20 @@ export type Options = {
   warpEngine: "auto" | "client" | "builtin"
   burned: number
 }
+export type AgentsMdPreset = { id: string; name: string; length: number }
+export type AgentsMd = {
+  enabled: boolean
+  custom: boolean
+  content: string
+  default: string
+  max: number
+  maxPresets: number
+  file: string
+  active: string
+  localFolder: string
+  bundled: AgentsMdPreset[]
+  presets: AgentsMdPreset[]
+}
 
 const native = loadRustAddon<{
   getOptions(): Options
@@ -77,6 +91,13 @@ const native = loadRustAddon<{
   setSidecar(url?: string, password?: string): void
   knownIp(): string | undefined
   cleanTrailingRetries(sessionID: string): Promise<boolean>
+  agentsMdState(): AgentsMd
+  agentsMdSetEnabled(enabled: boolean): AgentsMd
+  agentsMdSetContent(content: string): AgentsMd
+  agentsMdReset(): AgentsMd
+  agentsMdSavePreset(name: string, content: string): AgentsMd
+  agentsMdDeletePreset(id: string): AgentsMd
+  agentsMdSelectPreset(id: string): AgentsMd
 }>("infinite-rs")
 
 const dataDir = () => path.join(process.env.XDG_DATA_HOME ?? path.join(os.homedir(), ".local", "share"), "opencode")
@@ -310,3 +331,11 @@ export function startWatch(rotateNow: (sessionID: string) => void, swapNow: () =
   })()
   return trigger
 }
+
+export const agentsMdState = () => native.agentsMdState()
+export const agentsMdSetEnabled = (enabled: boolean) => native.agentsMdSetEnabled(enabled)
+export const agentsMdSetContent = (content: string) => native.agentsMdSetContent(content)
+export const agentsMdReset = () => native.agentsMdReset()
+export const agentsMdSavePreset = (name: string, content: string) => native.agentsMdSavePreset(name, content)
+export const agentsMdDeletePreset = (id: string) => native.agentsMdDeletePreset(id)
+export const agentsMdSelectPreset = (id: string) => native.agentsMdSelectPreset(id)

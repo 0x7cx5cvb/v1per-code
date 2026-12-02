@@ -3,8 +3,8 @@
 //! - Session header persistent Total + IP token counter pill with breakdown popup menu
 //! - Full Status/Connection + Settings (Basic & Advanced) modal overlays matching Electron
 
-use rune::{Color, Cx, El, FileDialogOptions, TextStyle, Transition, Tx, col, el, icon, row, rule, spacer, text};
-use rune_kit::{ButtonVariant, Switch, TextInput};
+use rune::{Color, Cx, El, FileDialogOptions, TextEdit, TextStyle, Transition, Tx, col, el, icon, row, rule, spacer, text};
+use rune_kit::{ButtonVariant, Switch, TextArea, TextInput};
 
 use opencode_ui::dialog::DialogSize;
 use opencode_ui::focus::FocusExt;
@@ -255,6 +255,11 @@ pub fn bottom_bar<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
         )
         .child(text("Auto-rotate").font(SMALL).color(p.text));
 
+    let agents_md_btn = bar_btn(p, "inf-agents-md-btn", "Auto JB", false).on_press_tx(|s: &mut H, tx: &mut Tx| {
+        tx.instant();
+        crate::open_dialog(s, DialogKind::AgentsMd);
+    });
+
     let settings_btn = bar_btn(p, "inf-settings-btn", "Settings", false).on_press_tx(|s: &mut H, tx: &mut Tx| {
         tx.instant();
         crate::open_dialog(s, DialogKind::SettingsBasic);
@@ -326,6 +331,7 @@ pub fn bottom_bar<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
         .child(new_ip_btn)
         .child(reset_btn)
         .child(auto_btn)
+        .child(agents_md_btn)
         .child(settings_btn)
         .child(status_slot);
 
@@ -381,6 +387,10 @@ pub fn dialog_layer<H: InfiniteHost + 'static>(s: &H, p: &Pal, cx: &Cx<H>) -> Ve
         DialogKind::SettingsBasic | DialogKind::SettingsAdvanced | DialogKind::Personalization => (
             "Settings",
             "Connection and appearance. Basic has what most people need.",
+        ),
+        DialogKind::AgentsMd => (
+            "AGENTS.md",
+            "The instruction set every request carries while it is on. Presets and the active set stay on this computer.",
         ),
         DialogKind::Closed => ("", ""),
     };
@@ -468,6 +478,7 @@ pub fn dialog_layer<H: InfiniteHost + 'static>(s: &H, p: &Pal, cx: &Cx<H>) -> Ve
         DialogKind::SettingsAdvanced => advanced_settings_body(s, p),
         DialogKind::Providers => providers_body(s, p),
         DialogKind::Personalization => personalization_body(s, p),
+        DialogKind::AgentsMd => agents_md_body(s, p),
         DialogKind::Closed => col(),
     };
     let scroll = scroller("inf-dialog-scroll")
@@ -2054,4 +2065,230 @@ pub fn dictate_button<H: InfiniteHost + 'static>(
             })
             .child(icon(&WIN_MIC, 16.0).color(p.icon_muted)),
     )
+}
+
+fn agents_md_body<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
+    let st = s.infinite();
+    let active = st.agents_md_active.clone();
+    let bundled = st.agents_md_bundled.clone();
+    let presets = st.agents_md_presets.clone();
+    let chars = st.agents_md_content.text.chars().count();
+
+    let toggle = toggle_row::<H>(
+        p,
+        "inf-agents-md-toggle",
+        "AGENTS.md",
+        "Every request carries the instruction set below while this is on.",
+        st.agents_md_enabled,
+        |s: &mut H, tx: &mut Tx| {
+            tx.instant();
+            let next = !s.infinite().agents_md_enabled;
+            match infinite_core::agents_md::set_enabled(next) {
+                Ok(()) => crate::refresh_agents_md(s),
+                Err(e) => s.infinite_mut().agents_md_note = Some((false, e)),
+            }
+        },
+    );
+
+    let mut preset_row = row().w_full().gap(8.0).wrap().child(
+        chip::<H>(
+            p,
+            "inf-agents-md-default",
+            "Default",
+            active == "default",
+            false,
+            "The instruction set that ships with OpenCode Infinite.",
+        )
+        .on_press_tx(|s: &mut H, tx: &mut Tx| {
+            tx.instant();
+            match infinite_core::agents_md::reset_content() {
+                Ok(()) => {
+                    s.infinite_mut().agents_md_note = Some((true, "Back on the default set.".into()));
+                    crate::refresh_agents_md(s);
+                }
+                Err(e) => s.infinite_mut().agents_md_note = Some((false, e)),
+            }
+        }),
+    );
+    let pick_preset = |id: String| {
+        move |s: &mut H, tx: &mut Tx| {
+            tx.instant();
+            let result = infinite_core::agents_md::preset_content(&id)
+                .ok_or_else(|| "That preset is gone.".to_string())
+                .and_then(|content| infinite_core::agents_md::set_content(&content));
+            match result {
+                Ok(()) => crate::refresh_agents_md(s),
+                Err(e) => s.infinite_mut().agents_md_note = Some((false, e)),
+            }
+        }
+    };
+    for preset in &bundled {
+        let id = preset.id.clone();
+        let on = active == id;
+        let source = if id.starts_with("local:") { "your own agents-md/custom folder" } else { "the repository's shared agents/ folder" };
+        let help = format!("From {source}. {} characters.", preset.length);
+        preset_row = preset_row.child(
+            chip::<H>(p, &format!("inf-agents-md-bundled-{id}"), &preset.name, on, false, &help)
+                .on_press_tx(pick_preset(id)),
+        );
+    }
+    for preset in &presets {
+        let id = preset.id.clone();
+        let on = active == id;
+        let help = format!("{} characters.", preset.length);
+        preset_row = preset_row.child(
+            chip::<H>(p, &format!("inf-agents-md-preset-{id}"), &preset.name, on, false, &help)
+                .on_press_tx(pick_preset(id)),
+        );
+    }
+
+    let editor = TextArea::new(&st.agents_md_content)
+        .rows(14)
+        .plain()
+        .scroll_bar(true)
+        .placeholder("The instructions sent with every request while AGENTS.md is on.")
+        .on_edit(|s: &mut H| &mut s.infinite_mut().agents_md_content)
+        .build(kit(p));
+
+    let save_btn = chip::<H>(
+        p,
+        "inf-agents-md-save",
+        "Save",
+        true,
+        false,
+        "Keeps what you typed as the instruction set every request carries.",
+    )
+    .on_press_tx(|s: &mut H, tx: &mut Tx| {
+        tx.instant();
+        let content = s.infinite().agents_md_content.text.clone();
+        match infinite_core::agents_md::set_content(&content) {
+            Ok(()) => {
+                s.infinite_mut().agents_md_note = Some((true, "Saved. Every request carries it from now on.".into()));
+                crate::refresh_agents_md(s);
+            }
+            Err(e) => s.infinite_mut().agents_md_note = Some((false, e)),
+        }
+    });
+
+    let reset_btn = chip::<H>(
+        p,
+        "inf-agents-md-reset",
+        "Reset",
+        false,
+        false,
+        "Loads the default instruction set back into the editor.",
+    )
+    .on_press_tx(|s: &mut H, tx: &mut Tx| {
+        tx.instant();
+        match infinite_core::agents_md::reset_content() {
+            Ok(()) => {
+                s.infinite_mut().agents_md_note = Some((true, "Default set loaded.".into()));
+                crate::refresh_agents_md(s);
+            }
+            Err(e) => s.infinite_mut().agents_md_note = Some((false, e)),
+        }
+    });
+
+    let mut edit_row = row().w_full().gap(10.0).wrap().center_y().child(save_btn).child(reset_btn);
+    // Only a user-saved preset can be deleted; a bundled one from agents/ is read-only.
+    if presets.iter().any(|preset| preset.id == active) {
+        let id = active.clone();
+        edit_row = edit_row.child(
+            chip::<H>(
+                p,
+                "inf-agents-md-delete",
+                "Delete preset",
+                false,
+                false,
+                "Removes this preset from the list. The instructions in the editor stay.",
+            )
+            .on_press_tx(move |s: &mut H, tx: &mut Tx| {
+                tx.instant();
+                match infinite_core::agents_md::delete_preset(&id) {
+                    Ok(_) => {
+                        s.infinite_mut().agents_md_note = Some((true, "Preset deleted.".into()));
+                        crate::refresh_agents_md(s);
+                    }
+                    Err(e) => s.infinite_mut().agents_md_note = Some((false, e)),
+                }
+            }),
+        );
+    }
+
+    let name_input = TextInput::new(&st.agents_md_name)
+        .placeholder("Preset name")
+        .label("Preset name")
+        .width(Some(220.0))
+        .height(34.0)
+        .on_edit(|s: &mut H| &mut s.infinite_mut().agents_md_name)
+        .build(kit(p));
+
+    let save_preset_btn = chip::<H>(
+        p,
+        "inf-agents-md-savepreset",
+        "Save preset",
+        true,
+        false,
+        "Adds the instructions in the editor to the list under this name.",
+    )
+    .on_press_tx(|s: &mut H, tx: &mut Tx| {
+        tx.instant();
+        let name = s.infinite().agents_md_name.text.clone();
+        let content = s.infinite().agents_md_content.text.clone();
+        match infinite_core::agents_md::save_preset(&name, &content) {
+            Ok(preset) => {
+                s.infinite_mut().agents_md_name = TextEdit::new("");
+                s.infinite_mut().agents_md_note = Some((true, format!("Saved preset \"{}\".", preset.name)));
+                crate::refresh_agents_md(s);
+            }
+            Err(e) => s.infinite_mut().agents_md_note = Some((false, e)),
+        }
+    });
+
+    let save_row = row()
+        .w_full()
+        .gap(10.0)
+        .wrap()
+        .center_y()
+        .child(name_input)
+        .child(save_preset_btn);
+
+    let meta = text(format!("{chars} of {} characters", infinite_core::agents_md::MAX_CONTENT))
+        .font(SMALL)
+        .color(p.faint);
+
+    let local_folder = text(format!("Drop a .md file here for your own preset: {}", infinite_core::agents_md::local_folder()))
+        .font(SMALL)
+        .color(p.faint);
+
+    let mut body = col()
+        .w_full()
+        .gap(14.0)
+        .child(toggle)
+        .child(card_box(
+            p,
+            "inf-agents-md-presets",
+            "Presets",
+            "Pick one, or keep what you typed as a new preset. Presets stay on this computer.",
+            preset_row,
+        ))
+        .child(card_box(
+            p,
+            "inf-agents-md-editor",
+            "Instructions",
+            "Sent with every request while AGENTS.md is on.",
+            col().w_full().gap(10.0).child(editor).child(edit_row).child(meta),
+        ))
+        .child(card_box(
+            p,
+            "inf-agents-md-new",
+            "Save as preset",
+            "Everything in the editor becomes a preset under this name.",
+            save_row,
+        ))
+        .child(local_folder);
+    if let Some((ok, msg)) = &st.agents_md_note {
+        body = body.child(status_dot_note(p, *ok, msg));
+    }
+    body
 }

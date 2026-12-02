@@ -718,3 +718,15 @@ for (const [name, [isAsync, strings]] of Object.entries(guards)) {
     ? { [name]: async function (...a) { check(a); try { return await f(...a) } catch (e) { throw jsError(e) } } }[name]
     : { [name]: function (...a) { check(a); try { return f(...a) } catch (e) { throw jsError(e) } } }[name]
 }
+
+// AGENTS.md profile: every call answers the whole state, so the caller never merges partial answers.
+const jb = name => (...args) => {
+  try { return decode(native[name](...args)) } catch (e) { throw jsError(e) }
+}
+module.exports.agentsMdState = jb('agentsMdState')
+module.exports.agentsMdSetEnabled = jb('agentsMdSetEnabled')
+module.exports.agentsMdSetContent = jb('agentsMdSetContent')
+module.exports.agentsMdReset = jb('agentsMdReset')
+module.exports.agentsMdSavePreset = jb('agentsMdSavePreset')
+module.exports.agentsMdDeletePreset = jb('agentsMdDeletePreset')
+module.exports.agentsMdSelectPreset = jb('agentsMdSelectPreset')
