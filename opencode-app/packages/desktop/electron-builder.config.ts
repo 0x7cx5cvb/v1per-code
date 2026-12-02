@@ -130,6 +130,8 @@ const getBase = (appId: string): Configuration => {
               : [`wireproxy-darwin-${target.cpu}`],
       },
     ],
+    // AGENTS.md presets (`agents/*.md` at the repository root) are read from beside the executable.
+    extraFiles: [{ from: "../../../agents", to: "agents", filter: ["*.md"] }],
     afterPack: async (context) => {
       const arch = Arch[context.arch]
 

@@ -129,8 +129,8 @@ pub fn presets() -> Vec<Preset> {
 }
 
 /// Where the repository-shared presets live: an `agents` folder at the repository root, staged
-/// next to each desktop's running executable the same way the Tor and WARP helpers are staged
-/// (packaging is not wired yet — see VENDOR.md/CONTRIBUTING.md), or, when running from a cargo
+/// next to each desktop's running executable (`script/build-rune.ts`, and `extraFiles` in the
+/// Electron builder config), or, when running from a cargo
 /// checkout, the folder in the repository itself, resolved relative to this crate's own path.
 fn repo_dir() -> Option<PathBuf> {
     let staged = std::env::current_exe()
