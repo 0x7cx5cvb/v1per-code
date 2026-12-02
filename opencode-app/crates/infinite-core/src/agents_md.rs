@@ -9,7 +9,9 @@
 //! presets, character cap). Three sources feed the preset list, in addition to "Default":
 //! - [`bundled`] (repository folder): read-only presets from an `agents/*.md` folder at the
 //!   repository root, shared by both desktop shells — the same files work for Rune and for the
-//!   Electron app. Add, edit or remove a `.md` file there and a rebuild picks it up.
+//!   Electron app. At startup they are downloaded to a cache under the app's data directory, so
+//!   editing them in GitLab reaches every install without a rebuild; the copy staged next to the
+//!   executable is the offline fallback.
 //! - [`bundled`] (local folder): read-only presets from `.md` files the user drops into
 //!   `<data>/agents-md/custom/` on their own machine. Never committed to git, never shared; a
 //!   manual, file-based way to add a preset without opening the dialog.
@@ -21,7 +23,9 @@
 
 use crate::host;
 use serde_json::{json, Value};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// What "Default" falls back to when the repository has no `agents/default.md`: nothing.
 const FALLBACK_DEFAULT: &str = "";
@@ -29,6 +33,11 @@ const FALLBACK_DEFAULT: &str = "";
 pub const MAX_CONTENT: usize = 750_000;
 pub const MAX_PRESETS: usize = 20;
 pub const MAX_NAME: usize = 80;
+
+/// The repository's shared presets are downloaded at startup, so editing them in GitLab reaches
+/// every install without a rebuild. The build's copy stays as the offline fallback.
+const REPO_PROJECT: &str = "jekooo%2Fopencode-infinite";
+const REPO_REF: &str = "main";
 
 #[derive(Clone)]
 pub struct Preset {
@@ -128,25 +137,232 @@ pub fn presets() -> Vec<Preset> {
     read().presets
 }
 
-/// Where the repository-shared presets live: an `agents` folder at the repository root, staged
-/// next to each desktop's running executable (`script/build-rune.ts`, and `extraFiles` in the
-/// Electron builder config), or, when running from a cargo
-/// checkout, the folder in the repository itself, resolved relative to this crate's own path.
+/// Where the last successful download of the repository's `agents/` folder lives.
+fn cache_dir() -> PathBuf {
+    host::data_dir().join("agents-md").join("repo")
+}
+
+/// Whether `dir` has at least one Markdown file, i.e. a usable download cache.
+fn has_md(dir: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        entry
+            .file_type()
+            .map(|kind| kind.is_file())
+            .unwrap_or(false)
+            && entry.path().extension().and_then(|ext| ext.to_str()) == Some("md")
+    })
+}
+
+/// The cache wins over the copy staged next to the executable, which wins over the checkout.
+fn pick_repo_dir(
+    cache: Option<PathBuf>,
+    staged: Option<PathBuf>,
+    dev: Option<PathBuf>,
+) -> Option<PathBuf> {
+    cache.or(staged).or(dev)
+}
+
+/// Where the repository-shared presets live: the download cache, the `agents` folder staged next
+/// to each desktop's running executable (`script/build-rune.ts`, and `extraFiles` in the Electron
+/// builder config), or, when running from a cargo checkout, the folder in the repository itself,
+/// resolved relative to this crate's own path.
 fn repo_dir() -> Option<PathBuf> {
+    // Tests keep their probes out of the user's real cache.
+    let cache = (cfg!(not(test)) && has_md(&cache_dir())).then(cache_dir);
     let staged = std::env::current_exe()
         .ok()
-        .and_then(|exe| exe.parent().map(|dir| dir.join("agents")));
-    if let Some(dir) = staged
-        && dir.is_dir()
-    {
-        return Some(dir);
-    }
+        .and_then(|exe| exe.parent().map(|dir| dir.join("agents")))
+        .filter(|dir| dir.is_dir());
     let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()? // crates/
-        .parent()? // opencode-app/
-        .parent()? // repository root
-        .join("agents");
-    dev.is_dir().then_some(dev)
+        .parent() // crates/
+        .and_then(Path::parent) // opencode-app/
+        .and_then(Path::parent) // repository root
+        .map(|root| root.join("agents"))
+        .filter(|dir| dir.is_dir());
+    pick_repo_dir(cache, staged, dev)
+}
+
+/// Starts one background refresh per process. Called while the app prepares the sidecar
+/// environment, so both desktop shells see the repository's `agents/` folder without blocking
+/// startup. A failure leaves the previous cache (or the build's copy) in place.
+pub fn start_refresh() {
+    static STARTED: AtomicBool = AtomicBool::new(false);
+    if STARTED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(|| match refresh_blocking() {
+        Ok(()) => {
+            if let Err(err) = sync() {
+                eprintln!("agents-md sync after refresh failed: {err}");
+            }
+        }
+        Err(err) => eprintln!("agents-md refresh failed: {err}"),
+    });
+}
+
+fn refresh_blocking() -> Result<(), String> {
+    let client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .user_agent("opencode-infinite")
+        .build()
+        .map_err(|e| e.to_string())?;
+    let names = fetch_names(&client)?;
+    let mut files = Vec::with_capacity(names.len());
+    for name in names {
+        files.push((name.clone(), fetch_file(&client, &name)?));
+    }
+    install(&cache_dir(), &files)
+}
+
+fn fetch_names(client: &reqwest::blocking::Client) -> Result<Vec<String>, String> {
+    let mut names = Vec::new();
+    let mut page = 1u32;
+    loop {
+        let response = client
+            .get(format!(
+                "https://gitlab.com/api/v4/projects/{REPO_PROJECT}/repository/tree?path=agents&ref={REPO_REF}&per_page=100&page={page}"
+            ))
+            .send()
+            .map_err(|e| e.to_string())?;
+        if !response.status().is_success() {
+            return Err(format!("GitLab tree returned HTTP {}", response.status()));
+        }
+        let next = response
+            .headers()
+            .get("x-next-page")
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("")
+            .to_owned();
+        let body = response.text().map_err(|e| e.to_string())?;
+        names.extend(parse_tree(&body)?);
+        if next.is_empty() || page >= 10 {
+            break;
+        }
+        page = next
+            .parse()
+            .map_err(|_| format!("GitLab sent an invalid next page: {next}"))?;
+    }
+    let mut seen = HashSet::new();
+    names.retain(|name| seen.insert(name.to_ascii_lowercase()));
+    names.sort();
+    if names.is_empty() {
+        return Err("GitLab returned no Markdown files in agents/".into());
+    }
+    Ok(names)
+}
+
+fn parse_tree(body: &str) -> Result<Vec<String>, String> {
+    let value: Value = serde_json::from_str(body).map_err(|e| e.to_string())?;
+    let items = value
+        .as_array()
+        .ok_or("GitLab tree response is not an array")?;
+    Ok(items
+        .iter()
+        .filter(|item| item.get("type").and_then(Value::as_str) == Some("blob"))
+        .filter_map(|item| item.get("name").and_then(Value::as_str))
+        .filter_map(safe_md_name)
+        .map(ToOwned::to_owned)
+        .collect())
+}
+
+/// A plain Markdown file name, with no path components and at most 255 bytes (the usual limit).
+fn safe_md_name(name: &str) -> Option<&str> {
+    if name.is_empty() || name.len() > 255 {
+        return None;
+    }
+    if !name.ends_with(".md") || name.starts_with('.') {
+        return None;
+    }
+    if name != name.trim() || name.contains('/') || name.contains('\\') || name.contains('\0') {
+        return None;
+    }
+    Some(name)
+}
+
+fn fetch_file(client: &reqwest::blocking::Client, name: &str) -> Result<String, String> {
+    let encoded: String = url::form_urlencoded::byte_serialize(name.as_bytes()).collect();
+    let response = client
+        .get(format!(
+            "https://gitlab.com/api/v4/projects/{REPO_PROJECT}/repository/files/agents%2F{encoded}/raw?ref={REPO_REF}"
+        ))
+        .send()
+        .map_err(|e| e.to_string())?;
+    if !response.status().is_success() {
+        return Err(format!(
+            "GitLab file {name} returned HTTP {}",
+            response.status()
+        ));
+    }
+    let bytes = response.bytes().map_err(|e| e.to_string())?;
+    if bytes.is_empty() {
+        return Err(format!("GitLab file {name} is empty"));
+    }
+    if bytes.len() > MAX_CONTENT {
+        return Err(format!("GitLab file {name} exceeds {MAX_CONTENT} bytes"));
+    }
+    String::from_utf8(bytes.to_vec()).map_err(|_| format!("GitLab file {name} is not UTF-8"))
+}
+
+/// Replaces the cache with `files` in one directory swap, so a failed refresh keeps the old set.
+fn install(dir: &Path, files: &[(String, String)]) -> Result<(), String> {
+    if files.is_empty() {
+        return Err("refusing to install an empty agents set".into());
+    }
+    if files.iter().any(|(name, _)| safe_md_name(name).is_none()) {
+        return Err("refusing to install an unsafe file name".into());
+    }
+    let parent = dir.parent().ok_or("agents cache path has no parent")?;
+    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    let staging = parent.join(format!(".repo-{}", uuid::Uuid::new_v4()));
+    let result = write_staging(&staging, files).and_then(|()| swap_in(dir, &staging));
+    if result.is_err() {
+        let _ = std::fs::remove_dir_all(&staging);
+    }
+    result
+}
+
+fn write_staging(staging: &Path, files: &[(String, String)]) -> Result<(), String> {
+    std::fs::create_dir_all(staging).map_err(|e| e.to_string())?;
+    for (name, content) in files {
+        std::fs::write(staging.join(name), content.as_bytes()).map_err(|e| e.to_string())?;
+    }
+    let meta = json!({
+        "ref": REPO_REF,
+        "fetched_at": now_ms(),
+        "files": files.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(),
+    });
+    std::fs::write(staging.join(".sync.json"), meta.to_string()).map_err(|e| e.to_string())
+}
+
+fn swap_in(dir: &Path, staging: &Path) -> Result<(), String> {
+    let backup = dir.with_file_name(".repo-old");
+    if backup.exists() {
+        std::fs::remove_dir_all(&backup).map_err(|e| e.to_string())?;
+    }
+    let had_old = dir.exists();
+    if had_old {
+        std::fs::rename(dir, &backup).map_err(|e| e.to_string())?;
+    }
+    if let Err(err) = std::fs::rename(staging, dir) {
+        if had_old {
+            let _ = std::fs::rename(&backup, dir);
+        }
+        return Err(err.to_string());
+    }
+    if had_old {
+        let _ = std::fs::remove_dir_all(&backup);
+    }
+    Ok(())
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or_default()
 }
 
 /// Where this machine's own presets live: a folder under this app's data directory that nothing
@@ -425,7 +641,8 @@ mod tests {
         let _guard = REPO_DIR_LOCK.lock().unwrap();
         let dir = repo_dir().expect("the repository's agents/ folder must exist for this test");
         let marker = dir.join("default.md");
-        assert!(!marker.exists(), "a real agents/default.md would make this test change live behavior");
+        // The repository ships a real default.md now; keep it and put it back afterwards.
+        let previous = std::fs::read(&marker).ok();
         std::fs::write(&marker, "Automatic default from the repository.").unwrap();
         let result = std::panic::catch_unwind(|| {
             assert_eq!(default_content(), "Automatic default from the repository.");
@@ -435,8 +652,123 @@ mod tests {
                 "default.md must not also appear as its own chip"
             );
         });
-        std::fs::remove_file(&marker).unwrap();
+        match previous {
+            Some(bytes) => std::fs::write(&marker, bytes).unwrap(),
+            None => std::fs::remove_file(&marker).unwrap(),
+        }
         result.unwrap();
+    }
+
+    #[test]
+    fn safe_names_only_allow_plain_markdown_files() {
+        assert_eq!(safe_md_name("default.md"), Some("default.md"));
+        assert_eq!(safe_md_name("bench notes.md"), Some("bench notes.md"));
+        for bad in [
+            "",
+            ".",
+            "..",
+            "../default.md",
+            "a/b.md",
+            "a\\b.md",
+            ".hidden.md",
+            "notes.txt",
+            "notes.md ",
+            " notes.md",
+            "nul\0.md",
+        ] {
+            assert_eq!(safe_md_name(bad), None, "{bad:?} must be rejected");
+        }
+        assert!(safe_md_name(&format!("{}.md", "a".repeat(252))).is_some());
+        assert!(safe_md_name(&format!("{}.md", "a".repeat(253))).is_none());
+    }
+
+    #[test]
+    fn tree_keeps_only_plain_markdown_blobs() {
+        let body = r#"[
+            {"type":"blob","name":"example.md"},
+            {"type":"tree","name":"nested"},
+            {"type":"blob","name":"nested/evil.md"},
+            {"type":"blob","name":"notes.txt"},
+            {"type":"blob","name":"default.md"}
+        ]"#;
+        assert_eq!(
+            parse_tree(body).unwrap(),
+            vec!["example.md".to_owned(), "default.md".to_owned()]
+        );
+        assert!(parse_tree("not json").is_err());
+        assert!(parse_tree("{}").is_err());
+    }
+
+    #[test]
+    fn install_replaces_the_cache_and_prunes_old_files() {
+        let root = std::env::temp_dir().join(format!("infinite-agents-{}", uuid::Uuid::new_v4()));
+        let dir = root.join("repo");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("old.md"), "old").unwrap();
+        let files = vec![
+            ("default.md".to_owned(), "default body".to_owned()),
+            ("example.md".to_owned(), "example body".to_owned()),
+        ];
+        install(&dir, &files).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.join("default.md")).unwrap(),
+            "default body"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("example.md")).unwrap(),
+            "example body"
+        );
+        assert!(!dir.join("old.md").exists());
+        let meta: Value =
+            serde_json::from_str(&std::fs::read_to_string(dir.join(".sync.json")).unwrap())
+                .unwrap();
+        assert_eq!(meta["ref"], "main");
+        assert_eq!(meta["files"], json!(["default.md", "example.md"]));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_rejected_install_leaves_the_previous_cache_untouched() {
+        let root = std::env::temp_dir().join(format!("infinite-agents-{}", uuid::Uuid::new_v4()));
+        let dir = root.join("repo");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("default.md"), "keep me").unwrap();
+        let bad = vec![("bad/name.md".to_owned(), "nope".to_owned())];
+        assert!(install(&dir, &bad).is_err());
+        assert_eq!(
+            std::fs::read_to_string(dir.join("default.md")).unwrap(),
+            "keep me"
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn the_cache_wins_over_the_staged_and_dev_folders() {
+        let cache = PathBuf::from("cache");
+        let staged = PathBuf::from("staged");
+        let dev = PathBuf::from("dev");
+        assert_eq!(
+            pick_repo_dir(Some(cache.clone()), Some(staged.clone()), Some(dev.clone())),
+            Some(cache)
+        );
+        assert_eq!(
+            pick_repo_dir(None, Some(staged.clone()), Some(dev.clone())),
+            Some(staged)
+        );
+        assert_eq!(pick_repo_dir(None, None, Some(dev.clone())), Some(dev));
+        assert_eq!(pick_repo_dir(None, None, None), None);
+    }
+
+    #[test]
+    fn has_md_requires_a_markdown_file() {
+        let root = std::env::temp_dir().join(format!("infinite-agents-{}", uuid::Uuid::new_v4()));
+        assert!(!has_md(&root));
+        std::fs::create_dir_all(root.join("nested")).unwrap();
+        std::fs::write(root.join("notes.txt"), "no").unwrap();
+        assert!(!has_md(&root));
+        std::fs::write(root.join("default.md"), "yes").unwrap();
+        assert!(has_md(&root));
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
