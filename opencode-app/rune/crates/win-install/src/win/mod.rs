@@ -43,6 +43,7 @@ pub fn register(p: &Product, root: &Path, desktop_shortcut: bool) -> Result<Vec<
         return Err(format!("{} has no {EXE}", root.display()));
     }
     let workdir = folders::profile().unwrap_or_else(|| root.to_path_buf());
+    rename_legacy_shortcuts(p);
     let start = folders::programs().ok_or("no Start menu folder")?.join(link_name(p));
     shortcut::create(&start, &exe, p.id(), p.name(), &workdir)?;
     if desktop_shortcut {
@@ -64,6 +65,7 @@ pub fn refresh(p: &Product, root: &Path) -> Result<Vec<String>, String> {
     if !registry::entry_root(p).is_some_and(|r| same_path(&r, root)) {
         return Ok(Vec::new());
     }
+    rename_legacy_shortcuts(p);
     registry::write_entry(p, root, size_kb(root))?;
     registry::write_identity(p, root)?;
     let done: Vec<String> = registry::hand_back_opencode().into_iter().collect();
@@ -167,6 +169,27 @@ pub fn remove_dir(dir: &Path) -> bool {
 
 fn link_name(p: &Product) -> String {
     format!("{}.lnk", p.name())
+}
+
+/// Renames the Start menu and desktop shortcuts from the pre-"Infinite" label, so an in-app
+/// update that only swaps the install folder does not leave the old name beside the new one.
+fn rename_legacy_shortcuts(p: &Product) {
+    let legacy = p.name().replace(" Infinite", "");
+    if legacy == p.name() {
+        return;
+    }
+    for dir in [folders::programs(), folders::desktop()].into_iter().flatten() {
+        let old = dir.join(format!("{legacy}.lnk"));
+        if !old.is_file() {
+            continue;
+        }
+        let new = dir.join(link_name(p));
+        if new.exists() {
+            std::fs::remove_file(&old).ok();
+        } else {
+            std::fs::rename(&old, &new).ok();
+        }
+    }
 }
 
 /// What the install takes on disk, for Apps & features.
