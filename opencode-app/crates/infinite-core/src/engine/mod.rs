@@ -670,6 +670,7 @@ pub fn proxy_env() -> Result<Value, String> {
 
 /// Port of `serviceEnv` (`infinite.ts:475`).
 pub fn service_env() -> Result<Value, String> {
+    crate::agents_md::start_refresh();
     let mut map = proxy_env()?.as_object().cloned().unwrap_or_default();
     map.insert(
         "OPENCODE_DISABLE_CHANNEL_DB".into(),
