@@ -307,8 +307,11 @@ export function getConfig() {
       return {
         ...base,
         appId,
-        productName: "OpenCode",
-        protocols: { name: "OpenCode", schemes: ["opencode"] },
+        productName: "OpenCode Infinite",
+        protocols: { name: "OpenCode Infinite", schemes: ["opencode"] },
+        // Keep the production executable name stable so existing shortcuts, staged updates and
+        // the install directory check continue to find the app after the display name changes.
+        win: { ...(base.win ?? {}), executableName: "OpenCode" },
         // An Icon Composer package compiles to Assets.car, which macOS 26 and later draw the app icon from
         // (Dock, Finder, system dialogs and the system icon styles). Older macOS keeps using the ICNS.
         mac: { ...base.mac, icon: "resources/icons/icon.icon" },

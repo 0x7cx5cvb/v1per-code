@@ -6,7 +6,7 @@ const appNames: Record<Channel, string> = {
   local: "OpenCode Dev",
   dev: "OpenCode Dev",
   beta: "OpenCode Beta",
-  prod: "OpenCode",
+  prod: "OpenCode Infinite",
 }
 
 const appIDs: Record<Channel, string> = {

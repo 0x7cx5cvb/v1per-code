@@ -26,14 +26,14 @@ pub fn side_by_side(channel: Option<&str>) -> Option<&'static str> {
     }
 }
 
-/// The name a build of `channel` shows when its title isn't set: `OpenCode (Rune)` for dev and
-/// local builds, with the channel after it for stable and beta, so their Start menu entries,
-/// install folders and Apps & features entries differ from dev's.
+/// The name a build of `channel` shows when its title isn't set: `OpenCode Infinite (Rune)` for
+/// dev and local builds, with the channel after it for stable and beta, so their Start menu
+/// entries and Apps & features entries differ from dev's.
 pub fn default_name(channel: Option<&str>) -> &'static str {
     match side_by_side(channel) {
-        Some("stable") => "OpenCode (Rune) Stable",
-        Some(_) => "OpenCode (Rune) Beta",
-        None => "OpenCode (Rune)",
+        Some("stable") => "OpenCode Infinite (Rune) Stable",
+        Some(_) => "OpenCode Infinite (Rune) Beta",
+        None => "OpenCode Infinite (Rune)",
     }
 }
 
@@ -112,9 +112,16 @@ impl Product {
         let h = (hash & !(0xf << 76) | (0x4 << 76)) & !(0x3 << 62) | (0x2 << 62);
         format!("{{{:08x}-{:04x}-{:04x}-{:04x}-{:012x}}}", h >> 96, (h >> 80) & 0xffff, (h >> 64) & 0xffff, (h >> 48) & 0xffff, h & 0xffff_ffff_ffff)
     }
-    /// The install folder's name: the name without parentheses (`OpenCode Rune`).
+    /// The install folder's name stays `OpenCode Rune` (and its channel suffixes) even though the
+    /// display name gained "Infinite", so an update replaces the existing install instead of
+    /// creating a second one beside it.
     pub fn folder(&self) -> String {
-        self.name.replace(['(', ')'], "").split_whitespace().collect::<Vec<_>>().join(" ")
+        self.name
+            .replace(" Infinite", "")
+            .replace(['(', ')'], "")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
     }
 
 }
