@@ -240,13 +240,7 @@ function args(input: GenericToolInput | undefined) {
     .slice(0, 3)
 }
 
-export function GenericTool(props: {
-  tool: string
-  status?: string
-  hideDetails?: boolean
-  input?: GenericToolInput
-  action?: JSX.Element
-}) {
+export function GenericTool(props: { tool: string; status?: string; hideDetails?: boolean; input?: GenericToolInput }) {
   const i18n = useI18n()
 
   return (
@@ -259,7 +253,6 @@ export function GenericTool(props: {
         args: args(props.input),
       }}
       hideDetails={props.hideDetails}
-      action={props.action}
     />
   )
 }

@@ -1,8 +1,8 @@
-import { expect, test } from "../../lab/playwright/test"
+import { expect, story } from "../../stories/playwright/story"
 
 for (const split of [false, true]) {
   for (const theme of ["light", "dark"]) {
-    test(`highlights changed words in ${split ? "split" : "unified"} ${theme} diffs`, async ({ mount }) => {
+    story(`highlights changed words in ${split ? "split" : "unified"} ${theme} diffs`, async ({ mount }) => {
       const root = await mount("components-session-review--inline-changes", { args: { split }, globals: { theme } })
       const diffs = root.locator("diffs-container")
       await expect(diffs).toHaveCount(2)
@@ -22,7 +22,7 @@ for (const split of [false, true]) {
   }
 
   for (const source of ["files", "metadata"]) {
-    test(`skips word diffs for large ${split ? "split" : "unified"} ${source}`, async ({ mount }) => {
+    story(`skips word diffs for large ${split ? "split" : "unified"} ${source}`, async ({ mount }) => {
       const root = await mount("components-session-review--large-file", { args: { split, source } })
       const line = root.locator('[data-line][data-line-type="change-addition"]')
       await expect(line).toHaveText("export const value = 'after'")

@@ -55,10 +55,7 @@ test("the content beside a panel follows the panel's edge on every frame of a to
     .locator("visible=true")
     .first()
 
-  // The header and the open panel's strip each hold a copy; only the one showing can be clicked.
-  const review = page
-    .locator('[data-slot="session-review-toggle"] button, [data-slot="session-review-panel-toggle"] button')
-    .locator("visible=true")
+  const review = page.locator('[data-slot="session-review-toggle"] button')
 
   const runs = [
     { toggle: sidebar, before: '[data-slot="vertical-tabs-mount"]', after: "main", gap: 0 },

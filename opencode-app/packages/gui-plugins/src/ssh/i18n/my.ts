@@ -37,5 +37,4 @@ export default {
   "form.namePlaceholder": "Localhost",
   "form.add": "ဆာဗာထည့်ပါ။",
   "menu.delete": "ဖျက်ပါ",
-  "error.unavailable": "SSH မရရှိနိုင်ပါ",
 }

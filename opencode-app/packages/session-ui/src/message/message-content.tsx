@@ -14,6 +14,7 @@ import {
   type ComponentProps,
   type JSX,
 } from "solid-js"
+import { createStore } from "solid-js/store"
 import { createMediaQuery } from "@solid-primitives/media"
 import { useData } from "../context"
 import { useDialog } from "@opencode/ui/context/dialog"
@@ -21,11 +22,7 @@ import { useI18n } from "@opencode/ui/context/i18n"
 import { Markdown } from "../components/markdown"
 import { linkSegments } from "../components/link-segments"
 import { LinkedText } from "../components/linked-text"
-import {
-  sessionReferenceClipboardText,
-  sessionReferenceText,
-  setupSessionLinks,
-} from "../components/markdown-session-links"
+import { sessionReferenceText, setupSessionLinks } from "../components/markdown-session-links"
 import { useMarkdown } from "../context/markdown"
 import { useSources } from "../context/sources"
 import { SourcesChip } from "../sources/sources-chip"
@@ -33,12 +30,13 @@ import type { TurnSources } from "../sources/sources"
 import { ImagePreview } from "@opencode/ui/image-preview"
 import { getFilename } from "@opencode/util/path"
 import { AttachmentCard } from "./attachment-card"
-import { UserMessageQuotes } from "./user-message-quotes"
+import { CommentCard, commentCardTarget, quoteTooltip } from "./comment-card"
 import { TimelineSeparator } from "../components/timeline-separator"
 import { Tooltip } from "@opencode/ui/tooltip"
 import { IconButton } from "@opencode/ui/icon-button"
 import { Menu } from "@opencode/ui/menu"
 import { Icon } from "@opencode/ui/icon"
+import { Button } from "@opencode/ui/button"
 import { TextReveal } from "@opencode/ui/text-reveal"
 import { TextShimmer } from "@opencode/ui/text-shimmer"
 import { BasicTool } from "../components/basic-tool"
@@ -58,9 +56,15 @@ import type {
 import type { SessionUserActions, SessionUserAttachmentReference, SessionUserComment } from "../actions"
 import { agentLabel } from "./agent-label"
 import { isInterruptedError } from "../timeline/turn-phase-machine"
-import { attached, typeLabel } from "../components/message-file"
-import { resolveAttachmentMediaTarget } from "./attachment-media-machine"
-import { createAttachmentMedia } from "./attachment-media"
+import { attached, imageAttachmentPlaceholderStyle, typeLabel } from "../components/message-file"
+import {
+  DISPOSED_ATTACHMENT_MEDIA_EVENT,
+  INITIAL_ATTACHMENT_MEDIA_STATE,
+  resolveAttachmentMediaTarget,
+  transitionAttachmentMedia,
+  viewAttachmentMedia,
+  type AttachmentMediaEvent,
+} from "./attachment-media-machine"
 import {
   createCompactionEntranceState,
   DISPOSED_COMPACTION_ENTRANCE_EVENT,
@@ -126,15 +130,17 @@ function MetaItems(props: { items: MetaItem[]; slot: "user-message" | "text-part
 
 function MessageActionButton(
   props: Pick<ComponentProps<"button">, "disabled" | "onMouseDown" | "onClick" | "aria-label"> & {
-    copied: boolean
+    icon: "check" | "copy"
     label: JSX.Element
     size?: "small" | "normal"
   },
 ) {
+  const icon = () => (props.icon === "copy" ? "outline-copy" : props.icon)
+
   return (
-    <Tooltip appearance="compact" value={props.label} placement="top" gutter={4} forceOpen={props.copied || undefined}>
+    <Tooltip appearance="compact" value={props.label} placement="top" gutter={4}>
       <IconButton
-        icon={<Icon name={props.copied ? "check" : "copy"} />}
+        icon={<Icon name={icon()} size="small" />}
         size={props.size ?? "normal"}
         variant="ghost-muted"
         disabled={props.disabled}
@@ -204,7 +210,7 @@ function createPacedValue(getValue: () => string, live?: () => boolean) {
   return value
 }
 
-export function PacedMarkdown(props: { text: string; cacheKey: string; streaming: boolean }) {
+function PacedMarkdown(props: { text: string; cacheKey: string; streaming: boolean }) {
   const value = createPacedValue(
     () => props.text,
     () => props.streaming,
@@ -214,6 +220,33 @@ export function PacedMarkdown(props: { text: string; cacheKey: string; streaming
     <Show when={value()}>
       <Markdown text={value()} cacheKey={props.cacheKey} streaming={props.streaming} deferUntilReady />
     </Show>
+  )
+}
+
+function UserMessageComments(props: { comments: SessionUserComment[]; bounded: boolean }) {
+  const i18n = useI18n()
+  const [state, setState] = createStore({ expanded: false })
+  const comments = createMemo(() => (props.bounded && !state.expanded ? props.comments.slice(0, 5) : props.comments))
+
+  return (
+    <div data-slot="user-message-comments" data-bounded={props.bounded ? "true" : undefined}>
+      <For each={comments()}>
+        {(comment) => (
+          <CommentCard
+            comment={comment.comment ?? ""}
+            target={commentCardTarget(comment)}
+            title={comment.type === "quote" ? quoteTooltip(comment) : comment.comment || undefined}
+            tooltip
+            wide
+          />
+        )}
+      </For>
+      <Show when={props.bounded && props.comments.length > 5 && !state.expanded}>
+        <Button size="small" variant="ghost-muted" onClick={() => setState("expanded", true)}>
+          {i18n.t("ui.common.showMore")}
+        </Button>
+      </Show>
+    </div>
   )
 }
 
@@ -266,8 +299,6 @@ export function CurrentUserMessageDisplay(props: {
   const inlineFiles = createMemo(() => files().filter((file) => !!file.mention))
   const agents = createMemo(() => props.message.agents ?? [])
   const comments = createMemo(() => props.comments ?? [])
-  // Quotes give a message without text a bubble of its own.
-  const bubble = createMemo(() => !!props.text || comments().length > 0)
   const copyText = () => (props.voice ? props.text : props.message.text)
 
   // Mobile shows the current agent and model in the composer and switch notices, so repeating them per message is noise.
@@ -280,8 +311,7 @@ export function CurrentUserMessageDisplay(props: {
   })
 
   // The menu names the day relatively: Today and Yesterday, then the date this year, then the date with its year.
-  // A plain function, not a memo, so each menu open compares against the current day.
-  const sent = () => {
+  const sent = createMemo(() => {
     const created = new Date(props.message.time.created)
     const now = new Date()
     const midnight = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
@@ -303,17 +333,17 @@ export function CurrentUserMessageDisplay(props: {
       }).format(created)
 
     return new Intl.DateTimeFormat(i18n.locale(), { dateStyle: "medium", timeStyle: "short" }).format(created)
-  }
+  })
 
   // A waiting steer reads agent · model · Pending; mobile shows the agent and model in the composer instead.
   const metaLabels = createMemo(() => (mobile() ? [] : [...agentItems(), ...modelItems(data, props.model)]))
 
   // In a run, only the last message keeps the meta line; every bubble offers its actions from its own chevron.
   // Bubble corners tighten where two bubbles meet, as in the iOS app's grouped corners.
-  const folded = createMemo(() => !!props.run?.below && bubble())
+  const folded = createMemo(() => !!props.run?.below && !!props.text)
 
   const meetsAbove = createMemo(
-    () => !!props.run?.above && bubble() && attachments().length === 0 && references().length === 0,
+    () => !!props.run?.above && !!props.text && attachments().length === 0 && references().length === 0,
   )
 
   const runPose = () => ({
@@ -400,7 +430,7 @@ export function CurrentUserMessageDisplay(props: {
           {/* The chevron explains itself, so it carries only an accessible name, no tooltip. */}
           <Menu.Trigger
             as={IconButton}
-            icon={<Icon name="chevron-down" />}
+            icon={<Icon name="chevron-down" size="small" />}
             size="small"
             variant="ghost-muted"
             onMouseDown={(event: MouseEvent) => event.preventDefault()}
@@ -419,26 +449,26 @@ export function CurrentUserMessageDisplay(props: {
               <Menu.Separator />
               <Show when={pending() && props.actions?.pending}>
                 <Menu.Item disabled={actionView().disabled.queue} onSelect={() => request("queue")}>
-                  <Icon name="bullet-list" />
+                  <Icon name="bullet-list" size="small" />
                   {i18n.t("ui.message.moveToQueue")}
                 </Menu.Item>
               </Show>
               <Menu.Item disabled={!copyText()} onSelect={() => void writeClipboard(copyText())}>
-                <Icon name="copy" />
+                <Icon name="outline-copy" size="small" />
 
                 {i18n.t("ui.message.copyMessage")}
               </Menu.Item>
               {/* Like the iOS app, a Voice message also offers the full prompt the session received. */}
               <Show when={props.voice}>
                 <Menu.Item onSelect={() => void writeClipboard(props.message.text)}>
-                  <Icon name="copy" />
+                  <Icon name="outline-copy" size="small" />
                   {i18n.t("ui.message.copyFullMessage")}
                 </Menu.Item>
               </Show>
               {/* A pending steer has no history to fork from yet. */}
               <Show when={!pending()}>
                 <Menu.Item disabled={actionView().disabled.fork} onSelect={() => request("fork")}>
-                  <Icon name="fork" />
+                  <Icon name="fork" size="small" />
                   {i18n.t("ui.message.forkMessage")}
                 </Menu.Item>
               </Show>
@@ -449,7 +479,7 @@ export function CurrentUserMessageDisplay(props: {
                   <Show when={props.actions?.revert}>
                     <Menu.Separator />
                     <Menu.Item disabled={actionView().disabled.revert} onSelect={() => request("revert")}>
-                      <Icon name="reset" />
+                      <Icon name={props.latest ? "outline-undo" : "reset"} size="small" />
                       {props.latest ? i18n.t("ui.message.undoMessage") : i18n.t("ui.message.revertMessage")}
                     </Menu.Item>
                   </Show>
@@ -461,7 +491,7 @@ export function CurrentUserMessageDisplay(props: {
                   disabled={actionView().disabled.remove}
                   onSelect={() => request("remove")}
                 >
-                  <Icon name="trash" />
+                  <Icon name="outline-trash" size="small" />
                   {i18n.t("ui.message.deletePending")}
                 </Menu.Item>
               </Show>
@@ -488,7 +518,49 @@ export function CurrentUserMessageDisplay(props: {
               resolveAttachmentMediaTarget(file(), { peekMedia: data.peekMedia, hasReader: !!data.readMedia }),
             )
 
-            const media = createAttachmentMedia(mediaTarget)
+            const [mediaState, setMediaState] = createSignal(INITIAL_ATTACHMENT_MEDIA_STATE)
+            let mediaController: AbortController | undefined
+            let mediaTimer: ReturnType<typeof setTimeout> | undefined
+
+            const dispatchMedia = (event: AttachmentMediaEvent) => {
+              const step = transitionAttachmentMedia(untrack(mediaState), event)
+              setMediaState(step.state)
+              step.effects.forEach((effect) => {
+                if (effect.type === "cancel") {
+                  clearTimeout(mediaTimer)
+                  mediaTimer = undefined
+                  mediaController?.abort()
+                  mediaController = undefined
+
+                  return
+                }
+
+                const controller = new AbortController()
+                const readMedia = data.readMedia
+                mediaController = controller
+                mediaTimer = setTimeout(
+                  () => dispatchMedia({ type: "read.timed-out", attempt: effect.attempt }),
+                  effect.timeoutMs,
+                )
+                // A read that resolves, rejects or throws settles its attempt.
+                void Promise.resolve()
+                  .then(() => readMedia?.(effect.uri, effect.mime, controller.signal))
+                  .then(
+                    (loaded) =>
+                      dispatchMedia(
+                        loaded
+                          ? { type: "read.succeeded", attempt: effect.attempt, src: loaded }
+                          : { type: "read.failed", attempt: effect.attempt },
+                      ),
+                    () => dispatchMedia({ type: "read.failed", attempt: effect.attempt }),
+                  )
+              })
+            }
+
+            createEffect(() => dispatchMedia({ type: "target.synced", target: mediaTarget() }))
+            onCleanup(() => dispatchMedia(DISPOSED_ATTACHMENT_MEDIA_EVENT))
+
+            const mediaView = createMemo(() => viewAttachmentMedia(mediaState(), mediaTarget()))
             const name = () => file().name ?? i18n.t("ui.message.attachment.alt")
             const image = () => file().mime.startsWith("image/")
 
@@ -504,6 +576,13 @@ export function CurrentUserMessageDisplay(props: {
               return "height" in current ? current.height : undefined
             }
 
+            const placeholderStyle = () =>
+              imageAttachmentPlaceholderStyle({
+                width: width(),
+                height: height(),
+                loaded: mediaView().status === "ready",
+              })
+
             return (
               <Show
                 when={!image()}
@@ -511,21 +590,22 @@ export function CurrentUserMessageDisplay(props: {
                   <div
                     data-slot="user-message-attachment"
                     data-type="image"
-                    data-clickable={media.view().clickable ? "true" : undefined}
-                    data-placeholder={media.view().placeholder ? "true" : undefined}
+                    data-clickable={mediaView().clickable ? "true" : undefined}
+                    data-placeholder={mediaView().placeholder ? "true" : undefined}
                     data-width={width()}
                     data-height={height()}
+                    style={placeholderStyle()}
                     onClick={(event) => {
-                      const src = media.view().src
+                      const src = mediaView().src
                       const origin = event.currentTarget
 
                       if (src) return dialog.show(() => <ImagePreview src={src} alt={name()} origin={origin} />)
 
-                      if (media.view().canRetry) media.retry()
+                      if (mediaView().canRetry) dispatchMedia({ type: "retry.requested", target: mediaTarget() })
                     }}
                   >
                     <Switch>
-                      <Match when={media.view().src}>
+                      <Match when={mediaView().src}>
                         {(src) => (
                           <img
                             data-slot="user-message-attachment-image"
@@ -536,7 +616,7 @@ export function CurrentUserMessageDisplay(props: {
                           />
                         )}
                       </Match>
-                      <Match when={media.view().status === "failed"}>
+                      <Match when={mediaView().status === "failed"}>
                         <div
                           data-slot="user-message-attachment-icon"
                           role="img"
@@ -567,18 +647,6 @@ export function CurrentUserMessageDisplay(props: {
     </Show>
   )
 
-  // Inline quotes follow the text inside the fold, so Collapse long messages folds the whole bubble.
-  const renderBody = () => (
-    <>
-      <Show when={props.text}>
-        <CurrentHighlightedText text={props.text} files={inlineFiles()} agents={agents()} />
-      </Show>
-      <Show when={comments().length > 0}>
-        <UserMessageQuotes comments={comments()} />
-      </Show>
-    </>
-  )
-
   return (
     <div
       ref={root}
@@ -596,7 +664,14 @@ export function CurrentUserMessageDisplay(props: {
       data-timeline-part-id={props.text ? `${props.message.id}:text:0` : undefined}
     >
       {renderAttachments()}
-      <Show when={bubble()}>
+      <Show
+        when={props.text}
+        fallback={
+          <Show when={comments().length > 0}>
+            <UserMessageComments comments={comments()} bounded={false} />
+          </Show>
+        }
+      >
         <div data-slot="user-message-body" data-voice={props.voice ? "true" : undefined}>
           <Show when={props.voice}>
             <div data-slot="user-message-voice" role="img" aria-label={i18n.t("ui.message.voice")}>
@@ -605,27 +680,29 @@ export function CurrentUserMessageDisplay(props: {
               </Tooltip>
             </div>
           </Show>
-          <div
-            data-slot="user-message-text"
-            dir="auto"
-            onCopy={copySessionReferences}
-          >
-            <Show when={props.fold} fallback={renderBody()}>
+          <div data-slot="user-message-text" dir="auto" data-comments={comments().length > 0 ? "true" : undefined}>
+            <Show
+              when={props.fold}
+              fallback={<CurrentHighlightedText text={props.text} files={inlineFiles()} agents={agents()} />}
+            >
               <UserMessageFold
                 id={`${props.message.id}-text`}
                 text={props.text}
                 expanded={expanded()}
                 onExpandedChange={setExpanded}
               >
-                {renderBody()}
+                <CurrentHighlightedText text={props.text} files={inlineFiles()} agents={agents()} />
               </UserMessageFold>
+            </Show>
+            <Show when={comments().length > 0}>
+              <UserMessageComments comments={comments()} bounded />
             </Show>
             {renderMenu()}
           </div>
         </div>
       </Show>
       {/* Like the TUI, a pending steer of only attachments still offers its actions. */}
-      <Show when={bubble() || pending()}>
+      <Show when={props.text || comments().length > 0 || pending()}>
         <div data-slot="user-message-copy-wrapper">
           <span data-slot="user-message-meta-wrap">
             <span data-slot="user-message-meta">
@@ -645,7 +722,7 @@ export function CurrentUserMessageDisplay(props: {
               </UserMessageTransition>
             </span>
           </span>
-          <Show when={!bubble()}>{renderMenu()}</Show>
+          <Show when={!props.text}>{renderMenu()}</Show>
         </div>
       </Show>
     </div>
@@ -681,8 +758,7 @@ function UserMessageFold(props: {
   }
 
   onMount(() => {
-    // The bubble gets its wrapping width after the surrounding view mounts.
-    queueMicrotask(measure)
+    measure()
     const observer = new ResizeObserver(measure)
     observer.observe(content!)
     onCleanup(() => observer.disconnect())
@@ -723,7 +799,7 @@ function UserMessageFold(props: {
           onClick={flip}
         >
           <span>{props.expanded ? i18n.t("ui.message.showLess") : i18n.t("ui.message.readMore")}</span>
-          <Icon name="chevron-down" />
+          <Icon name="chevron-down" size="small" />
         </button>
       </Show>
     </>
@@ -810,31 +886,11 @@ function CurrentHighlightedText(props: { text: string; files: PromptAttachment[]
 
 type HighlightSegment = { text: string; type?: "file" | "agent" | "link" }
 
-function copySessionReferences(event: ClipboardEvent & { currentTarget: HTMLDivElement }) {
-  const selection = window.getSelection()
-
-  if (event.defaultPrevented || !event.clipboardData || !selection || selection.isCollapsed) return
-  const ranges = Array.from({ length: selection.rangeCount }, (_, index) => selection.getRangeAt(index))
-
-  if (!ranges.every((range) => event.currentTarget.contains(range.commonAncestorContainer))) return
-  const text = sessionReferenceClipboardText(event.currentTarget, ranges)
-
-  if (text === undefined) return
-  event.preventDefault()
-  event.clipboardData.setData("text/plain", text)
-}
-
 function SessionReferenceText(props: { text: string }) {
   const markdown = useMarkdown()
   const root = document.createElement("span")
   createEffect(() => root.replaceChildren(sessionReferenceText(props.text, (id) => markdown?.sessionTitle?.(id))))
-  onCleanup(
-    setupSessionLinks(
-      root,
-      () => markdown?.openSession,
-      () => markdown?.sessionMenu,
-    ),
-  )
+  onCleanup(setupSessionLinks(root, () => markdown?.openSession))
 
   return root
 }
@@ -860,6 +916,7 @@ function CompactionDivider(props: { label: string }) {
 
 export function SessionCompactionMessage(props: { message: SessionMessageCompaction; error: string }) {
   const i18n = useI18n()
+  const data = useData()
   const summary = () => (props.message.status === "failed" ? "" : props.message.summary)
 
   const error = () => {
@@ -906,7 +963,7 @@ export function SessionCompactionMessage(props: { message: SessionMessageCompact
 
   return (
     <Show
-      when={props.message.reason === "manual" || props.message.status === "failed"}
+      when={!data.backgroundCompaction || props.message.reason === "manual" || props.message.status === "failed"}
       fallback={
         <QuietCompaction
           id={props.message.id}
@@ -918,9 +975,7 @@ export function SessionCompactionMessage(props: { message: SessionMessageCompact
       }
     >
       <div data-component="session-compaction-message">
-        <Show when={props.message.status !== "failed"}>
-          <CompactionDivider label={i18n.t("ui.messagePart.compaction.started")} />
-        </Show>
+        <CompactionDivider label={i18n.t("ui.messagePart.compaction.started")} />
         <Show when={summary().trim()}>
           <div data-component="text-part" data-timeline-part-id={props.message.id}>
             <div data-slot="text-part-body">
@@ -1016,7 +1071,7 @@ function QuietCompaction(props: { id: string; created: number; running: boolean;
           </span>
           <span
             data-slot="session-compaction-label"
-            class="relative flex shrink-0 whitespace-pre text-[13px] font-[440] leading-text-compact tracking-[-0.04px]"
+            class="relative flex shrink-0 whitespace-nowrap text-[13px] font-[440] leading-text-compact tracking-[-0.04px]"
           >
             <span>{label().stem}</span>
             <span data-slot="session-compaction-ending" class="grid justify-items-start">
@@ -1049,14 +1104,10 @@ function QuietCompaction(props: { id: string; created: number; running: boolean;
   )
 }
 
-/**
- * Splits Compacting and Compacted at their shared stem, so only the ending changes when the compaction ends. It splits
- * between whole characters as they are read, so a vowel sign stays with its consonant.
- */
+/** Splits Compacting and Compacted at their shared stem, so only the ending changes when the compaction ends. */
 function splitEnding(running: string, done: string) {
-  const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" })
-  const chars = Array.from(graphemes.segment(running), (part) => part.segment)
-  const others = Array.from(graphemes.segment(done), (part) => part.segment)
+  const chars = [...running]
+  const others = [...done]
   const at = chars.findIndex((char, index) => char !== others[index])
   const stem = chars.slice(0, at === -1 ? chars.length : at).join("")
 
@@ -1068,7 +1119,6 @@ export function AssistantTextContent(props: {
   text: string
   message: SessionMessageAssistant
   showCopy: boolean
-  keepCopyVisible?: boolean
   turnDurationMs?: number | null
   turnTokensPerSecond?: number
   /** The finished turn's web searches and fetches, shown as a chip in its footer. */
@@ -1163,13 +1213,9 @@ export function AssistantTextContent(props: {
 
   function copyFooter() {
     return (
-      <div
-        data-slot="text-part-copy-wrapper"
-        data-keep-copy-visible={props.keepCopyVisible ? "" : undefined}
-        data-interrupted={interrupted() ? "" : undefined}
-      >
+      <div data-slot="text-part-copy-wrapper" data-interrupted={interrupted() ? "" : undefined}>
         <MessageActionButton
-          copied={copy.copied()}
+          icon={copy.copied() ? "check" : "copy"}
           size="small"
           label={copy.copied() ? i18n.t("ui.message.copied") : i18n.t("ui.message.copyResponse")}
           onMouseDown={(event) => event.preventDefault()}
@@ -1197,8 +1243,6 @@ export function AssistantTextContent(props: {
 export function AssistantReasoningContent(props: {
   id: string
   content: SessionMessageAssistantReasoning
-  /** Finished thoughts that follow this one with nothing between, shown and timed with it. */
-  more?: { id: string; content: SessionMessageAssistantReasoning }[]
   streaming: boolean
   defaultOpen?: boolean
   open?: boolean
@@ -1208,17 +1252,11 @@ export function AssistantReasoningContent(props: {
   const i18n = useI18n()
   const heading = createMemo(() => (props.streaming ? reasoningHeading(props.content.text) : ""))
 
-  const parts = createMemo(() => [{ id: props.id, content: props.content }, ...(props.more ?? [])])
-
   const duration = createMemo(() => {
-    const times = parts().flatMap((part) => {
-      const time = part.content.time
+    const time = props.content.time
 
-      return time?.completed === undefined ? [] : [Math.max(0, time.completed - time.created)]
-    })
-
-    if (times.length < parts().length) return undefined
-    const total = Math.round(times.reduce((sum, time) => sum + time, 0) / 1000)
+    if (time?.completed === undefined) return undefined
+    const total = Math.max(0, Math.round((time.completed - time.created) / 1000))
     const numfmt = new Intl.NumberFormat(i18n.locale())
 
     if (total < 60) return i18n.t("ui.message.duration.seconds", { count: numfmt.format(total) })
@@ -1230,24 +1268,14 @@ export function AssistantReasoningContent(props: {
   })
 
   return (
-    <div
-      data-component="reasoning-part"
-      data-timeline-part-id={props.more?.length ? undefined : props.id}
-      data-timeline-part-ids={
-        props.more?.length
-          ? parts()
-              .map((part) => part.id)
-              .join(",")
-          : undefined
-      }
-    >
+    <div data-component="reasoning-part" data-timeline-part-id={props.id}>
       <BasicTool
         icon="mcp"
         status={props.streaming ? "running" : "completed"}
         compact
         hasContent
         allowOpenWhilePending
-        hideDetails={parts().every((part) => !part.content.text.trim())}
+        hideDetails={!props.content.text.trim()}
         open={props.open}
         defaultOpen={props.defaultOpen}
         onOpenChange={(value) => {
@@ -1279,22 +1307,7 @@ export function AssistantReasoningContent(props: {
           </div>
         )}
       >
-        <Show
-          when={props.more?.length}
-          fallback={<PacedMarkdown text={props.content.text} cacheKey={props.id} streaming={props.streaming} />}
-        >
-          <div data-slot="reasoning-part-run">
-            <Index each={parts()}>
-              {(part) => (
-                <Show when={part().content.text.trim()}>
-                  <div data-timeline-part-id={part().id}>
-                    <PacedMarkdown text={part().content.text} cacheKey={part().id} streaming={false} />
-                  </div>
-                </Show>
-              )}
-            </Index>
-          </div>
-        </Show>
+        <PacedMarkdown text={props.content.text} cacheKey={props.id} streaming={props.streaming} />
       </BasicTool>
     </div>
   )

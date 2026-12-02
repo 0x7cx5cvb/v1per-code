@@ -351,15 +351,11 @@ export const make = Effect.fn("BackgroundServiceMachine.make")(function* (input:
       return Effect.sync(() => dispatch({ type: "waiter.cancelled", reply }))
     })
 
-  const dispose = Effect.sync(() => dispatch({ type: "disposed" }))
-
-  yield* Effect.addFinalizer(() => dispose)
+  yield* Effect.addFinalizer(() => Effect.sync(() => dispatch({ type: "disposed" })))
   initial.commands.forEach(runCommand)
 
   return {
     connection: request("connection.requested"),
     reconnect: request("reconnect.requested"),
-    /** Refuses every later request, so nothing starts the service again. */
-    dispose,
   }
 })

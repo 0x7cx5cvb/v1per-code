@@ -49,7 +49,6 @@ export class VoiceTransport {
   private disconnectTimer?: ReturnType<typeof setTimeout>
   private closeTimer?: ReturnType<typeof setTimeout>
   private levelTimer?: ReturnType<typeof setInterval>
-  private model = ""
 
   constructor(
     private readonly inputOptions: {
@@ -239,13 +238,12 @@ export class VoiceTransport {
     await this.context.resume()
     const offered = await this.inputOptions.voice.models({ signal: this.abort.signal })
 
-    // The server lists models newest first.
-    const live = offered.models.find(
-      (model) => model.engine === "openai-live" && model.available && model.transports.includes("webrtc"),
+    if (
+      !offered.models.some(
+        (model) => model.model === "gpt-live-1" && model.available && model.transports.includes("webrtc"),
+      )
     )
-
-    if (!live) return this.dispatch({ type: "step.failed", step: "offer", reason: "unavailable" })
-    this.model = live.model
+      return this.dispatch({ type: "step.failed", step: "offer", reason: "unavailable" })
 
     await this.peer.setLocalDescription(await this.peer.createOffer())
     this.dispatch({ type: "offer.ready", iceComplete: this.peer.iceGatheringState === "complete" })
@@ -254,9 +252,9 @@ export class VoiceTransport {
   private async negotiate(viewing: VoiceJoinTarget, tail: string) {
     const response = await this.inputOptions.voice.session(
       {
-        model: this.model,
+        model: "gpt-live-1",
         session: {
-          model: this.model,
+          model: "gpt-live-1",
           instructions: liveInstructions,
           audio: { output: { voice: "marin" } },
           delegation: {

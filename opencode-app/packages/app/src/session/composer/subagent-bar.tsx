@@ -51,13 +51,13 @@ export function SubagentBar(props: {
               <SessionProgressIndicatorV2 />
             </Match>
             <Match when={props.status === "succeeded"}>
-              <Icon name="check" />
+              <Icon name="check" size="small" />
             </Match>
             <Match when={props.status === "failed"}>
-              <Icon name="close" />
+              <Icon name="circle-xmark" size="small" />
             </Match>
             <Match when={props.status === "interrupted"}>
-              <Icon name="close" />
+              <Icon name="outline-xmark" size="small" />
             </Match>
           </Switch>
         </span>

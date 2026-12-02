@@ -1,6 +1,6 @@
-import { expect, test } from "../../lab/playwright/test"
+import { expect, story } from "../../stories/playwright/story"
 
-test("shows the fallback glyph when an icon chunk fails to load", async ({ mount, page }) => {
+story("shows the fallback glyph when an icon chunk fails to load", async ({ mount, page }) => {
   await page.route("**/file-types/typescript.svg*", (route) => route.abort())
   const root = await mount("components-file-icon--samples")
 

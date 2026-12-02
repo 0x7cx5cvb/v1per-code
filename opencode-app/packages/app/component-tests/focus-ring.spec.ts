@@ -1,6 +1,6 @@
-import { expect, test } from "../../lab/playwright/test"
+import { expect, story } from "../../stories/playwright/story"
 
-test("returns focus to a menu trigger without a ring after a pointer open", async ({ mount, page }) => {
+story("returns focus to a menu trigger without a ring after a pointer open", async ({ mount, page }) => {
   await mount("ui-menu--basic")
   const trigger = page.getByRole("button", { name: "Open menu" })
 
@@ -13,7 +13,7 @@ test("returns focus to a menu trigger without a ring after a pointer open", asyn
   await expect(trigger).toHaveCSS("outline-style", "none")
 })
 
-test("keeps the ring on a menu trigger after a keyboard open", async ({ mount, page }) => {
+story("keeps the ring on a menu trigger after a keyboard open", async ({ mount, page }) => {
   await mount("ui-menu--basic")
   const trigger = page.getByRole("button", { name: "Open menu" })
 
@@ -26,7 +26,7 @@ test("keeps the ring on a menu trigger after a keyboard open", async ({ mount, p
   await expect(trigger).toHaveCSS("outline-style", "solid")
 })
 
-test("keeps the ring on a menu trigger opened from code after a pointer open", async ({ mount, page }) => {
+story("keeps the ring on a menu trigger opened from code after a pointer open", async ({ mount, page }) => {
   await mount("ui-menu--programmatic-and-non-modal")
   const trigger = page.getByRole("button", { name: "Controlled" })
 
@@ -41,7 +41,7 @@ test("keeps the ring on a menu trigger opened from code after a pointer open", a
   await expect(trigger).toHaveCSS("outline-style", "solid")
 })
 
-test("leaves focus where an outside click put it when a non-modal menu closes", async ({ mount, page }) => {
+story("leaves focus where an outside click put it when a non-modal menu closes", async ({ mount, page }) => {
   await mount("ui-menu--programmatic-and-non-modal")
   const trigger = page.getByRole("button", { name: "Non-modal" })
 
@@ -51,13 +51,13 @@ test("leaves focus where an outside click put it when a non-modal menu closes", 
   await expect(page.getByRole("menu")).toBeFocused()
   await page.mouse.click(4, 300)
   await expect(page.getByRole("menuitem", { name: "Pin" })).toHaveCount(0)
-  // The close focus restore has run once the page counts it; the click on empty space left focus on the body.
+  // The close focus restore has run once the story counts it; the click on empty space left focus on the body.
   await expect(page.getByLabel("Non-modal focus restores")).toHaveText("1")
   expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true)
   await expect(trigger).not.toBeFocused()
 })
 
-test("returns focus to a dialog's trigger without a ring after a pointer open", async ({ mount, page }) => {
+story("returns focus to a dialog's trigger without a ring after a pointer open", async ({ mount, page }) => {
   await mount("ui-dialog--opened-from-button")
   const trigger = page.getByRole("button", { name: "Choose model" })
 
@@ -71,7 +71,7 @@ test("returns focus to a dialog's trigger without a ring after a pointer open", 
   await expect(trigger).toHaveCSS("outline-style", "none")
 })
 
-test("keeps the ring on a dialog's trigger after a keyboard open", async ({ mount, page }) => {
+story("keeps the ring on a dialog's trigger after a keyboard open", async ({ mount, page }) => {
   await mount("ui-dialog--opened-from-button")
   const trigger = page.getByRole("button", { name: "Choose model" })
 
@@ -87,7 +87,7 @@ test("keeps the ring on a dialog's trigger after a keyboard open", async ({ moun
   await expect(trigger).toHaveCSS("outline-style", "solid")
 })
 
-test("keeps queue rings inside controls under the list fade", async ({ mount, page }) => {
+story("keeps queue rings inside controls under the list fade", async ({ mount, page }) => {
   await mount("session-queue-panel--scrolling")
   const list = page.locator('[data-slot="session-queue-list"]')
   const remove = page.locator('[data-action="session-queue-remove"]').first()
@@ -100,7 +100,7 @@ test("keeps queue rings inside controls under the list fade", async ({ mount, pa
   await expect(remove).toHaveCSS("outline-offset", "-2px")
 })
 
-test("leaves no ring on the review toggle after a pointer click", async ({ mount, page }) => {
+story("leaves no ring on the review toggle after a pointer click", async ({ mount, page }) => {
   await mount("app-session-header-actions--review-toggle")
   const toggle = page.getByRole("button", { name: "Toggle review" })
 

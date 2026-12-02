@@ -373,9 +373,7 @@ function DialogPairing(props: {
 
     if (!value) return
 
-    // Scanners expect dark modules on a light quiet zone, so the code keeps black on white in every theme. Following
-    // the theme drew light modules on a dark background, which the Android app's scanner can't read.
-    return renderSVG(value, { border: 4 })
+    return renderSVG(value, { border: 4, blackColor: "currentColor", whiteColor: "transparent" })
   })
 
   // The QR code's frame, which also holds the setup progress and its failure, so the dialog keeps its size.
@@ -383,7 +381,7 @@ function DialogPairing(props: {
   const frame = "mx-auto aspect-square w-full max-w-[calc(100dvh-360px)] shrink-0 rounded-[6px]"
 
   return (
-    <Dialog fit>
+    <Dialog fit containerClass="max-w-[min(400px,calc(100vw-32px))]">
       <DialogHeader>
         <DialogTitleGroup title={ctx.t("pair.title")} description={ctx.t("dialog.description")} />
       </DialogHeader>
@@ -393,7 +391,7 @@ function DialogPairing(props: {
             {(current) => (
               <>
                 <div
-                  class={`${frame} bg-v2-background-bg-base p-6 [&>svg]:size-full`}
+                  class={`${frame} bg-v2-background-bg-base p-6 text-v2-text-text-base [&>svg]:size-full`}
                   role="img"
                   aria-label={ctx.t("qr")}
                   innerHTML={qr()}

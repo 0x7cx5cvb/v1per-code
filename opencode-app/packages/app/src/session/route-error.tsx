@@ -62,7 +62,7 @@ export function SessionNotFoundPanel(props: { sessionID: string; serverKey: Serv
         <Button
           variant="neutral"
           size="normal"
-          icon="close"
+          icon="xmark-small"
           onClick={() => tabs.removeSessionTab({ server: props.serverKey, sessionId: props.sessionID })}
         >
           {language.t("session.error.notFound.closeTab")}

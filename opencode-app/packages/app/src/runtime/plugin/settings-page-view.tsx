@@ -1,5 +1,5 @@
 import { For } from "solid-js"
-import { SettingsPanel } from "@/settings/navigation"
+import { Tabs } from "@opencode/ui/tabs"
 import { useSettingsSurface } from "@/settings/surface"
 import { Contribution } from "./render"
 
@@ -10,7 +10,7 @@ export function PluginSettingsPages() {
   return (
     <For each={surface.plugins.pages()}>
       {(item) => (
-        <SettingsPanel value={item.value.id}>
+        <Tabs.Content value={item.value.id} class="settings-panel">
           <Contribution plugin={item.plugin}>
             {() =>
               item.value.render({
@@ -22,7 +22,7 @@ export function PluginSettingsPages() {
               })
             }
           </Contribution>
-        </SettingsPanel>
+        </Tabs.Content>
       )}
     </For>
   )

@@ -1,6 +1,6 @@
-import { expect, test } from "../../lab/playwright/test"
+import { expect, story } from "../../stories/playwright/story"
 
-test("a subagent session shows its model where the composer would be", async ({ mount, page }) => {
+story("a subagent session shows its model where the composer would be", async ({ mount, page }) => {
   await mount("app-current-session-surface--child-session")
 
   const bar = page.locator('[data-component="subagent-bar"]')
@@ -18,7 +18,7 @@ test("a subagent session shows its model where the composer would be", async ({ 
   await expect(page.getByText("Opened the parent Session locally")).toBeVisible()
 })
 
-test("a subagent with no recorded outcome starts its line at the agent", async ({ mount, page }) => {
+story("a subagent with no recorded outcome starts its line at the agent", async ({ mount, page }) => {
   await mount("app-current-session-surface--child-session-no-outcome")
 
   const bar = page.locator('[data-component="subagent-bar"]')

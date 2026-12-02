@@ -4,43 +4,53 @@ import { Divider } from "@opencode/ui/divider"
 import { Icon } from "@opencode/ui/icon"
 import { TextInput } from "@opencode/ui/text-input"
 import { useDialog } from "@opencode/ui/context/dialog"
-import { type Component, type ComponentProps, Show, Suspense, createMemo, lazy, untrack } from "solid-js"
+import { type Component, Show, Suspense, createMemo, lazy, untrack } from "solid-js"
 import { useGlobal } from "@/runtime/server/runtime"
 import { useLanguage } from "@/runtime/i18n/language"
 import { ServerConnection, useServers } from "@/runtime/server/registry"
 import { useTabs } from "@/shell/tabs/tabs"
 import { isServerUnauthorized } from "@/runtime/server/health-machine"
-import { createServerConnectController, type ServerConnectControllerOptions } from "./controller"
+import { createServerConnectController } from "./controller"
 import type { ServerConnectField, ServerOriginal } from "./machine"
 import { ConnectMethodSwitch } from "./method"
 import "@/settings/settings.css"
 
 const PairingScanner = lazy(() => import("./scanner").then((module) => ({ default: module.PairingScanner })))
 
-type DialogLifecycle = Pick<
-  Extract<ServerConnectControllerOptions, { surface: "dialog" }>,
-  "surface" | "closing" | "onClose"
->
-
-export function DialogServer(props: {
+export const DialogServer: Component<{
   mode: "add" | "edit"
   server?: ServerConnection.Http
   onSave?: (server: ServerConnection.Http) => void
-  createForm?: (dialog: DialogLifecycle) => ReturnType<typeof createServerConnectController>
-  scanner?: Component<ComponentProps<typeof PairingScanner>>
-}) {
-  const language = useLanguage()
+}> = (props) => {
   const dialog = useDialog()
-  const Scanner = props.scanner ?? PairingScanner
+  const language = useLanguage()
+  const servers = useServers()
+  const global = useGlobal()
+  const tabs = useTabs()
+  const edited = props.mode === "edit" ? props.server : undefined
 
-  const createForm =
-    props.createForm ??
-    ((dialog: DialogLifecycle) => createRegistryForm(dialog, props.mode === "edit" ? props.server : undefined))
+  const originalOf = (server: ServerConnection.Http): ServerOriginal => ({
+    url: server.http.url,
+    displayName: server.displayName,
+    password: server.http.password,
+    unauthorized: isServerUnauthorized(global.servers.health[ServerConnection.key(server)]),
+  })
 
-  const form = createForm({
+  const original = createMemo(() => {
+    const server = servers.list.find(
+      (item): item is ServerConnection.Http => item.type === "http" && item.http.url === edited?.http.url,
+    )
+
+    return server && originalOf(server)
+  })
+
+  const form = createServerConnectController({
     surface: "dialog",
+    target: edited ? { kind: "edit", original: untrack(original) ?? originalOf(edited) } : { kind: "add" },
+    original,
+    removeTabs: (key) => tabs.removeServer(key),
     closing: () => dialog.closing,
-    // onSave may open the next dialog, such as the folder picker an interrupted action continues with.
+    // Close first: onSave may open the next dialog, such as the folder picker an interrupted action continues with.
     onClose: (saved) => {
       dialog.close()
 
@@ -88,9 +98,9 @@ export function DialogServer(props: {
           when={!view().scanning}
           fallback={
             <Suspense fallback={<p role="status">{language.t("server.connect.camera.starting")}</p>}>
-              <Scanner
-                redeem={form.redeem}
+              <PairingScanner
                 onCancel={() => form.dispatch({ type: "scan.cancelled" })}
+                redeem={form.redeem}
                 onScan={(link) => form.dispatch({ type: "scan.completed", link })}
               />
             </Suspense>
@@ -99,7 +109,7 @@ export function DialogServer(props: {
           <div class="flex w-full min-w-0 flex-col gap-6">
             <Show when={view().signedOut}>
               <p class="settings-server-dialog-notice" role="status">
-                <Icon name="lock" />
+                <Icon name="lock" size="small" />
                 <span>{language.t("dialog.server.signedOut")}</span>
               </p>
             </Show>
@@ -205,8 +215,6 @@ export function DialogServer(props: {
             <ConnectMethodSwitch
               method={view().draft.method}
               disabled={view().disabled}
-              align="start"
-              class="-mt-4"
               onChange={(method) => form.dispatch({ type: "method.changed", method })}
             />
           </div>
@@ -224,32 +232,4 @@ export function DialogServer(props: {
       </Show>
     </Dialog>
   )
-}
-
-function createRegistryForm(dialog: DialogLifecycle, edited: ServerConnection.Http | undefined) {
-  const servers = useServers()
-  const global = useGlobal()
-  const tabs = useTabs()
-
-  const originalOf = (server: ServerConnection.Http): ServerOriginal => ({
-    url: server.http.url,
-    displayName: server.displayName,
-    password: server.http.password,
-    unauthorized: isServerUnauthorized(global.servers.health[ServerConnection.key(server)]),
-  })
-
-  const original = createMemo(() => {
-    const server = servers.list.find(
-      (item): item is ServerConnection.Http => item.type === "http" && item.http.url === edited?.http.url,
-    )
-
-    return server && originalOf(server)
-  })
-
-  return createServerConnectController({
-    ...dialog,
-    target: edited ? { kind: "edit", original: untrack(original) ?? originalOf(edited) } : { kind: "add" },
-    original,
-    removeTabs: (key) => tabs.removeServer(key),
-  })
 }

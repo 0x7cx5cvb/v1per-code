@@ -6,15 +6,11 @@ import { cleanupProbeSessions, prepareMode, serviceEnv } from "../infinite/infin
 import { SidecarChanged } from "../../shared/ipc-rpc/events"
 import { CHANNEL } from "../constants"
 import { emitIpcEvent } from "../ipc-events"
-import { ApplicationLifecycle } from "../lifecycle"
-import { endsApp } from "../lifecycle/machine"
-import { Shutdown } from "../lifecycle/shutdown"
 import { getMainWindows } from "../windows"
 import { BackgroundServiceMachine } from "./background-service-machine"
 import { cleanStages } from "./cli-stages"
 import { keptStages, serviceVersion, shouldRetryEnsure } from "./cli-version"
 import { DesktopCli } from "./desktop-cli"
-import { getKeepServiceRunning } from "./keep-running"
 import { SidecarCredentials } from "./sidecar-credentials"
 import { takeSidecarProbe } from "./sidecar-probe"
 import { DatabaseRecovery } from "./database-recovery"
@@ -36,36 +32,21 @@ export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
     const context = yield* Effect.context<FileSystem.FileSystem | Path.Path | DesktopCli.Service>()
-    const lifecycle = yield* ApplicationLifecycle.Service
-    const shutdown = yield* Shutdown.Service
 
-    const machine = yield* BackgroundServiceMachine.make({
-      probe: probe().pipe(Effect.provide(context)),
-      ensure: (mode) => ensure(mode).pipe(Effect.provide(context)),
-      publish: (data) => {
-        SidecarCredentials.set(data)
-        // Probe chats are temporary: clear the ones left by earlier versions as soon as a service answers.
-        void cleanupProbeSessions().catch(() => undefined)
-        // Every window moves its requests and event stream to the new origin, not only the one that reconnected.
-        const event = new SidecarChanged({ url: data.url })
-        getMainWindows().forEach((win) => emitIpcEvent(win.webContents, event))
-      },
-    })
-
-    // The service outlives the app unless the user turned that off. A relaunch or an update handoff keeps it either
-    // way: the next app adopts it, or replaces it when its version differs.
-    const remove = yield* shutdown.add({
-      stop: Effect.suspend(() =>
-        endsApp(lifecycle.state()) && !getKeepServiceRunning()
-          ? machine.dispose.pipe(Effect.andThen(stop()), Effect.provide(context))
-          : Effect.void,
-      ),
-      resume: Effect.void,
-    })
-
-    yield* Effect.addFinalizer(() => Effect.sync(remove))
-
-    return Service.of(machine)
+    return Service.of(
+      yield* BackgroundServiceMachine.make({
+        probe: probe().pipe(Effect.provide(context)),
+        ensure: (mode) => ensure(mode).pipe(Effect.provide(context)),
+        publish: (data) => {
+          SidecarCredentials.set(data)
+          // Probe chats are temporary: clear the ones left by earlier versions as soon as a service answers.
+          void cleanupProbeSessions().catch(() => undefined)
+          // Every window moves its requests and event stream to the new origin, not only the one that reconnected.
+          const event = new SidecarChanged({ url: data.url })
+          getMainWindows().forEach((win) => emitIpcEvent(win.webContents, event))
+        },
+      }),
+    )
   }),
 )
 
@@ -161,14 +142,6 @@ const ensure = Effect.fn("BackgroundService.ensure")(function* (mode: Background
     )
 
   return ready.credentials
-})
-
-const stop = Effect.fn("BackgroundService.stop")(function* () {
-  const client = yield* Effect.promise(() => import("@opencode/client/service"))
-  yield* Effect.logInfo("stopping v2 background service on quit")
-  yield* Effect.tryPromise(() => client.Service.stop({ file: registrationFile(), pty: "clear" })).pipe(
-    Effect.catch((error) => Effect.logError("failed to stop v2 background service on quit", { error })),
-  )
 })
 
 const prepare = Effect.fn("BackgroundService.prepare")(function* (mode: BackgroundServiceMachine.ConnectMode) {

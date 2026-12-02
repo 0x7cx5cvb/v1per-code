@@ -1,8 +1,8 @@
-import { expect, sourceURL, test } from "../../lab/playwright/test"
+import { expect, sourceURL, story } from "../../stories/playwright/story"
 
 const fixture = sourceURL(new URL("./tool-status-title.fixture.tsx", import.meta.url))
 
-test("shows a title that finished in a hidden tab at once when the tab shows again", async ({ mount, page }) => {
+story("shows a title that finished in a hidden tab at once when the tab shows again", async ({ mount, page }) => {
   await mount("components-animated-count-list--completed")
 
   const width = await page.evaluate(async (fixture) => {

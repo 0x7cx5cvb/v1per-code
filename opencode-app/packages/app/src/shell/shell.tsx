@@ -7,8 +7,6 @@ import { prefersReducedMotion } from "@opencode/ui/motion"
 import { Titlebar } from "@/shell/titlebar/titlebar"
 import { usePlatform } from "@/runtime/platform/platform"
 import { ToastRegion } from "@/shell/notifications/toast"
-import { createTipToasts } from "@/tips/model"
-import { useDeepLinks } from "@/shell/deep-links/deep-links"
 import { UploadToastHost } from "@/composer/attachments/uploads"
 import { useSettingsSurface } from "@/settings/surface"
 import { useSettings } from "@/settings/model"
@@ -46,10 +44,6 @@ export default function Layout(props: ParentProps) {
   const tabs = useTabs()
   const mobile = createMediaQuery("(max-width: 767px)")
 
-  createTipToasts()
-
-  useDeepLinks()
-
   const [state, setState] = createStore<{
     tabsWidth: number
     tabsMount: HTMLElement | undefined
@@ -65,7 +59,7 @@ export default function Layout(props: ParentProps) {
   const verticalTabs = () => preferences.appearance.tabLayout() !== "horizontal" && !mobile()
 
   const organizedSidebar = () =>
-    preferences.appearance.tabLayout() === "vertical" && preferences.general.sidebarOrganize() !== "list"
+    preferences.appearance.tabLayout() === "vertical" && preferences.general.sidebarOrganize() === "projects"
 
   const toggleSidebar = () => preferences.appearance.setSidebarOpen(!preferences.appearance.sidebarOpen())
 
@@ -76,7 +70,7 @@ export default function Layout(props: ParentProps) {
   }
 
   let peekSurface: HTMLDivElement | undefined
-  let peekAction: HTMLElement | null | undefined
+  let peekHome: HTMLElement | null | undefined
 
   // The docked sidebar and its peek are one sidebar, shown as far in as whichever has it further.
   const sidebarHidden = () => (sidebar.peek === undefined ? sidebar.closed : Math.min(sidebar.closed, 1 - sidebar.peek))
@@ -103,16 +97,17 @@ export default function Layout(props: ParentProps) {
       peekSurface.style.transform = shift
     }
 
-    // Step the header action past the floating toggle until a dock carries the toggle to the header's end.
-    if (peeking && peekAction === undefined)
-      peekAction = mount.querySelector<HTMLElement>('[data-slot="sidebar-header"][data-has-action] > :first-child')
+    // Without traffic lights, Home starts the sidebar's header right where the collapsed toggle floats over a peek, so
+    // it steps past the toggle until a dock carries the toggle to the header's end.
+    if (peeking && peekHome === undefined)
+      peekHome = mount.querySelector<HTMLElement>('[data-slot="sidebar-header"][data-home] > :first-child')
 
-    if (peekAction)
-      peekAction.style.transform = peeking
+    if (peekHome)
+      peekHome.style.transform = peeking
         ? `translateX(calc(${(rtl ? -1 : 1) * sidebar.closed} * (${collapsedSidebarToggleEnd}px - var(--sidebar-inset-start))))`
         : ""
 
-    if (!peeking) peekAction = undefined
+    if (!peeking) peekHome = undefined
   }
 
   const sidebarMotion = createPanelMotion({
@@ -128,8 +123,7 @@ export default function Layout(props: ParentProps) {
       paintSidebarContents()
       paintCollapsedSlots(closed)
     },
-    // The contents slide by their own width, which a peek widens past the docked sidebar's.
-    measure: () => measureSidebarToggles((state.tabsMount?.offsetWidth ?? state.tabsWidth) * sidebarHidden()),
+    measure: () => measureSidebarToggles(state.tabsWidth * sidebarHidden()),
     // A dock from a peek already shows the sidebar, so reduced motion has nothing to fade in.
     element: () => (peek.handedOff() ? undefined : state.tabsPanel),
     distance: () => state.tabsWidth,
@@ -250,14 +244,9 @@ export default function Layout(props: ParentProps) {
           <aside
             id="vertical-tabs-sidebar"
             data-slot="vertical-tabs-sidebar"
-            data-focus-scope
             data-state={preferences.appearance.sidebarOpen() ? "open" : "closed"}
             data-peek={peek.shown() ? "" : undefined}
-            style={{
-              "--sidebar-peek-width": peek.shown()
-                ? `calc(${state.tabsWidth}px + var(--shell-inline-inset, 8px))`
-                : `${state.tabsWidth}px`,
-            }}
+            style={{ "--sidebar-peek-width": `${state.tabsWidth}px` }}
             ref={(element) => setState("tabsAside", element)}
             class="relative z-10 h-full min-h-0 shrink-0"
           >
@@ -266,7 +255,6 @@ export default function Layout(props: ParentProps) {
             <div
               ref={(element) => setState("tabsPanel", element)}
               data-slot="vertical-tabs-panel"
-              data-floating-overlay={peek.shown() ? "" : undefined}
               class="absolute inset-0 overflow-clip [contain:layout_style_paint] [overflow-clip-margin:var(--sidebar-divider-bleed,0px)]"
               classList={{
                 "z-20": organizedSidebar(),
@@ -280,14 +268,14 @@ export default function Layout(props: ParentProps) {
                 data-slot="vertical-tabs-peek-surface"
                 aria-hidden="true"
                 class="pointer-events-none absolute inset-y-0 end-0 bg-v2-background-bg-deep shadow-[var(--v2-elevation-floating)]"
-                style={{ width: "var(--sidebar-peek-width)" }}
+                style={{ width: `${state.tabsWidth}px` }}
               />
               <div
                 ref={(element) => setState("tabsMount", element)}
                 data-slot="vertical-tabs-mount"
                 class="absolute inset-y-0 end-0 contain-strict [overflow-clip-margin:var(--sidebar-divider-bleed,0px)] will-change-[opacity] flex min-h-0 flex-col bg-v2-background-bg-deep ps-[var(--sidebar-inset-start)] pe-[var(--sidebar-inset-end)] pb-[var(--shell-bottom-inset,8px)] pt-[var(--shell-top-inset,8px)]"
                 style={{
-                  width: "var(--sidebar-peek-width)",
+                  width: `${state.tabsWidth}px`,
                   "padding-bottom": "max(10px, var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)))",
                 }}
               />

@@ -5,7 +5,6 @@ import { useDialog } from "@opencode/ui/context/dialog"
 import { isScrollKeyTarget, scrollKey, scrollKeyOwner } from "@opencode/ui/scroll-view"
 import { makeEventListener } from "@solid-primitives/event-listener"
 import { useNavigate } from "@solidjs/router"
-import { Match } from "effect"
 import { createEffect, createMemo, on, onCleanup, onMount, Show, type Accessor } from "solid-js"
 import { Composer } from "@/composer/composer"
 import { VoiceComposer } from "@/voice/composer"
@@ -25,7 +24,7 @@ import { autoRotate, recovering, recoveryMessage, setRecoveryMessage, verboseSta
 import { uuid } from "@opencode/util/uuid"
 import { contextItemKey } from "@/composer/schema"
 import type { QuoteSource } from "@/composer/quote-source"
-import type { ComposerDelivery, ComposerQuoteAnchor } from "@opencode/plugin/gui"
+import type { ComposerQuoteAnchor } from "@opencode/plugin/gui"
 import { useWorkspaceLocation } from "@/workspaces/location"
 import { requireServerKey, sessionHref } from "@/shell/routes/session"
 import { useComposerCommands } from "@/composer/commands"
@@ -41,8 +40,7 @@ import { createSessionComposerController, type SessionComposerController } from 
 import { SessionQueuePanel } from "./queue-panel"
 import { quickCompactDisabled } from "./quick-compact"
 import { SessionGoLimitTray } from "./go-limit-tray"
-import { SessionFreeLimitPanel, useFreeLimit } from "./free-limit-panel"
-import { reuseActivityItems, SessionActivityChips, type SessionActivityItem } from "./activity-chips"
+import { SessionActivityChips, type SessionActivityItem } from "./activity-chips"
 import { SessionComposerLane, useComposerLaneAlignment } from "./composer-lane"
 import { SessionTodoPill } from "./todo-pill"
 import { sessionTodos, todoFinished } from "./todos"
@@ -76,7 +74,7 @@ export function createActiveSessionRegion(input: {
   const platform = usePlatform()
   const prompt = useComposerState()
   const state = createSessionRequestModel()
-  const controls = createComposerControls({ sessionID: () => input.session.identity.params.id })
+  const controls = createComposerControls()
   let promptRef: HTMLDivElement | undefined
 
   // The desktop reports the attempt it is on through checkIp while its rotation lock is held.
@@ -161,6 +159,10 @@ export function createActiveSessionRegion(input: {
     void platform.revealPath(path).then((revealed) => {
       if (!revealed) download()
     }, download)
+  }
+
+  const focus = () => {
+    if (!input.session.data.isChild()) promptRef?.focus()
   }
 
   const openParent = () => {
@@ -338,11 +340,8 @@ export function createActiveSessionRegion(input: {
       move: state.background.move,
     },
     navigateMessageByOffset: input.timeline.actions.navigateMessage,
-    jumpToMessage: input.timeline.actions.jumpToMessage,
     revert,
-    focusInput: () => {
-      if (promptRef && !input.session.data.isChild()) promptRef.focus()
-    },
+    focusInput: focus,
     model: () => {
       const selection = controls().model.selection
       const model = selection.current()
@@ -387,7 +386,6 @@ export function createActiveSessionRegion(input: {
               sessionKey: input.session.identity.sessionKey,
               controls,
               dock,
-              takeBack: () => revert.takeBack(sessionID),
             })
           : undefined,
     ),
@@ -422,18 +420,6 @@ export function createActiveSessionRegion(input: {
         focusPrompt()
       },
       focus: focusPrompt,
-      delivery: (): ComposerDelivery | undefined => {
-        const send = active()?.composer.view.submit.comment
-
-        if (!send?.available()) return
-
-        return send.delivery() ?? "send"
-      },
-      send: (key: string, comment: string) => {
-        const send = active()?.composer.view.submit.comment
-
-        if (send?.available()) void send.onSubmit(key, comment)
-      },
     },
     actions: {
       // Each timeline passes its own session and child flag, which a kept timeline holds while another is routed.
@@ -460,6 +446,7 @@ export function ActiveSessionComposerRegion(props: {
   model: SessionComposerController
   quickCompact: ReturnType<typeof useSessionCommands>
   suggestionBoundary: () => HTMLElement | undefined
+  onReveal: (target: string) => void
 }) {
   const location = useWorkspaceLocation()
   const data = useData()
@@ -487,38 +474,28 @@ export function ActiveSessionComposerRegion(props: {
     },
   )
 
-  const subagents = createMemo<SessionActivityItem[]>((previous = []) =>
-    reuseActivityItems(
-      previous,
-      props.model.region.state.background
-        .tasks()
-        .filter((task) => task.type === "subagent")
-        .map((task) => ({
-          ...task,
-          agent: task.agent ?? data.session.get(task.sessionID)?.agent,
-          key: task.id,
-          target: task.id,
-        })),
-    ),
+  // Subagents count while their session runs, or while their blocking call waits for its child session.
+  const subagents = createMemo<SessionActivityItem[]>(() =>
+    props.model.region.state.background.subagents().map((task) => ({
+      ...task,
+      agent: task.agent ?? (task.sessionID ? data.session.get(task.sessionID)?.agent : undefined),
+      key: task.id,
+      target: task.partID ?? task.id,
+    })),
   )
 
-  const shells = createMemo<SessionActivityItem[]>((previous = []) =>
-    reuseActivityItems(
-      previous,
-      props.model.region.state.background
-        .tasks()
-        .flatMap((task) => (task.type === "shell" ? [{ ...task, key: task.id, target: task.id }] : [])),
-    ),
-  )
-
-  const scripts = createMemo<SessionActivityItem[]>((previous = []) =>
-    reuseActivityItems(
-      previous,
-      props.model.region.state.background.scripts().map((task) => ({ ...task, key: task.id, target: task.id })),
-    ),
+  const shells = createMemo<SessionActivityItem[]>(() =>
+    props.model.region.state.background
+      .tasks()
+      .flatMap((task) => (task.type === "shell" ? [{ ...task, key: task.id, target: task.id }] : [])),
   )
 
   const alignment = useComposerLaneAlignment()
+  const todos = createMemo(() => sessionTodos(props.session.history.messages(), props.session.data.revertMessageID()))
+  // Like the old dock: the plan shows while the turn runs and still has work left, so stale todos never linger.
+
+  const todosVisible = () =>
+    todoEnabled() && props.session.data.working() && todos().length > 0 && !todos().every(todoFinished)
   // Matches the server: the highest-priority document that sets `experimental` decides. Migrated V1 sessions keep their
   // old `todowrite` calls, so without this check their last plan would come back.
 
@@ -528,37 +505,24 @@ export function ActiveSessionComposerRegion(props: {
       ?.flatMap((entry) => (entry.type === "document" && entry.info.experimental ? [entry.info.experimental] : []))
       .at(-1)?.todo === true
 
-  // Like the old dock: the plan shows while the turn runs and still has work left, so stale todos never linger. The
-  // transcript is read only then, so its changes cost nothing while no plan can show.
-  const todos = createMemo(() =>
-    todoEnabled() && props.session.data.working()
-      ? sessionTodos(props.session.history.messages(), props.session.data.revertMessageID())
-      : [],
-  )
+  const open = (item: SessionActivityItem) => {
+    const current = props.session.identity.params.id
 
-  const todosVisible = () => todos().length > 0 && !todos().every(todoFinished)
+    if (!current) return
+
+    if (item.sessionID) return openRoute(current, item.sessionID)
+
+    // A starting subagent call has no session yet, so it lives in this timeline.
+    props.onReveal(item.target)
+  }
 
   const stop = (item: SessionActivityItem) => {
-    const background = props.model.region.state.background
-
-    // A subagent stops with everything its tree still runs.
-    const request: Promise<unknown> = Match.value(item).pipe(
-      Match.when({ type: "subagent" }, (subagent) =>
-        Promise.all([
-          ...(data.session.status(subagent.sessionID) === "running"
-            ? [server.api.session.interrupt({ sessionID: subagent.sessionID })]
-            : []),
-          ...(subagent.jobs ?? []).map(background.cancelJob),
-        ]),
-      ),
-      Match.when({ type: "script" }, (script) => background.cancelJob(script.target)),
-      Match.orElse((shell) =>
-        server.api.shell.remove({
-          id: shell.target,
-          location: { directory: data.shell.get(shell.target)?.location.directory ?? location().directory },
-        }),
-      ),
-    )
+    const request = item.sessionID
+      ? server.api.session.interrupt({ sessionID: item.sessionID })
+      : server.api.shell.remove({
+          id: item.target,
+          location: { directory: data.shell.get(item.target)?.location.directory ?? location().directory },
+        })
 
     return request.then(
       () => true,
@@ -642,8 +606,6 @@ export function ActiveSessionComposerRegion(props: {
       : "Free limit reached. Trying another IP…"
   }
 
-  const freeLimit = useFreeLimit(() => props.model.composer.model.paid)
-
   return (
     <SessionComposerRegion
       controller={props.model.region}
@@ -690,13 +652,8 @@ export function ActiveSessionComposerRegion(props: {
             <SessionActivityChips
               subagents={subagents()}
               shells={shells()}
-              scripts={scripts()}
               shell={shell}
-              onOpen={(item) => {
-                const current = props.session.identity.params.id
-
-                if (current) openRoute(current, item.sessionID)
-              }}
+              onOpen={open}
               onStop={stop}
               onEmpty={props.model.region.focusPrompt}
             />
@@ -720,32 +677,20 @@ export function ActiveSessionComposerRegion(props: {
             // The container for the composer's `cqw` caps: only the composer re-evaluates as a panel beside it
             // animates the chat's width.
             <div class="@container">
-              <Show
-                // Auto-rotate is already working the free limit; the panel below is a dead end while it does, so the
-                // composer (with its own "Changing IP…" notice) stays up until recovery gives up or finishes.
-                when={!freeLimit.active() || recovering()}
-                fallback={
-                  <SessionFreeLimitPanel
-                    resetAt={freeLimit.resetAt()}
-                    selection={() => props.model.composer.model.selection}
-                  />
-                }
-              >
-                <VoiceComposer session={props.session.data.info()}>
-                  <Composer
-                    model={props.model.composer}
-                    quickCompact={{
-                      run: props.quickCompact.compact,
-                      disabled: () => quickCompactDisabled({ canCompact: props.quickCompact.canCompact(), recovering: recovering() }),
-                      pending: props.quickCompact.compacting,
-                    }}
-                    borderUnderlay
-                    readOnly={props.model.queue.undoing()}
-                    disabled={recovering()}
-                    suggestionBoundary={props.suggestionBoundary}
-                  />
-                </VoiceComposer>
-              </Show>
+              <VoiceComposer session={props.session.data.info()}>
+                <Composer
+                  model={props.model.composer}
+                  quickCompact={{
+                    run: props.quickCompact.compact,
+                    disabled: () => quickCompactDisabled({ canCompact: props.quickCompact.canCompact(), recovering: recovering() }),
+                    pending: props.quickCompact.compacting,
+                  }}
+                  borderUnderlay
+                  readOnly={props.model.queue.undoing()}
+                  disabled={recovering()}
+                  suggestionBoundary={props.suggestionBoundary}
+                />
+              </VoiceComposer>
             </div>
           }
         >

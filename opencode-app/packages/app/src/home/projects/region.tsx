@@ -1,23 +1,15 @@
 import type { HomeProjectsController } from "./controller"
 import { HomeProjectsView } from "./view"
 import type { HomeScrollController } from "../scroll"
-import { useSettings } from "@/settings/model"
 
 export function HomeProjects(props: {
   projects: HomeProjectsController
-  scroll?: HomeScrollController
+  scroll: HomeScrollController
   dropdown?: boolean
-  scope?: boolean
-  /** Runs after a project or server is picked, or a project is added (which selects it). */
-  onPick?: () => void
 }) {
-  const settings = useSettings()
-
   return (
     <HomeProjectsView
       dropdown={props.dropdown}
-      scope={props.scope}
-      serverScope={settings.appearance.navigationPrototype()}
       language={props.projects.copy.language}
       servers={props.projects.server.list()}
       projects={props.projects.project.list()}
@@ -28,15 +20,9 @@ export function HomeProjects(props: {
       collapsed={props.projects.server.collapsed}
       canRevealProject={props.projects.project.canReveal}
       hasUnread={props.projects.project.hasUnread}
-      onWheel={(event) => props.scroll?.viewport.containWheel(event)}
-      onChooseProject={(server) => {
-        props.projects.project.choose(server)
-        props.onPick?.()
-      }}
-      onFocusServer={(server) => {
-        props.projects.server.focus(server)
-        props.onPick?.()
-      }}
+      onWheel={props.scroll.viewport.containWheel}
+      onChooseProject={props.projects.project.choose}
+      onFocusServer={props.projects.server.focus}
       onAuthenticateServer={props.projects.server.authenticate}
       onToggleCollapsed={props.projects.server.toggleCollapsed}
       onEditServer={props.projects.server.edit}
@@ -44,10 +30,7 @@ export function HomeProjects(props: {
       onRemoveServer={props.projects.server.remove}
       canHideServer={props.projects.server.canHide}
       onHideServer={props.projects.server.hide}
-      onSelectProject={(server, directory) => {
-        props.projects.project.select(server, directory)
-        props.onPick?.()
-      }}
+      onSelectProject={props.projects.project.select}
       onOpenProjectNewSession={props.projects.project.openNewSession}
       canImportSession={props.projects.project.canImportSession}
       importingSession={props.projects.project.importingSession()}
@@ -58,7 +41,6 @@ export function HomeProjects(props: {
       onHideProject={props.projects.project.hide}
       onOpenSettings={props.projects.utility.settings}
       onOpenHelp={props.projects.utility.help}
-      automations={props.projects.utility.automations}
     />
   )
 }

@@ -8,21 +8,15 @@ import type {
   SessionStatus,
 } from "@opencode/client/promise"
 import { Effect, Option, Predicate, Schema } from "effect"
-import { createComputed, createMemo, createSignal, mapArray, untrack, type Accessor } from "solid-js"
-import { currentContentDefaultOpen, currentToolHasLoadedFiles } from "../message/current-tool-state"
-import { turnCommentary } from "./commentary"
-import { TimelineRow, type PartGroup, type PartRef, type TimelineRowMap } from "./timeline-row"
-import { timelineNoticeRequired, type TimelineDetail } from "./detail"
-import { placeFactOf, type PlaceFact } from "./facts"
+import { createComputed, createMemo, createSignal, mapArray, type Accessor } from "solid-js"
 import {
-  placeContent,
-  placeNotice,
-  placer,
-  placeScriptChange,
-  scriptChangeItems,
-  type Place,
-  type PlaceFactOf,
-} from "./place"
+  currentContentDefaultOpen,
+  currentToolFailed,
+  currentToolGroupedRead,
+  currentToolHasLoadedFiles,
+} from "../message/current-tool-state"
+import { TimelineRow, type PartGroup, type PartRef, type TimelineRowMap } from "./timeline-row"
+import { timelineCategory, timelineNoticePlacement, timelineNoticeRequired, type TimelineDetail } from "./detail"
 import {
   IDLE_TURN_PHASE,
   isInterruptedError,
@@ -47,14 +41,12 @@ type FailedIdle = SessionMessageIdle & {
 }
 
 type Entry =
-  | { type: "assistant"; message: SessionMessageAssistant; run: number }
+  | { type: "assistant"; message: SessionMessageAssistant }
   | { type: "notice"; message: Notice }
   | { type: "idle"; message: FailedIdle }
   | { type: "diff"; message: SessionMessageIdle; from: string; files: string[] }
 
 type Content = SessionMessageAssistant["content"][number]
-
-type Tool = Extract<Content, { type: "tool" }>
 
 type GroupRow = Extract<TimelineRow.TimelineRow, { _tag: "AssistantPart" }>
 
@@ -176,8 +168,6 @@ export function createReactiveTimelineProjection(input: {
   queuedCompactionIDs?: Accessor<readonly string[]>
   /** Summarize each finished turn's changed files after it. */
   turnDiffs?: Accessor<boolean>
-  /** The server's `full_codemode` flag: without it, a script's changes neither show nor count. */
-  scriptDiffs?: Accessor<boolean>
   /** Auto-rotate answers a free limit itself, so its error row is hidden while it is on. */
   hideFreeLimit?: Accessor<boolean>
   /** True while a free limit is being answered, so the in-chat row can say so. */
@@ -194,9 +184,12 @@ export function createReactiveTimelineProjection(input: {
   // Row structure depends on the empty/non-empty boundary, not each text delta.
   // Keep the original content objects so row renderers still read live text.
   const textParts = mapArray(
-    messageParts(input.sessionMessages, (message) =>
-      message.type === "assistant" ? message.content.filter((content) => content.type !== "tool") : [],
-    ),
+    () =>
+      input
+        .sessionMessages()
+        .flatMap((message) =>
+          message.type === "assistant" ? message.content.filter((content) => content.type !== "tool") : [],
+        ),
     (content) => {
       // A memo here went stale on every streamed delta, which marked the projection below pending; Solid then
       // re-checked each of its thousands of sources to find nothing changed. A signal set from a computation
@@ -209,7 +202,6 @@ export function createReactiveTimelineProjection(input: {
   )
 
   const textVisible = createMemo(() => new Map<Content, Accessor<boolean>>(textParts()))
-  const factOf = placeFacts(input.sessionMessages, input.scriptDiffs)
 
   const projection = createMemo(() =>
     Timeline.constructSessionMessageRows(
@@ -219,15 +211,14 @@ export function createReactiveTimelineProjection(input: {
       input.pendingInputIDs?.(),
       input.shellToolDefaultOpen?.() ?? false,
       input.editToolDefaultOpen?.() ?? false,
-      (content, showReasoning, detail, placeOf) =>
+      (content, showReasoning, detail) =>
         content.type === "tool"
-          ? renderable(content, showReasoning, detail, placeOf)
+          ? renderable(content, showReasoning, detail)
           : (content.type === "text" || (detail ? detail.thinking.placement !== "hidden" : showReasoning)) &&
             textVisible().get(content)!(),
       input.timelineDetail?.(),
       input.queuedCompactionIDs?.(),
       input.turnDiffs?.(),
-      factOf,
     ),
   )
 
@@ -307,13 +298,7 @@ export namespace Timeline {
     detail?: TimelineDetail,
     queuedCompactionIDs: readonly string[] = [],
     turnDiffs = false,
-    factOf?: PlaceFactOf,
   ) {
-    const placeOf = detail ? placer(detail, "current", factOf) : undefined
-
-    const shows = (content: Content, showReasoning: boolean, detail?: TimelineDetail) =>
-      isRenderable(content, showReasoning, detail, placeOf)
-
     type Turn = {
       id: string
       time: { created: number }
@@ -326,7 +311,6 @@ export namespace Timeline {
     const turnByUserID = new Map<string, Turn>()
     const leading: Notice[] = []
     let current: Turn | undefined
-    let openRun = 0
     // Everything since the last idle marker is one turn, including prompts steered in meanwhile.
     let execution: { opener: string; turn: Turn; files: Set<string> } | undefined
 
@@ -363,7 +347,6 @@ export namespace Timeline {
 
       if (message.type === "idle") {
         appendIdle(message)
-        openRun++
 
         // The summary follows the turn's last prompt, after any failure the marker reports.
         // Sorted like the diff route's git order, so the list keeps its order when the diffs arrive.
@@ -384,19 +367,19 @@ export namespace Timeline {
       const existing = current?.user ? current : undefined
 
       if (existing?.user) {
-        existing.entries.push({ type: "assistant", message, run: openRun })
+        existing.entries.push({ type: "assistant", message })
         current = existing
 
         return
       }
 
       if (current && !current.user && !current.shell) {
-        current.entries.push({ type: "assistant", message, run: openRun })
+        current.entries.push({ type: "assistant", message })
 
         return
       }
 
-      const turn: Turn = { id: message.id, time: message.time, entries: [{ type: "assistant", message, run: openRun }] }
+      const turn: Turn = { id: message.id, time: message.time, entries: [{ type: "assistant", message }] }
       turns.push(turn)
       current = turn
     })
@@ -444,21 +427,18 @@ export namespace Timeline {
     const commentary = new Set(
       detail && detail.commentary.placement !== "separate"
         ? turns.flatMap((turn) =>
-            turnCommentary(
-              turn.entries.filter((entry) => entry.type === "assistant"),
-              openRun,
-              viewTurnPhase(phaseOf(turn)).settled,
-              (content) => shows(content, showReasoning, detail),
+            turnCommentary(turn.entries, viewTurnPhase(phaseOf(turn)).settled, (content) =>
+              isRenderable(content, showReasoning, detail),
             ),
           )
         : [],
     )
 
     const visible = (content: Content, showReasoning: boolean, detail?: TimelineDetail) =>
-      !(placeOf && commentary.has(content) && placeOf(content, true).placement === "hidden") &&
-      shows(content, showReasoning, detail)
+      !(detail?.commentary.placement === "hidden" && commentary.has(content)) &&
+      isRenderable(content, showReasoning, detail)
 
-    const visibleNotice = (message: Notice) => !detail || placeNotice(message, detail, "current") !== "hidden"
+    const visibleNotice = (message: Notice) => !detail || timelineNoticePlacement(message, detail) !== "hidden"
 
     const visibleTurns = detail
       ? turns.filter((turn) => {
@@ -510,8 +490,6 @@ export namespace Timeline {
           visible,
           detail,
           commentary,
-          placeOf,
-          factOf,
         )
       }),
     ]
@@ -548,7 +526,7 @@ export namespace Timeline {
                 message.type === "compaction" ||
                 message.type === "model-switched" ||
                 message.type === "location-switched" ||
-                (message.type === "synthetic" && placeNotice(message, detail, "current") === "separate")
+                (message.type === "synthetic" && timelineNoticePlacement(message, detail) === "separate")
                   ? [message.id]
                   : [],
               ),
@@ -570,8 +548,6 @@ export namespace Timeline {
     isRenderable = renderable,
     detail?: TimelineDetail,
     commentary: ReadonlySet<Content> = new Set(),
-    placeOf = detail ? placer(detail, "current") : undefined,
-    factOf?: PlaceFactOf,
   ) {
     const rows: TimelineRow.TimelineRow[] = []
     const assistantMessages = entries.flatMap((entry) => (entry.type === "assistant" ? [entry.message] : []))
@@ -593,14 +569,13 @@ export namespace Timeline {
     // rendered separately. Notices end a segment so none of those rows cross it.
     const appendAssistantSegment = (messages: SessionMessageAssistant[]) => {
       const refs = messages.flatMap((message, messageIndex) =>
-        contentEntries(message).flatMap((entry) => [
-          ...(isRenderable(entry.content, showReasoning, detail) &&
-          !(thinking?.messageID === message.id && thinking.partID === entry.id)
-            ? [{ messageID: message.id, messageIndex, partID: entry.id, content: entry.content, script: false }]
-            : []),
-          // A script's changes follow it, placed by the Edits setting even where the script itself hides.
-          ...scriptChangeItems(message.id, messageIndex, entry.content, detail, factOf),
-        ]),
+        contentEntries(message)
+          .filter(
+            (entry) =>
+              isRenderable(entry.content, showReasoning, detail) &&
+              !(thinking?.messageID === message.id && thinking.partID === entry.id),
+          )
+          .map((entry) => ({ messageID: message.id, messageIndex, partID: entry.id, content: entry.content })),
       )
 
       const interruptedAt = messages.findIndex((message) => isInterruptedError(message.error))
@@ -609,7 +584,7 @@ export namespace Timeline {
 
       const appendGroups = (items: typeof refs) => {
         let offset = 0
-        groupContent(items, shellToolDefaultOpen, editToolDefaultOpen, commentary, detail, placeOf).forEach((group) => {
+        groupContent(items, shellToolDefaultOpen, editToolDefaultOpen, commentary, detail).forEach((group) => {
           const tool = group.type !== "part" || items[offset]?.content.type !== "text"
           offset += group.type === "part" ? 1 : group.refs.length
           rows.push(
@@ -684,7 +659,7 @@ export namespace Timeline {
 
           return
         case "notice":
-          if (detail && placeNotice(entry.message, detail, "current") === "hidden") return
+          if (detail && timelineNoticePlacement(entry.message, detail) === "hidden") return
           appendAssistantSegment(assistantSegment)
           assistantSegment = []
           rows.push(new TimelineRow.Notice({ userMessageID: turnID, messageID: entry.message.id }))
@@ -815,6 +790,26 @@ function shellFailed(message: SessionMessageShell) {
   return (
     message.status === "timeout" || (message.status === "exited" && message.exit !== undefined && message.exit !== 0)
   )
+}
+
+// Text that a tool call follows in the same turn is commentary; text after the last tool call is the answer.
+// OpenAI Responses models label each message with a phase, which wins over position. A settled turn
+// without an answer keeps its last text, so an interrupted turn still ends with something to read.
+function turnCommentary(entries: Entry[], settled: boolean, visible: (content: Content) => boolean) {
+  const contents = entries.flatMap((entry) => (entry.type === "assistant" ? entry.message.content : []))
+  const lastTool = contents.findLastIndex((content) => content.type === "tool")
+
+  const commentary = contents.filter(
+    (content, index) =>
+      content.type === "text" &&
+      (content.native?.phase === "commentary" || (content.native?.phase !== "final_answer" && index < lastTool)),
+  )
+
+  const texts = contents.filter((content) => content.type === "text" && visible(content))
+
+  if (!settled || texts.some((content) => !commentary.includes(content))) return commentary
+
+  return commentary.filter((content) => content !== texts.at(-1))
 }
 
 function groupMessages(rows: TimelineRow.TimelineRow[], detail: TimelineDetail, separate: ReadonlySet<string>) {
@@ -1006,33 +1001,29 @@ function groupPartKey(ref: PartRef) {
   return `${ref.messageID}:${ref.partID}`
 }
 
-function renderable(
-  content: Content,
-  showReasoning: boolean,
-  detail?: TimelineDetail,
-  placeOf?: (content: Content) => Place,
-) {
+function renderable(content: Content, showReasoning: boolean, detail?: TimelineDetail) {
   if (content.type === "text") return !!content.text.trim()
 
   if (content.type === "reasoning")
     return (detail ? detail.thinking.placement !== "hidden" : showReasoning) && !!content.text.trim()
 
-  if (detail) return (placeOf?.(content) ?? placeContent(content, detail, "current")).placement !== "hidden"
+  if (detail && currentToolFailed(content)) return true
 
   if (content.name === "todowrite") return false
 
   if (content.name === "question") return content.state.status !== "streaming" && content.state.status !== "running"
 
+  if (detail && detail[timelineCategory(content)!].placement === "hidden") return false
+
   return true
 }
 
 function groupContent(
-  items: { messageID: string; partID: string; content: Content; script?: boolean }[],
+  items: { messageID: string; partID: string; content: Content }[],
   shellToolDefaultOpen: boolean,
   editToolDefaultOpen: boolean,
   commentary: ReadonlySet<Content>,
   detail?: TimelineDetail,
-  placeOf?: (content: Content, commentary?: boolean) => Place,
 ): PartGroup[] {
   const groups: PartGroup[] = []
   let adjacent: { type: "context" | "file" | "read"; refs: PartRef[]; tools: boolean } | undefined
@@ -1063,27 +1054,15 @@ function groupContent(
     adjacent = undefined
   }
 
-  const placed =
-    placeOf && detail
-      ? items.map((item) =>
-          item.script ? placeScriptChange(detail) : placeOf(item.content, commentary.has(item.content)),
-        )
-      : undefined
-
-  items.forEach((item, index) => {
-    const group = placed?.[index]?.group
-
-    const type = placed
-      ? group === "context" || group === "read" || group === "file"
-        ? group
-        : undefined
-      : contentGroupType(
-          item.content,
-          shellToolDefaultOpen,
-          editToolDefaultOpen,
-          adjacent?.type === "context" && adjacent.tools,
-          commentary,
-        )
+  items.forEach((item) => {
+    const type = contentGroupType(
+      item.content,
+      shellToolDefaultOpen,
+      editToolDefaultOpen,
+      adjacent?.type === "context" && adjacent.tools,
+      commentary,
+      detail,
+    )
 
     if (type) {
       if (adjacent?.type !== type) flush()
@@ -1106,19 +1085,19 @@ function groupContent(
   return groups
 }
 
-// Without a detail setting, as in pages and embeds, groups follow the older shell and edit toggles.
 function contentGroupType(
   content: Content,
   shellExpanded: boolean,
   editExpanded: boolean,
   hasContextGroup: boolean,
   commentary: ReadonlySet<Content>,
+  detail?: TimelineDetail,
 ) {
-  if (content.type === "tool") return toolGroupType(content, shellExpanded, editExpanded, hasContextGroup)
+  if (content.type === "tool") return toolGroupType(content, shellExpanded, editExpanded, hasContextGroup, detail)
 
   if (content.type === "text") return commentary.has(content) ? "context" : undefined
 
-  return "context"
+  return detail && detail.thinking.placement !== "grouped" ? undefined : "context"
 }
 
 function toolGroupType(
@@ -1126,7 +1105,23 @@ function toolGroupType(
   shellExpanded: boolean,
   editExpanded: boolean,
   hasContextGroup: boolean,
+  detail?: TimelineDetail,
 ) {
+  if (detail) {
+    if (content.name === "question" && !currentToolFailed(content)) return undefined
+    const category = timelineCategory(content)!
+
+    if (detail[category].placement === "grouped") return "context"
+
+    if (currentToolGroupedRead(content)) return "read"
+
+    if (currentToolFailed(content)) return undefined
+
+    if (content.name === "patch" || content.name === "edit" || content.name === "write") return "file"
+
+    return undefined
+  }
+
   if (content.name === "question" || currentToolHasLoadedFiles(content)) return undefined
 
   if (content.state.status === "error") {
@@ -1231,66 +1226,4 @@ function isNotice(message: SessionMessageInfo): message is Notice {
   if (message.type !== "synthetic") return true
 
   return !!message.description?.trim() || timelineNoticeRequired(message)
-}
-
-/**
- * The picked parts of every message, in order. A message is read again only when it changes, so a history page that
- * lands reads its own messages and not the loaded transcript.
- */
-function messageParts<Part>(
-  messages: Accessor<SessionMessageInfo[]>,
-  pick: (message: SessionMessageInfo) => Part[],
-): Accessor<Part[]> {
-  const each = mapArray(messages, (message) => createMemo(() => pick(message)))
-
-  return createMemo(() => each().flatMap((parts) => parts()))
-}
-
-/**
- * Reads what placing each call needs through a signal per call. Streamed input and progress reports change a call many
- * times a second without moving it, and a signal notifies the rows only when what they read of it changes.
- */
-export function placeFacts(
-  messages: Accessor<SessionMessageInfo[]>,
-  /** The server's `full_codemode` flag: without it, a script places no changes. */
-  scriptDiffs: Accessor<boolean> = () => true,
-): PlaceFactOf {
-  const parts = mapArray(
-    messageParts(messages, (message) =>
-      message.type === "assistant" ? message.content.filter((content): content is Tool => content.type === "tool") : [],
-    ),
-    (tool) => {
-      const [fact, setFact] = createSignal(
-        untrack(() => placeFactOf(tool, tool.id, scriptDiffs())),
-        { equals: samePlaceFact },
-      )
-
-      createComputed(() => setFact(placeFactOf(tool, tool.id, scriptDiffs())))
-
-      // The signal only says when the fact changes, one computation after the write that changed it, so the value
-      // comes from the part itself.
-      return [tool, () => (fact(), untrack(() => placeFactOf(tool, tool.id, scriptDiffs())))] as const
-    },
-  )
-
-  const byTool = createMemo(() => new Map<Tool, Accessor<PlaceFact>>(parts()))
-
-  return (tool) => byTool().get(tool)?.() ?? placeFactOf(tool, tool.id, scriptDiffs())
-}
-
-const placeFactKeys = [
-  "name",
-  "tool",
-  "mode",
-  "status",
-  "failed",
-  "stopped",
-  "called",
-  "groupedRead",
-  "background",
-  "changes",
-] as const
-
-function samePlaceFact(previous: PlaceFact, next: PlaceFact) {
-  return placeFactKeys.every((key) => previous[key] === next[key])
 }

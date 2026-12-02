@@ -5,6 +5,7 @@ export default {
   "usage.usage": "استخدام",
   "usage.cost": "تكلفة",
   "usage.view": "عرض استخدام السياق",
+  "systemPrompt.title": "موجّه النظام",
   "rawMessages.title": "الرسائل الخام",
   "export.session": "تصدير الجلسة",
   "stats.session": "جلسة",
@@ -27,5 +28,4 @@ export default {
   "export.success.description": "تم حفظ الجلسة في ⁨{{filename}}⁩",
   "export.failed.title": "فشل تصدير الجلسة",
   "export.failed.description": "حدث خطأ أثناء تصدير الجلسة",
-  "usage.toggle": "تبديل سياق الجلسة",
 }

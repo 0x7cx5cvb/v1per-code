@@ -188,7 +188,7 @@ describe("Config.Entry", () => {
   })
 })
 
-test("wildcard switches are reserved flag names", () => {
+test("no flag is named after the everything-on switches", () => {
   expect(ConfigFlag.registry).not.toHaveProperty("all_flags")
   expect(ConfigFlag.registry).not.toHaveProperty(ConfigFlag.wildcard)
 })

@@ -1,12 +1,8 @@
 export default {
-  active: "Following goal",
+  title: "Goal",
   paused: "Goal paused",
-  reached: "Goal reached",
-  statusActive: "Active",
-  statusPaused: "Paused",
-  statusFinished: "Finished",
+  met: "Goal met",
   pause: "Pause",
   resume: "Resume",
   clear: "Clear",
-  dismiss: "Dismiss",
 }

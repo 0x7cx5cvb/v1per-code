@@ -14,7 +14,6 @@ import { useServerSDK } from "@/runtime/server/client"
 import { useTabs } from "@/shell/tabs/tabs"
 import { displayName } from "@opencode/ui/project-avatar"
 import { projectForSession } from "@/shell/layout/helpers"
-import { mergeRootSessionIndex } from "@/runtime/server/session-index"
 import { usePluginHost } from "@/runtime/plugin/host"
 import { usePluginAttachment } from "@/runtime/plugin/host-apis"
 import { looksLikeSessionID } from "@/session/search"
@@ -197,7 +196,6 @@ export function createCommandPaletteModel(props: { filesOnly?: () => boolean; on
   const sessions = createServerSessionEntries({
     server: ServerConnection.key(serverSDK.server),
     known: createKnownServerSessions(() => serverCtx),
-    apply: serverCtx.data.session.apply,
     projects: serverCtx.projects.list,
     load: (search, signal) =>
       serverSDK.api.session.list({ parentID: null, search, archived: false, limit: 50 }, { signal }),
@@ -270,12 +268,9 @@ export function createCommandPaletteCommandEntry(option: CommandOption, category
 
 export function createServerSessionEntries(props: {
   server: ServerConnection.Key
-  /** Typed searches also match archived sessions, marked `archived` so their rows dim. Recent rows never list them. */
-  includeArchived?: boolean
-  /** Exact filter, for a dialog dedicated to one side: only archived sessions when true, only active ones when false. */
   archived?: boolean
   known?: () => SessionInfo[]
-  /** Hides sessions deleted since they were loaded and adds a pending send's bump. */
+  /** Hides sessions deleted since they were loaded. */
   apply?: (sessions: SessionInfo[]) => SessionInfo[]
   projects: () => Project[]
   load: (search: string, signal: AbortSignal) => Promise<{ data: SessionInfo[] }>
@@ -297,12 +292,17 @@ export function createServerSessionEntries(props: {
     }
   >()
 
-  // The server's list carries each step's `time.updated` bump. Like Home, keep the cached time until a run ends.
-  // Sort after `apply` so a pending send's bump decides which sessions make the recent group.
+  // Let the newest metadata win duplicates before ranking the merged sessions newest-first.
   const known = createMemo(() => {
-    const merged = mergeRootSessionIndex(props.known?.() ?? [], sourceState().loaded)
+    const merged = [
+      ...new Map(
+        [...(props.known?.() ?? []), ...sourceState().loaded]
+          .toSorted((a, b) => a.time.updated - b.time.updated)
+          .map((session) => [session.id, session] as const),
+      ).values(),
+    ].toSorted((a, b) => b.time.updated - a.time.updated)
 
-    return (props.apply?.(merged) ?? merged).toSorted((a, b) => b.time.updated - a.time.updated)
+    return props.apply?.(merged) ?? merged
   })
 
   const dispatch = (event: SessionSourceEvent) =>
@@ -385,8 +385,7 @@ export function createServerSessionEntries(props: {
     const category = search ? props.category() : props.recentCategory()
 
     return sessions.flatMap((session) => {
-      if (props.archived !== undefined ? !!session.time.archived !== props.archived : session.time.archived && !(search && props.includeArchived))
-        return []
+      if (!!session.time.archived !== !!props.archived) return []
 
       const project = projectForSession(session, projects)
 
@@ -401,7 +400,6 @@ export function createServerSessionEntries(props: {
           sessionID: session.id,
           server: props.server,
           project,
-          archived: session.time.archived,
           updated: session.time.updated,
         },
       ]
@@ -435,13 +433,7 @@ export function createServerSessionEntries(props: {
     items(text: string) {
       const search = text.trim()
 
-      if (!search)
-        return entries(
-          known()
-            .filter((session) => !session.time.archived)
-            .slice(0, props.recentLimit ?? ENTRY_LIMIT),
-          search,
-        )
+      if (!search) return entries(known().slice(0, props.recentLimit ?? ENTRY_LIMIT), search)
 
       // The server matches titles, so narrow the loaded sessions before building entries for them. Building an entry
       // per known session on every keystroke is what made search slow once the loaded index grew.
@@ -463,7 +455,6 @@ export function createKnownServerSessions(context: Accessor<ServerCtx | undefine
 
     if (!server) return []
 
-    // Raw records: `apply` adds the send bump after the merge, so a projected time never reaches it as a server time.
-    return server.data.session.known().filter((session) => !session.parentID && !session.time.archived)
+    return server.data.session.list().filter((session) => !session.parentID && !session.time.archived)
   }
 }

@@ -21,7 +21,7 @@ const TEXT_FIELD = [
 ].join(", ")
 
 export interface DialogProps extends ParentProps {
-  size?: "normal" | "tall" | "large" | "wide" | "x-large"
+  size?: "normal" | "large" | "wide" | "x-large"
   variant?: "default" | "settings"
   class?: ComponentProps<"div">["class"]
   containerClass?: ComponentProps<"div">["class"]
@@ -133,7 +133,6 @@ export function Dialog(props: DialogProps) {
       <div data-slot="dialog-container" class={local.containerClass}>
         <Content
           data-slot="dialog-content"
-          data-focus-scope
           onCloseAutoFocus={local.onCloseAutoFocus}
           onPointerDownOutside={(event) => {
             if (local.preventBackdropDismiss) event.preventDefault()

@@ -1,10 +1,9 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 import type { OpenCodeEvent, SessionMessageInfo, WorktreeDirectory } from "@opencode/client/promise"
 import { timelinePresets } from "@opencode/session-ui/timeline/detail"
-import { draftHref, expectPath, holdRoute, NO_PROVIDER, project, provider, seed, sessionHref, T0 } from "../utils/app"
+import { draftHref, expectPath, NO_PROVIDER, project, provider, seed, sessionHref, T0 } from "../utils/app"
 import { mockOpenCodeServer } from "../utils/mock-server"
 import {
-  newSessionBaseBranch,
   newSessionLocation,
   newSessionWorktree,
   openDraft,
@@ -32,31 +31,6 @@ const headers = { "access-control-allow-origin": "*" }
 const editor = (page: Page) => page.locator('[data-component="composer-editor"]')
 
 const submit = (page: Page) => page.locator('[data-action="composer-submit"]')
-
-test("new-session project picker and provider tip show keyboard focus", async ({ page }) => {
-  await openDraft(page, { name: "DraftFocus", provider: NO_PROVIDER })
-
-  const projectPicker = newSessionLocation(page)
-
-  const tip = page.locator('[data-component="new-session-tip"]')
-
-  const connect = tip.getByRole("button", { name: /Connect to 75\+ providers/ })
-
-  const dismiss = tip.getByRole("button", { name: "Dismiss", exact: true })
-
-  await newSessionWorktree(page).press("Shift+Tab")
-  await expect(projectPicker).toBeFocused()
-  await expect(projectPicker).toHaveCSS("outline-style", "solid")
-  await expect(projectPicker).not.toHaveCSS("transition-property", /\b(all|outline)\b/)
-
-  await expect(connect).toBeVisible()
-  await dismiss.press("Shift+Tab")
-  await expect(connect).toBeFocused()
-  await expect(connect).toHaveCSS("outline-style", "solid")
-  await page.keyboard.press("Tab")
-  await expect(dismiss).toBeFocused()
-  await expect(dismiss).toHaveCSS("outline-style", "solid")
-})
 
 const tabLink = (page: Page, sessionID: string) =>
   page.locator(`[data-titlebar-tab-link][href="${sessionHref(sessionID)}"]`)
@@ -90,46 +64,27 @@ test("the location shortcuts choose worktrees from every state and keep cycling"
 
   const view = await openDraft(page, {
     name: "LocationShortcut",
-    vcs: (directory) => ({ current: directory === existing ? undefined : "dev", default: "main" }),
     worktrees: () => [{ directory: "C:/OpenCode/LocationShortcut" }, { directory: existing, strategy: "git" }],
   })
 
   const modifier = await page.evaluate(() => (/Mac/i.test(navigator.platform) ? "Meta" : "Control"))
-
-  const cycle = `${modifier}+Alt+KeyL`
-
-  const worktree = newSessionWorktree(page)
-
-  const base = newSessionBaseBranch(page)
 
   const path = page.locator('[data-slot="new-session-location-path"]')
 
   const search = page.getByRole("combobox", { name: "Search worktrees", exact: true })
 
   await expect(path).toHaveText(view.directory)
-  await expect(worktree).toHaveText("dev")
-  await view.editor.press(cycle)
-  await expect(base).toHaveText("from dev")
-  await expect(worktree).toHaveCount(0)
-  await expect(page.locator('[data-component="new-session"]').getByText("New worktree", { exact: true })).toHaveCount(0)
-  await expect(path).toHaveCount(0)
-  await view.editor.press(cycle)
-  await expect(worktree).toHaveText("dev")
-  await expect(base).toHaveCount(0)
-  await expect(path).toHaveText(view.directory)
-
   await view.editor.press(`${modifier}+Alt+KeyO`)
   await expect(search).toBeFocused()
   await page.getByRole("option", { name: /^quiet-river / }).click()
   await expect(view.editor).toBeFocused()
   await expect(path).toHaveText(existing)
-  await expect(worktree).toHaveText("No branch")
+  await expect(page.locator('[data-slot="new-session-location-icon"]')).toHaveCount(0)
   await view.editor.press(`${modifier}+Alt+KeyO`)
   await expect(search).toBeFocused()
-  await page.getByRole("option", { name: /LocationShortcut dev C:\/OpenCode\/LocationShortcut$/ }).click()
-  await expect(view.editor).toBeFocused()
-  await view.editor.press(cycle)
-  await expect(base).toHaveText("from dev")
+  await page.getByRole("option", { name: /LocationShortcut C:\/OpenCode\/LocationShortcut$/ }).click()
+  await view.editor.press(`${modifier}+Alt+KeyL`)
+  await expect(newSessionWorktree(page)).toContainText("New worktree")
   await view.editor.press(`${modifier}+Alt+KeyO`)
   await expect(search).toBeFocused()
   await page.getByRole("option", { name: /^quiet-river / }).click()
@@ -137,7 +92,7 @@ test("the location shortcuts choose worktrees from every state and keep cycling"
   await expect(view.editor).toBeFocused()
 })
 
-test("the main checkout shows its branch and is targeted when the draft opened in a worktree", async ({ page }) => {
+test("Local shows and targets the main checkout when the draft opened in a worktree", async ({ page }) => {
   const root = "C:/OpenCode/LocalFromWorktree"
 
   const worktree = `${root}/.worktrees/quiet-river`
@@ -158,39 +113,12 @@ test("the main checkout shows its branch and is targeted when the draft opened i
 
   const screen = page.locator('[data-component="new-session"]')
 
-  await expect(newSessionWorktree(page)).toHaveText("checkout-branch")
-  await expect(screen.getByText("checkout-branch", { exact: true })).toHaveCount(1)
+  await expect(newSessionWorktree(page)).toHaveText("Local")
+  await expect(screen.getByText("checkout-branch", { exact: true })).toBeVisible()
   await expect(screen.getByText("worktree-branch", { exact: true })).toHaveCount(0)
   await view.editor.fill("Run in the main checkout")
   await submit(page).click()
   await expect.poll(() => created).toEqual([{ directory: root }])
-})
-
-test("the main checkout trigger holds a placeholder while its branch loads, then reads No branch without one", async ({
-  page,
-}) => {
-  const vcs = Promise.withResolvers<Awaited<ReturnType<typeof holdRoute>>>()
-
-  await openDraft(page, {
-    name: "DetachedCheckout",
-    vcs: { default: "main" },
-    beforeOpen: async () => {
-      vcs.resolve(await holdRoute(page, /\/api\/vcs\?/))
-    },
-  })
-
-  const held = await vcs.promise
-  const trigger = newSessionWorktree(page)
-
-  await held.arrived
-  await expect(trigger).toHaveAttribute("aria-busy", "true")
-  await expect(trigger).toHaveAccessibleName("Choose worktree")
-  held.release()
-  await expect(trigger).toHaveAttribute("aria-busy", "false")
-  await expect(trigger).toHaveText("No branch")
-  await expect(trigger).toHaveAccessibleName("No branch")
-  await trigger.click()
-  await expect(page.getByRole("combobox", { name: "Search worktrees", exact: true })).toBeFocused()
 })
 
 for (const binding of ["custom", "none"]) {
@@ -226,23 +154,20 @@ for (const binding of ["custom", "none"]) {
     if (binding === "none") {
       await view.editor.press(`${modifier}+Alt+o`)
       await expect(page.getByRole("dialog")).toHaveCount(0)
-      await expect(newSessionWorktree(page)).toHaveText("main")
+      await expect(newSessionWorktree(page)).toHaveText("Local")
 
       return
     }
 
     await view.editor.press(`${modifier}+Alt+k`)
-    await expect(newSessionBaseBranch(page)).toHaveText("from main")
-    await newSessionBaseBranch(page).hover()
-    await expect(tooltip).toContainText("Choose worktree")
-    await expect(keys).toHaveText([/X$/, /B$/])
+    await expect(newSessionWorktree(page)).toContainText("New worktree")
     await view.editor.press(`${modifier}+Alt+x`)
     const search = page.getByRole("combobox", { name: "Search worktrees", exact: true })
 
     await expect(search).toBeFocused()
     await search.press("Escape")
     await expect(page.getByRole("dialog")).toHaveCount(0)
-    await expect(newSessionBaseBranch(page)).toHaveText("from main")
+    await expect(newSessionWorktree(page)).toContainText("New worktree")
     await expect(view.editor).toBeFocused()
     await view.editor.press(`${modifier}+Alt+p`)
     await expect(page.getByRole("combobox", { name: "Search projects", exact: true })).toBeFocused()
@@ -259,8 +184,6 @@ test("the worktree picker shortcut is disabled for non-Git projects", async ({ p
   await expect(page.getByRole("dialog")).toHaveCount(0)
   await view.editor.fill("Keep working locally")
   await expect(view.editor).toHaveText("Keep working locally")
-  await newSessionLocation(page).click()
-  await expect(page.getByRole("combobox", { name: "Search projects", exact: true })).toBeFocused()
 })
 
 test("picker scrollbars overlay full-width rows and support dragging", async ({ page }) => {
@@ -352,14 +275,21 @@ for (const row of [
   })
 }
 
-test("a new worktree uses the base branch chosen in the draft", async ({ page }) => {
+test("the combined location picker shows checkout branches and chooses the base for a new worktree", async ({
+  page,
+}) => {
   const listed = Promise.withResolvers<string[]>()
-
   const searches: { directory: string; search?: string; limit?: number }[] = []
+  const existing = "C:/OpenCode/BranchContext/.worktrees/stellar-orchid"
 
   const view = await openWorktreeDraft(page, {
     name: "BranchContext",
-    vcs: { current: "timeline-quotes", default: "main" },
+    project: { name: "Custom project" },
+    vcs: (directory) => ({
+      current: directory === existing ? "model-picker-dialog" : "timeline-quotes",
+      default: "main",
+    }),
+    worktrees: () => [{ directory: "C:/OpenCode/BranchContext" }, { directory: existing, strategy: "git" }],
     branches: (input) => {
       searches.push(input)
 
@@ -367,16 +297,15 @@ test("a new worktree uses the base branch chosen in the draft", async ({ page })
     },
   })
 
-  const base = newSessionBaseBranch(page)
-
-  const search = page.getByRole("combobox", { name: "Search branches", exact: true })
-
-  await expect(base).toHaveText("from timeline-quotes")
+  const screen = page.locator('[data-component="new-session"]')
+  const base = screen.getByRole("button", { name: "from timeline-quotes", exact: true })
+  await expect(base).toBeVisible()
   await expect.poll(() => searches).toEqual([{ directory: view.directory, search: "", limit: 50 }])
-  await base.press("Enter")
-  await expect(base).toHaveAttribute("aria-expanded", "true")
+  await base.click()
+  const search = page.getByRole("combobox", { name: "Search branches", exact: true })
   await expect(search).toHaveCount(0)
-  listed.resolve(["timeline-quotes", "release/base"])
+  await expect(newSessionLocation(page)).toBeVisible()
+  listed.resolve(["timeline-quotes", "release/base", "origin/dev"])
   await expect(search).toBeFocused()
   await expect(search).toHaveAttribute("aria-busy", "false")
   await expect(page.getByRole("option", { name: "release/base", exact: true })).toBeVisible()
@@ -384,88 +313,100 @@ test("a new worktree uses the base branch chosen in the draft", async ({ page })
   await expect(search).toHaveAttribute("aria-busy", "false")
   await expect(page.getByRole("option")).toHaveText(["release/base"])
   await page.getByRole("option", { name: "release/base", exact: true }).click()
-  await expect(base).toHaveText("from release/base")
+  const selected = screen.getByRole("button", { name: "from release/base", exact: true })
+  await expect(selected).toBeVisible()
   await expect(view.editor).toBeFocused()
   expect(searches).toEqual([
     { directory: view.directory, search: "", limit: 50 },
     { directory: view.directory, search: "release", limit: 50 },
   ])
 
-  await page.setViewportSize({ width: 390, height: 844 })
-  await expect(newSessionLocation(page)).toBeInViewport({ ratio: 1 })
-  await expect(base).toBeInViewport({ ratio: 1 })
-
-  // Confirming the current destination keeps the chosen base.
-  await newSessionLocation(page).click()
-  const projects = page.getByRole("combobox", { name: "Search projects", exact: true })
-  await expect(projects).toBeFocused()
-  await expect(page.getByRole("option", { selected: true })).toContainText("BranchContext")
-  await projects.press("ArrowRight")
-  await page.getByRole("option", { name: /^New worktree/, selected: true }).click()
-  await expect(base).toHaveText("from release/base")
+  await selected.click()
+  await expect(search).toBeFocused()
+  await expect(search).toHaveValue("")
+  await expect(page.getByRole("option")).toHaveCount(3)
+  // Reopening revalidates the branch list.
+  expect(searches).toHaveLength(3)
+  await page.getByRole("option", { name: "release/base", exact: true }).click()
   await expect(view.editor).toBeFocused()
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect
+    .poll(async () => {
+      const location = await newSessionLocation(page).boundingBox()
+      const branch = await selected.boundingBox()
+
+      return !!location && !!branch && branch.y >= location.y + location.height
+    })
+    .toBe(true)
+
+  const select = async (name: RegExp) => {
+    await newSessionLocation(page).click()
+    await page.getByRole("combobox", { name: "Search projects", exact: true }).press("ArrowRight")
+    await page.getByRole("option", { name }).click()
+    await expect(view.editor).toBeFocused()
+  }
+
+  await select(/^stellar-orchid /)
+  await expect(screen.getByText("model-picker-dialog", { exact: true })).toBeVisible()
+  await expect(screen.getByRole("button", { name: /from / })).toHaveCount(0)
+  await newSessionLocation(page).click()
+  await page.getByRole("combobox", { name: "Search projects", exact: true }).press("ArrowRight")
+  await page.getByRole("combobox", { name: "Search worktrees", exact: true }).fill("Custom project")
+  await expect(page.getByRole("option")).toHaveCount(1)
+  await page.getByRole("option", { name: /Custom project C:\/OpenCode\/BranchContext/ }).click()
+  await expect(view.editor).toBeFocused()
+  await expect(screen.getByRole("button", { name: "Local", exact: true })).toBeVisible()
+  // The local checkout's branch is context, not a control: the app cannot switch it.
+  await expect(screen.getByText("timeline-quotes", { exact: true })).toBeVisible()
+  await expect(screen.getByRole("button", { name: "timeline-quotes", exact: true })).toHaveCount(0)
+  await expect(screen.getByRole("button", { name: /from / })).toHaveCount(0)
+  await select(/^New worktree/)
+  await expect(base).toBeVisible()
+  await base.click()
+  await expect(search).toBeFocused()
+  await page.getByRole("option", { name: "origin/dev", exact: true }).click()
+  await expect(screen.getByRole("button", { name: "from origin/dev", exact: true })).toBeVisible()
   await view.editor.fill("Use the selected base")
   await submit(page).click()
   await expect
     .poll(() => view.worktreeRequests.map((request) => request.body))
-    .toEqual([expect.objectContaining({ from: view.directory, branch: "release/base" })])
-  view.worktree.resolve({ status: 200, json: { directory: `${view.directory}/.worktrees/stellar-orchid` } })
+    .toEqual([expect.objectContaining({ from: view.directory, branch: "origin/dev" })])
+  view.worktree.resolve({ status: 200, json: { directory: existing } })
   await expect
     .poll(() => view.prompts)
     .toEqual([expect.objectContaining({ body: expect.objectContaining({ text: "Use the selected base" }) })])
 })
 
-test("the checkout branch opens the current project's worktree step", async ({ page }) => {
+test("the worktree trigger opens the current project's worktree step", async ({ page }) => {
   const existing = "C:/OpenCode/BranchWorktrees/.worktrees/quiet-river"
 
   const view = await openDraft(page, {
     name: "BranchWorktrees",
-    project: { name: "Custom project" },
     vcs: (directory) => ({ current: directory === existing ? "quiet-river-branch" : "dev", default: "main" }),
     worktrees: () => [{ directory: "C:/OpenCode/BranchWorktrees" }, { directory: existing, strategy: "git" }],
   })
 
   const screen = page.locator('[data-component="new-session"]')
-
+  // The app cannot switch the checkout branch, so the local checkout names the mode instead of "dev".
   const local = newSessionWorktree(page)
-
   const dialog = page.getByRole("dialog")
-
   const search = dialog.getByRole("combobox", { name: "Search worktrees", exact: true })
-
   const options = dialog.getByRole("option")
-
-  const selected = dialog.getByRole("option", { selected: true })
-
-  const main = /Custom project dev C:\/OpenCode\/BranchWorktrees$/
-
-  const create = dialog.getByRole("option", { name: /^New worktree/ })
-
   const back = dialog.getByRole("button", { name: "Back to projects", exact: true })
 
-  await expect(local).toHaveText("dev")
   await local.click()
   await expect(search).toBeFocused()
-  await expect(dialog.getByRole("group", { name: "Run session in", exact: true })).toBeVisible()
-  await expect(options.locator(".command-palette-title")).toHaveText(["Custom project", "New worktree", "quiet-river"])
-  await search.press("ArrowDown")
-  await expect(create).toHaveAttribute("data-active")
-  await expect(selected).toHaveAccessibleName(main)
-  // "Run session in" is the list's heading, not a Tab stop, and neither are the rows the search field names.
-  await search.press("Tab")
-  await expect(dialog.getByText("Run session in", { exact: true })).not.toBeFocused()
-  await expect(dialog.locator('[role="option"]:focus')).toHaveCount(0)
-  // The back arrow in the search field is, and it shows the ring.
-  await search.focus()
-  await search.press("Shift+Tab")
-  await expect(back).toBeFocused()
-  await expect(back).toHaveCSS("outline-style", "solid")
+  await expect(back).toHaveText("Run session in")
+  await expect(options.locator(".command-palette-title")).toHaveText(["BranchWorktrees", "New worktree", "quiet-river"])
+  await expect(options.nth(0)).toHaveAttribute("aria-selected", "true")
 
   // Stepping back lands on the projects step with the drilled project active, as after drilling in with →.
-  await back.click()
+  await search.press("Backspace")
   const projects = dialog.getByRole("combobox", { name: "Search projects", exact: true })
   await expect(projects).toBeFocused()
-  await expect(selected).toContainText("Custom project")
+  await expect(back).toHaveCount(0)
+  await expect(options.filter({ hasText: "BranchWorktrees" })).toHaveAttribute("aria-selected", "true")
   await projects.press("ArrowRight")
   await expect(search).toBeFocused()
   await search.press("Escape")
@@ -475,34 +416,35 @@ test("the checkout branch opens the current project's worktree step", async ({ p
   await expect(view.editor).toBeFocused()
 
   // A directly opened worktree picker closes on Escape without showing projects first.
-  await local.press("Enter")
+  await local.focus()
+  await page.keyboard.press("Enter")
   await expect(search).toBeFocused()
   await search.press("Escape")
   await expect(dialog).toHaveCount(0)
   await expect(view.editor).toBeFocused()
 
-  await view.editor.fill("Keep this draft on the main checkout")
+  // Drilling in from the project picker still makes Escape step back.
+  await newSessionLocation(page).click()
+  await expect(projects).toBeFocused()
+  await projects.press("ArrowRight")
+  await expect(search).toBeFocused()
+  await search.press("Escape")
+  await expect(projects).toBeFocused()
+  await projects.press("Escape")
+  await expect(dialog).toHaveCount(0)
+
   await local.click()
   await options.filter({ hasText: "quiet-river" }).click()
   await expect(dialog).toHaveCount(0)
-  await expect(local).toHaveText("quiet-river-branch")
-  await expect(screen.getByText("quiet-river", { exact: true })).toHaveCount(0)
-  await expect(screen.locator('[data-slot="new-session-location-path"]')).toHaveText(existing)
-  await local.click()
-  await expect(selected).toHaveAccessibleName(/^quiet-river /)
-  await search.fill("Custom project")
-  await expect(options).toHaveCount(1)
-  await dialog.getByRole("option", { name: main }).click()
-  await expect(local).toHaveText("dev")
-  await expect(screen.locator('[data-slot="new-session-location-path"]')).toHaveText(view.directory)
+  await expect(newSessionWorktree(page)).toContainText("quiet-river")
+  await expect(screen.getByText("quiet-river-branch", { exact: true })).toBeVisible()
   await expect(view.editor).toBeFocused()
-  await expect(view.editor).toHaveText("Keep this draft on the main checkout")
 })
 
-test("the branch shortcut chooses a base branch and stays inactive on the main checkout", async ({ page }) => {
+test("the branch shortcut chooses a base branch and stays inactive on Local", async ({ page }) => {
   const view = await openWorktreeDraft(page, {
     name: "BranchShortcut",
-    vcs: { default: "dev" },
+    vcs: () => ({ current: "dev", default: "dev" }),
     branches: () => ["dev", "release/base"],
   })
 
@@ -510,21 +452,20 @@ test("the branch shortcut chooses a base branch and stays inactive on the main c
 
   const shortcut = `${modifier}+Alt+KeyB`
 
-  const base = newSessionBaseBranch(page)
+  const base = page.getByRole("button", { name: "from dev", exact: true })
 
   const search = page.getByRole("combobox", { name: "Search branches", exact: true })
 
-  await expect(base).toHaveAccessibleName("Choose base branch")
   await base.hover()
-  await expect(page.getByRole("tooltip")).toContainText(/Choose worktree.*Choose base branch/)
-  await expect(page.getByRole("tooltip").locator('[data-component="keybind-v2"]')).toHaveText([/O$/, /B$/])
+  await expect(page.getByRole("tooltip")).toContainText("Choose base branch")
+  await expect(page.getByRole("tooltip").locator('[data-component="keybind-v2"]')).toContainText("B")
   await expect(view.editor).toBeFocused()
   await view.editor.press(shortcut)
   await expect(search).toBeFocused()
   await search.fill("release/base")
   await expect(page.getByRole("option")).toHaveText(["release/base"])
   await search.press("Enter")
-  await expect(base).toHaveText("from release/base")
+  await expect(page.getByRole("button", { name: "from release/base", exact: true })).toBeVisible()
   await expect(view.editor).toBeFocused()
 
   await view.editor.press(shortcut)
@@ -533,9 +474,8 @@ test("the branch shortcut chooses a base branch and stays inactive on the main c
   await expect(search).toHaveCount(0)
   await expect(view.editor).toBeFocused()
 
-  await base.click()
-  await page.getByRole("option", { name: "Use main checkout", exact: true }).click()
-  await expect(newSessionWorktree(page)).toHaveText("No branch")
+  await view.editor.press(`${modifier}+Alt+KeyL`)
+  await expect(newSessionWorktree(page)).toHaveText("Local")
   await view.editor.press(shortcut)
   await expect(search).toHaveCount(0)
   await expect(view.editor).toBeFocused()
@@ -546,11 +486,11 @@ test("a pending branch picker can be dismissed before its results arrive", async
 
   const view = await openWorktreeDraft(page, {
     name: "BranchDismiss",
+    vcs: () => ({ current: "dev", default: "dev" }),
     branches: () => listed.promise,
   })
 
-  const base = newSessionBaseBranch(page)
-
+  const base = page.getByRole("button", { name: "from dev", exact: true })
   const search = page.getByRole("combobox", { name: "Search branches", exact: true })
   await base.click()
   await expect(base).toHaveAttribute("aria-expanded", "true")
@@ -563,12 +503,12 @@ test("a pending branch picker can be dismissed before its results arrive", async
   await base.click()
   await base.click()
   await expect(base).toHaveAttribute("aria-expanded", "false")
-  listed.resolve(["main", "origin/dev"])
+  listed.resolve(["dev", "origin/dev"])
   await expect(base).toHaveAttribute("aria-busy", "false")
   await expect(search).toHaveCount(0)
   await base.click()
   await expect(search).toBeFocused()
-  await expect(page.getByRole("option")).toHaveText([/^Use main checkout/, "main", "origin/dev"])
+  await expect(page.getByRole("option")).toHaveText(["dev", "origin/dev"])
 })
 
 test("reopening the branch picker shows branches created since it last opened", async ({ page }) => {
@@ -576,17 +516,18 @@ test("reopening the branch picker shows branches created since it last opened", 
 
   await openWorktreeDraft(page, {
     name: "BranchRefresh",
-    branches: () => (created ? ["main", "feature/new"] : ["main"]),
+    vcs: () => ({ current: "dev", default: "dev" }),
+    branches: () => (created ? ["dev", "feature/new"] : ["dev"]),
   })
 
-  const base = newSessionBaseBranch(page)
+  const base = page.getByRole("button", { name: "from dev", exact: true })
   await base.click()
-  await expect(page.getByRole("option")).toHaveText([/^Use main checkout/, "main"])
-  await base.click()
-  await expect(page.getByRole("combobox", { name: "Search branches", exact: true })).toHaveCount(0)
+  await expect(page.getByRole("option")).toHaveText(["dev"])
   created = true
   await base.click()
-  await expect(page.getByRole("option")).toHaveText([/^Use main checkout/, "main", "feature/new"])
+  await expect(page.getByRole("combobox", { name: "Search branches", exact: true })).toHaveCount(0)
+  await base.click()
+  await expect(page.getByRole("option")).toHaveText(["dev", "feature/new"])
 })
 
 test("branch search keeps results on screen while a query is pending", async ({ page }) => {
@@ -594,12 +535,12 @@ test("branch search keeps results on screen while a query is pending", async ({ 
 
   await openWorktreeDraft(page, {
     name: "BranchPending",
-    branches: (input) => (input.search ? held.promise : ["release/base", "release/next", "timeline-quotes"]),
+    vcs: () => ({ current: "dev", default: "dev" }),
+    branches: (input) => (input.search ? held.promise : ["dev", "release/base", "release/next", "timeline-quotes"]),
   })
 
-  await newSessionBaseBranch(page).click()
+  await page.getByRole("button", { name: "from dev", exact: true }).click()
   const search = page.getByRole("combobox", { name: "Search branches", exact: true })
-
   const options = page.getByRole("option")
   await expect(options).toHaveCount(4)
   // Record any moment the list renders without rows, however brief.
@@ -619,7 +560,8 @@ test("branch search keeps results on screen while a query is pending", async ({ 
   await expect(search).toHaveAttribute("aria-busy", "true")
   await expect(options).toHaveText(["release/base", "release/next"])
   await expect(next).toHaveAttribute("aria-selected", "true")
-  await search.fill("")
+  await search.press("ControlOrMeta+a")
+  await search.press("Backspace")
   await expect(options).toHaveCount(4)
   await search.pressSequentially("quotes")
   await expect(options).toHaveText(["timeline-quotes"])
@@ -635,11 +577,12 @@ test("branch search keeps results on screen while a query is pending", async ({ 
 test("the empty branch search state is as tall as a single result", async ({ page }) => {
   await openWorktreeDraft(page, {
     name: "BranchEmptyHeight",
-    branches: () => [],
+    vcs: () => ({ current: "dev", default: "dev" }),
+    branches: () => ["dev"],
   })
 
-  await newSessionBaseBranch(page).click()
-  await expect(page.getByRole("option")).toHaveText([/^Use main checkout/])
+  await page.getByRole("button", { name: "from dev", exact: true }).click()
+  await expect(page.getByRole("option")).toHaveCount(1)
   const panel = page.getByRole("dialog")
   // Measured on open, before any search animates the panel.
   const single = await panel.evaluate((element) => element.getBoundingClientRect().height)
@@ -651,11 +594,11 @@ test("the empty branch search state is as tall as a single result", async ({ pag
 
 test("backspacing keeps confirmed branch results until the broader search answers", async ({ page }) => {
   const broader = Promise.withResolvers<string[]>()
-
   const closed = ["closed-search-beta", "closed-session-search", "reopen-closed-tab", "recently-closed-projects"]
 
   await openWorktreeDraft(page, {
     name: "BranchBackspace",
+    vcs: () => ({ current: "dev", default: "dev" }),
     branches: (input) => {
       if (input.search === "clo") return broader.promise
 
@@ -665,11 +608,10 @@ test("backspacing keeps confirmed branch results until the broader search answer
     },
   })
 
-  await newSessionBaseBranch(page).click()
+  await page.getByRole("button", { name: "from dev", exact: true }).click()
   const search = page.getByRole("combobox", { name: "Search branches", exact: true })
-
   const options = page.getByRole("option")
-  await expect(options).toHaveCount(7)
+  await expect(options).toHaveCount(6)
   await search.fill("closed")
   await expect(search).toHaveAttribute("aria-busy", "false")
   await expect(options).toHaveText(closed)
@@ -822,7 +764,7 @@ test("a variant picked on a worktree draft stays with the session it starts, eve
   await expect(pending.message.locator('[data-slot="user-message-text"]')).toHaveText(text)
   await expect(variant).toHaveText("high")
   await page.reload()
-  await expect(composer.locator('[data-action="composer-model"]')).toHaveText("Pending ModelFree")
+  await expect(composer.locator('[data-action="composer-model"]')).toHaveText("Pending Model")
   await expect(variant).toHaveText("high")
 })
 
@@ -843,37 +785,18 @@ test("a pending worktree session keeps Session as its mobile title until the gen
   await expect(label).toHaveText("Generated session title")
 })
 
-test("the title and folded message stay stable through worktree creation", async ({ page }) => {
-  const mock = await openWorktreeDraft(page, {
-    ...pendingDraft,
-    seed: { settings: { general: { foldUserMessages: true } } },
-  })
-
-  const wrappedPrompt = `${text} `.repeat(35).trimEnd()
-
-  const [firstHeight, pending] = await Promise.all([
-    page.waitForFunction(() => {
-      const message = document.querySelector('[data-component="session-preparing"] [data-component="user-message"]')
-
-      if (message?.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true })) {
-        return message.getBoundingClientRect().height
-      }
-    }),
-    submitPending(page, mock, wrappedPrompt),
-  ])
-
-  const readMore = pending.message.getByRole("button", { name: "Read more", expanded: false })
-  await expect(readMore).toBeVisible()
+test("the title and message stay stable through worktree creation", async ({ page }) => {
+  const mock = await openWorktreeDraft(page, pendingDraft)
+  const pending = await submitPending(page, mock)
   await draftFollowUp(page)
-  await editor(page).evaluate((element) => getSelection()!.collapse(element, 0))
+  await editor(page).press("ControlOrMeta+Home")
   const title = page.locator("[data-session-title]").getByRole("heading", { level: 1 })
   const before = await title.boundingBox()
   const messageBefore = await pending.message.boundingBox()
-  expect(await firstHeight.jsonValue()).toBe(messageBefore?.height)
 
   // Observe painted frames during the handoff, without using frame counts to wait for readiness.
   const observation = await page.evaluateHandle(() => {
-    const frames: { title: string | null; messageHeight: number | null; spinner: boolean; draft: string | null }[] = []
+    const frames: { title: string | null; message: boolean; spinner: boolean; draft: string | null }[] = []
     let frame = 0
 
     const visible = (element: Element | null) =>
@@ -881,13 +804,10 @@ test("the title and folded message stay stable through worktree creation", async
 
     const sample = () => {
       const title = document.querySelector<HTMLElement>("[data-session-title] h1")
-
-      const message = document.querySelector('[data-component="user-message"]')
-
       const editor = document.querySelector('[data-component="composer-editor"]')
       frames.push({
         title: visible(title) ? title!.textContent : null,
-        messageHeight: visible(message) ? message!.getBoundingClientRect().height : null,
+        message: visible(document.querySelector('[data-component="user-message"]')),
         spinner: visible(
           document.querySelector('[data-titlebar-tab-slot][data-active="true"] [data-component="activity-ring"]'),
         ),
@@ -913,8 +833,7 @@ test("the title and folded message stay stable through worktree creation", async
 
   await expect(title).toHaveText("Created workspace session")
   await expect(pending.shimmer).toHaveCount(0)
-  await expect(pending.message.locator('[data-slot="user-message-fold"]')).toHaveText(wrappedPrompt)
-  await expect(readMore).toBeVisible()
+  await expect(pending.message.locator('[data-slot="user-message-text"]')).toHaveText(text)
   await expect(editor(page)).toHaveText(followUp)
   await expect(editor(page)).toBeFocused()
   // The DOM can reach the final state before the sampler's next frame; wait until a sample has observed it.
@@ -926,7 +845,7 @@ test("the title and folded message stay stable through worktree creation", async
   expect(
     frames.filter(
       (frame) =>
-        frame.messageHeight !== messageBefore?.height ||
+        !frame.message ||
         !frame.spinner ||
         frame.draft !== followUp ||
         !["Session", "Created workspace session"].includes(frame.title ?? ""),
@@ -1016,7 +935,7 @@ for (const row of [
 
     if (row.followUp) return
     await expect(page.getByText("Failed to create worktree", { exact: true })).toBeVisible()
-    await expect(newSessionBaseBranch(page)).toHaveText("from main")
+    await expect(newSessionWorktree(page)).toContainText("New worktree")
     await expect(pending.message).toHaveCount(0)
     await expect(tabLink(page, pending.sessionID)).toHaveCount(0)
     expect(mock.creates).toEqual([])
@@ -1033,7 +952,7 @@ test("retains the draft and reuses the created workspace after session creation 
   await expect(page.getByText("Failed to create session", { exact: true })).toBeVisible()
   await expect(editor(page)).toHaveText(text)
   await expect(submit(page)).toBeEnabled()
-  await expect(page.locator('[data-slot="new-session-location-path"]')).toHaveText(workspace)
+  await expect(newSessionWorktree(page)).toContainText("pending-workspace")
   await expect(pending.shimmer).toHaveCount(0)
   await expect(pending.message).toHaveCount(0)
   expect(mock.creates).toEqual([expect.objectContaining({ id: pending.sessionID, location: { directory: workspace } })])
@@ -1207,7 +1126,7 @@ test("restores the draft after closing and revisiting a pending session that fai
   await expect(page.getByText("Failed to create worktree", { exact: true })).toBeVisible()
   await expect(editor(page)).toHaveText(`${text}\n\n${followUp}`)
   await expect(submit(page)).toBeEnabled()
-  await expect(newSessionBaseBranch(page)).toHaveText("from main")
+  await expect(newSessionWorktree(page)).toContainText("New worktree")
   await expect(page.locator(`[data-titlebar-tab-link][href="${draftHref(draftID)}"]`)).toHaveCount(1)
   await expect(tab).toHaveCount(0)
   await expect(pending.message).toHaveCount(0)
@@ -1285,7 +1204,6 @@ test("the location dialog separates added projects from server projects and tags
     server: apollo,
     directory: remote.worktree,
     project: remote,
-    vcs: { current: "apollo-release", default: "main" },
     projects: () => [remote, entry("proj_apollo_sst", "/home/dax/sst", 3)],
     worktrees: () => [{ directory: remote.worktree }, { directory: "/home/dax/opencode-beta", strategy: "git" }],
     provider: NO_PROVIDER,
@@ -1302,7 +1220,6 @@ test("the location dialog separates added projects from server projects and tags
     usedProjects: { [apollo]: [remote.id] },
   })
   const local = entry("proj_opencode", "C:/work/opencode", 2)
-
   await openDraft(page, {
     name: "opencode",
     hostname: "hailmary",
@@ -1321,10 +1238,7 @@ test("the location dialog separates added projects from server projects and tags
   const rows = options.filter({ has: page.locator(".new-session-location-name") })
   const names = options.locator(".new-session-location-name")
   const paths = options.locator(".command-palette-description")
-  const heading = dialog.getByText("Run session in", { exact: true })
-  const arrow = dialog.locator(".new-session-location-search-back")
-  const leading = dialog.locator("[data-slot='text-input-v2-leading-icon']")
-  const input = dialog.locator("[data-slot='text-input-v2-input']")
+  const back = dialog.getByRole("button", { name: "Back to projects", exact: true })
   // Only the projects added to this client open expanded; other ready-server projects remain discoverable.
   await expect(names).toHaveText(["opencodeapollo", "opencode"])
   await expect(paths).toHaveText(["/home/dax/opencode", "C:/work/opencode"])
@@ -1341,11 +1255,11 @@ test("the location dialog separates added projects from server projects and tags
   // It opens on the first row, not on the draft's current project (the second row).
   await expect(options.nth(0)).toHaveAttribute("aria-selected", "true")
 
-  // The picker shares the palette's full-width search, 32px rows, and single-line titles.
-  await expect(options.nth(0)).toHaveCSS("height", "32px")
+  // The picker shares the palette's full-width search, compact rows, and single-line titles.
+  await expect(options.nth(0)).toHaveCSS("height", "28px")
   await expect(dialog.locator(".palette-menu-search [data-component='text-input-v2']")).toHaveCSS("height", "28px")
   await expect(dialog.locator(".new-session-location-hints")).toHaveCount(0)
-  await expect(dialog.locator("..")).toHaveCSS("width", "680px")
+  await expect(dialog.locator("..")).toHaveCSS("width", "480px")
   await expect(options.nth(0)).toHaveCSS("display", "flex")
   await expect(names.nth(0).locator(".command-palette-title")).toHaveCSS("font-size", "13px")
   await expect(names.nth(0).locator(".command-palette-title")).toHaveCSS("white-space", "nowrap")
@@ -1365,23 +1279,12 @@ test("the location dialog separates added projects from server projects and tags
     })
     .toBeLessThanOrEqual(1)
 
-  await expect(arrow).toHaveCount(0)
-  const leadingBox = await leading.boundingBox()
-  const inputBox = await input.boundingBox()
   await others.click()
   await expect(names).toHaveText(["console", "sstapollo"])
-  await expect(heading).toHaveCount(0)
-  await expect(arrow).toBeVisible()
-  await expect(search).toHaveAttribute("placeholder", "Search other projects")
-  expect(await leading.boundingBox()).toEqual(leadingBox)
-  expect(await input.boundingBox()).toEqual(inputBox)
-  await arrow.click()
-  await expect(names).toHaveText(["opencodeapollo", "opencode"])
-  await expect(search).toBeFocused()
-  await others.click()
-  await expect(names).toHaveText(["console", "sstapollo"])
+  await expect(back).toHaveText("Other projects")
   await search.fill("no-project-matches")
   await expect(options).toHaveCount(0)
+  await expect(back).toBeVisible()
   await search.fill("")
   await expect(names).toHaveText(["console", "sstapollo"])
   await search.press("ArrowLeft")
@@ -1392,6 +1295,9 @@ test("the location dialog separates added projects from server projects and tags
   await search.press("Enter")
   await expect(names).toHaveText(["console", "sstapollo"])
   await search.press("Escape")
+  await expect(names).toHaveText(["opencodeapollo", "opencode"])
+  await others.click()
+  await back.click()
   await expect(names).toHaveText(["opencodeapollo", "opencode"])
 
   await search.fill("apollo")
@@ -1405,13 +1311,8 @@ test("the location dialog separates added projects from server projects and tags
   await page.keyboard.press("ArrowRight")
   // The worktree step has no "Add project".
   await expect(add).toHaveCount(0)
-  await expect(heading).toBeVisible()
-  await expect(arrow).toBeVisible()
+  await expect(back).toHaveText("Run session in")
   await expect(options.nth(0).locator('[data-component="tag"]')).toHaveText("apollo")
-  await expect(dialog.getByRole("option", { selected: true })).toHaveCount(0)
-  await search.fill("apollo-release")
-  await expect(options).toHaveText([/opencode.*apollo-release.*\/home\/dax\/opencode/])
-  await search.fill("")
   await expect(options.locator(".command-palette-title")).toHaveText(["opencode", "New worktree", "opencode-beta"])
   await expect(dialog.getByRole("separator")).toHaveCount(1)
   await search.fill("opencode-beta")
@@ -1424,16 +1325,15 @@ test("the location dialog separates added projects from server projects and tags
   const open = (await page.evaluate(() => navigator.platform.includes("Mac"))) ? "Meta+o" : "Control+o"
   await search.fill("open")
   await page.keyboard.press(open)
-  await expect(heading).toHaveCount(0)
-  await expect(search).toHaveAttribute("placeholder", "Search servers")
+  await expect(back).toHaveText("Servers")
   await expect(search).toHaveValue("")
   await page.keyboard.press("Escape")
-  await expect(heading).toBeVisible()
+  await expect(back).toHaveText("Run session in")
   await expect(search).toHaveValue("open")
   await expect(options.locator(".command-palette-title")).toHaveText(["opencode", "New worktree", "opencode-beta"])
-  await expect(options.nth(0)).toHaveAttribute("data-active")
+  await expect(options.nth(0)).toHaveAttribute("aria-selected", "true")
   await search.fill("")
-  await expect(options.nth(0)).toHaveAttribute("data-active")
+  await expect(options.nth(0)).toHaveAttribute("aria-selected", "true")
   await page.keyboard.press("Backspace")
   await expect(search).toHaveValue("opencode")
   await expect(rows.nth(0)).toHaveAttribute("aria-selected", "true")
@@ -1444,10 +1344,10 @@ test("the location dialog separates added projects from server projects and tags
   await page.keyboard.press("ArrowUp")
   await expect(options.nth(3)).toHaveAttribute("aria-selected", "true")
   await page.keyboard.press(open)
-  await expect(heading).toHaveCount(0)
+  await expect(back).toHaveText("Servers")
   // The server the app runs beside shows its hostname and "This computer" instead of its address.
   await expect(options).toHaveText(["hailmaryThis computer", "apollo"])
-  await search.press("Escape")
+  await back.click()
   await options.filter({ hasText: "Add project" }).click()
   await expect(options).toHaveText(["hailmaryThis computer", "apollo"])
   await options.filter({ hasText: "apollo" }).click()
@@ -1530,7 +1430,7 @@ for (const row of [
     expect((await listed).ok()).toBe(true)
     const composer = page.locator('[data-component="composer"]')
     const send = composer.getByRole("button", { name: "Send", exact: true })
-    await expect(composer.locator('[data-action="composer-model"]')).toHaveText("Accent ModelFree")
+    await expect(composer.locator('[data-action="composer-model"]')).toHaveText("Accent Model")
     await view.editor.fill("Inspect this fixture workspace.")
     await expect(send).toBeEnabled()
     await expectBackground(send, "icon-button-contrast")
@@ -1619,7 +1519,7 @@ async function submitPending(page: Page, mock: Awaited<ReturnType<typeof openWor
   await expect(editor(page)).toBeEditable()
   await expect(submit(page)).toBeDisabled()
   await expect(preparing.locator('[data-component="user-message"]')).toHaveCount(1)
-  await expect(message.getByText(prompt, { exact: true })).toBeVisible()
+  await expect(message.locator('[data-slot="user-message-text"]')).toHaveText(prompt)
   await expect(message).toHaveAttribute("data-timeline-part-id", /^.+:text:0$/)
   const messageID = (await message.getAttribute("data-timeline-part-id"))!.replace(/:text:0$/, "")
   await expect(shimmer).toContainText("Creating worktree")

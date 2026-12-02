@@ -2,8 +2,6 @@ import { For, Show, createEffect, createMemo, createSignal, onCleanup, untrack }
 import { createStore } from "solid-js/store"
 import { makeEventListener } from "@solid-primitives/event-listener"
 import { Button } from "@opencode/ui/button"
-import { Icon } from "@opencode/ui/icon"
-import { IconButton } from "@opencode/ui/icon-button"
 import { showToast } from "@/shell/notifications/toast"
 import fuzzysort from "fuzzysort"
 import { Predicate } from "effect"
@@ -15,7 +13,6 @@ import {
   useCommand,
   type CommandSection,
 } from "@/shell/commands/command"
-import { chordStrokes } from "@/shell/commands/keymap"
 import { useLanguage } from "@/runtime/i18n/language"
 import { usePluginHost } from "@/runtime/plugin/host"
 import { useSettings } from "@/settings/model"
@@ -24,10 +21,7 @@ import { SettingsSearchEmpty } from "@/settings/search-empty"
 import { SettingsSearchField } from "@/settings/search-field"
 import {
   INITIAL_KEYBIND_CAPTURE_STATE,
-  MAX_CHORD_STROKES,
-  selectCapturePrefix,
   selectCapturingKeybind,
-  selectExtendableKeybind,
   transitionKeybindCapture,
   type KeybindCaptureEffect,
   type KeybindCaptureEvent,
@@ -140,30 +134,28 @@ function isEditableTarget(target: EventTarget | null) {
   )
 }
 
-// Each combo of a keybind as its strokes' signatures.
-function chords(config: string | undefined) {
-  if (!config || config === "none") return []
+function signatures(config: string | undefined) {
+  if (!config) return []
+  const sigs: string[] = []
 
-  return config
-    .split(",")
-    .map((combo) => chordStrokes(combo).map(signature))
-    .filter((chord) => chord.length > 0)
-}
+  for (const kb of parseKeybind(config)) {
+    const parts: string[] = []
 
-function signature(stroke: string) {
-  const kb = parseKeybind(stroke)[0]
+    if (kb.ctrl) parts.push("ctrl")
 
-  if (!kb) return stroke
+    if (kb.alt) parts.push("alt")
 
-  return [kb.ctrl && "ctrl", kb.alt && "alt", kb.shift && "shift", kb.meta && "meta", kb.key].filter(Boolean).join("+")
-}
+    if (kb.shift) parts.push("shift")
 
-// Two chords clash when one starts the other: the shorter one would run before the longer could finish.
-function clashes(a: readonly string[], b: readonly string[]) {
-  const shorter = a.length <= b.length ? a : b
-  const longer = shorter === a ? b : a
+    if (kb.meta) parts.push("meta")
 
-  return shorter.every((stroke, index) => longer[index] === stroke)
+    if (kb.key) parts.push(kb.key)
+
+    if (parts.length === 0) continue
+    sigs.push(parts.join("+"))
+  }
+
+  return sigs
 }
 
 function listFor(
@@ -266,16 +258,14 @@ function filteredFor(
   return out
 }
 
-// What the recording driver holds between effects: the release of the shortcut suspension.
-type CaptureDriver = { release?: () => void }
-
 export function createKeybindSettingsController(
   input: {
     command: Pick<CommandContext, "catalog" | "options" | "suspend">
     /** The ids of the installed GUI plugins; remembered commands of any other plugin are not listed. */
     plugins?: () => ReadonlySet<string>
     settings: {
-      keybinds: Pick<SettingsContext["keybinds"], "all" | "get" | "set" | "resetAll">
+      current: { keybinds?: KeybindMap }
+      keybinds: Pick<SettingsContext["keybinds"], "get" | "set" | "resetAll">
     }
     target?: Document
     notify?: (toast: { title: string; description: string }) => void
@@ -285,7 +275,7 @@ export function createKeybindSettingsController(
   language: Pick<LanguageContext, "locale" | "t"> = useLanguage(),
 ) {
   const [captureState, setCaptureState] = createSignal(INITIAL_KEYBIND_CAPTURE_STATE)
-  const overrides = createMemo(() => input.settings.keybinds.all())
+  const overrides = createMemo(() => input.settings.current.keybinds ?? {})
 
   const list = createMemo(() => {
     language.locale()
@@ -310,23 +300,28 @@ export function createKeybindSettingsController(
     return input.command.catalog.find((item) => item.id === id)?.keybind
   }
 
-  const used = createMemo(() =>
-    Array.from(list().keys()).flatMap((id) => chords(effective(id)).map((chord) => ({ id, title: title(id), chord }))),
-  )
+  const used = createMemo(() => {
+    const value = new Map<string, { id: string; title: string }[]>()
 
-  // The commands a chord would clash with, other than the one being recorded.
-  const conflicts = (keybind: string, id: string) => {
-    const chord = chords(keybind)[0]
+    for (const id of list().keys()) {
+      for (const signature of signatures(effective(id))) {
+        const items = value.get(signature)
 
-    if (!chord) return []
+        if (items) {
+          items.push({ id, title: title(id) })
+          continue
+        }
 
-    return [...new Set(used().flatMap((item) => (item.id !== id && clashes(chord, item.chord) ? [item.title] : [])))]
-  }
+        value.set(signature, [{ id, title: title(id) }])
+      }
+    }
+
+    return value
+  })
 
   const notify = input.notify ?? ((toast: { title: string; description: string }) => showToast(toast))
   const pageActive = () => input.active?.() ?? true
-
-  const driver: CaptureDriver = {}
+  let release: (() => void) | undefined
 
   const dispatch = (event: KeybindCaptureEvent) =>
     untrack(() => {
@@ -337,25 +332,17 @@ export function createKeybindSettingsController(
       next.effects.forEach(run)
     })
 
-  const conflictsFor = (keybind: string) => {
-    const id = selectCapturingKeybind(untrack(captureState))
-
-    if (!id) return []
-
-    return conflicts(keybind, id)
-  }
-
   function run(effect: KeybindCaptureEffect) {
     if (effect.type === "keybinds.suspend") {
-      driver.release?.()
-      driver.release = input.command.suspend()
+      release?.()
+      release = input.command.suspend()
 
       return
     }
 
     if (effect.type === "keybinds.resume") {
-      driver.release?.()
-      driver.release = undefined
+      release?.()
+      release = undefined
 
       return
     }
@@ -393,23 +380,35 @@ export function createKeybindSettingsController(
     event.preventDefault()
     event.stopPropagation()
     event.stopImmediatePropagation()
-    dispatch({ type: "key.pressed", input: recordedKey(event) })
+    dispatch({ type: "key.pressed", input: recordedKey(event, id) })
   }
 
-  const recordedKey = (event: KeyboardEvent): RecordedKeyInput => {
-    const plain = !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey
-
+  const recordedKey = (event: KeyboardEvent, id: string): RecordedKeyInput => {
     if (event.key === "Escape") return { kind: "escape" }
 
-    if ((event.key === "Backspace" || event.key === "Delete") && plain) return { kind: "backspace" }
+    const clear =
+      (event.key === "Backspace" || event.key === "Delete") &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      !event.shiftKey
 
-    const stroke = recordKeybind(event)
+    if (clear) return { kind: "clear" }
 
-    if (!stroke) return { kind: "modifier-only" }
+    const keybind = recordKeybind(event)
 
-    const prefix = selectCapturePrefix(untrack(captureState))
+    if (!keybind) return { kind: "modifier-only" }
 
-    return { kind: "stroke", stroke, conflictTitles: conflictsFor(prefix ? `${prefix} ${stroke}` : stroke) }
+    const conflicts = new Map<string, string>()
+
+    for (const signature of signatures(keybind)) {
+      for (const item of used().get(signature) ?? []) {
+        if (item.id === id) continue
+        conflicts.set(item.id, item.title)
+      }
+    }
+
+    return { kind: "combo", keybind, conflictTitles: [...conflicts.values()] }
   }
 
   const target = input.target ?? (typeof document !== "undefined" ? document : undefined)
@@ -431,30 +430,16 @@ export function createKeybindSettingsController(
   createEffect(() => dispatch({ type: "catalog.synced", ids: new Set(list().keys()) }))
   onCleanup(() => dispatch({ type: "disposed" }))
 
-  const format = (config: string | undefined) => formatKeybind(config ?? "", language.t)
-
-  const firstCombo = (id: string) => {
-    const config = effective(id)
-
-    return config && config !== "none" ? (config.split(",")[0]?.trim() ?? "") : ""
-  }
-
   return {
     catalog: {
       groups: GROUPS,
-      filtered: (query: string) => filteredFor(query, list(), grouped(), (id) => format(effective(id))),
+      filtered: (query: string) =>
+        filteredFor(query, list(), grouped(), (id) => formatKeybind(effective(id) ?? "", language.t)),
       title,
-      keybind: (id: string) => format(effective(id)),
+      keybind: (id: string) => formatKeybind(effective(id) ?? "", language.t),
     },
     capture: {
       active: () => selectCapturingKeybind(captureState()),
-      /** The keys the key being recorded adds to, formatted. */
-      prefix: () => format(selectCapturePrefix(captureState())),
-      /** Whether the row offers + to add a key to its shortcut: it was just saved and has room for another. */
-      extendable: (id: string) =>
-        selectExtendableKeybind(captureState()) === id && chordStrokes(firstCombo(id)).length < MAX_CHORD_STROKES,
-      extend: (id: string) =>
-        dispatch({ type: "capture.extended", id, chord: firstCombo(id), pageActive: pageActive() }),
       toggle: (id: string) => dispatch({ type: "capture.toggled", id, pageActive: pageActive() }),
       unbind: (id: string) => dispatch({ type: "unbind.clicked", id }),
     },
@@ -486,10 +471,7 @@ export function SettingsKeybinds(props: { active?: boolean }) {
       title={controller.catalog.title}
       keybind={controller.catalog.keybind}
       active={controller.capture.active()}
-      prefix={controller.capture.prefix()}
-      extendable={controller.capture.extendable}
       onCapture={controller.capture.toggle}
-      onExtend={controller.capture.extend}
       onUnbind={controller.capture.unbind}
       hasOverrides={controller.settings.hasOverrides()}
       onReset={controller.settings.reset}
@@ -504,10 +486,7 @@ function SettingsKeybindsView(props: {
   title: (id: string) => string
   keybind: (id: string) => string
   active: string | null
-  prefix: string
-  extendable: (id: string) => boolean
   onCapture: (id: string) => void
-  onExtend: (id: string) => void
   onUnbind: (id: string) => void
   hasOverrides: boolean
   onReset: () => void
@@ -545,32 +524,42 @@ function SettingsKeybindsView(props: {
                   <h3 class="settings-section-title">{language.t(groupKey[group])}</h3>
                   <SettingsList>
                     <For each={filtered().get(group) ?? []}>
-                      {(id) => (
-                        <div class="flex items-center justify-between gap-4 py-3 border-b border-v2-border-border-base last:border-none">
-                          <span>{props.title(id)}</span>
-                          <div class="flex items-center gap-1">
-                            <ShortcutButton
-                              id={id}
-                              binding={props.keybind(id)}
-                              active={props.active}
-                              prefix={props.prefix}
-                              onCapture={props.onCapture}
-                              onUnbind={props.onUnbind}
-                            />
-                            <Show when={props.extendable(id)}>
-                              <IconButton
+                      {(id) => {
+                        const binding = () => props.keybind(id)
+
+                        return (
+                          <div class="flex items-center justify-between gap-4 py-3 border-b border-v2-border-border-base last:border-none">
+                            <span>{props.title(id)}</span>
+                            <div class="flex items-center gap-1">
+                              <Show when={props.active === id && binding()}>
+                                <Button
+                                  type="button"
+                                  size="small"
+                                  variant="ghost-danger"
+                                  onClick={() => props.onUnbind(id)}
+                                >
+                                  {language.t("settings.shortcuts.unbind")}
+                                </Button>
+                              </Show>
+                              <Button
                                 type="button"
                                 size="small"
-                                variant="ghost-muted"
-                                icon={<Icon name="plus" />}
-                                aria-label={language.t("settings.shortcuts.addKey")}
-                                data-action="settings-shortcut-add-key"
-                                onClick={() => props.onExtend(id)}
-                              />
-                            </Show>
+                                variant={binding() ? "ghost" : "ghost-muted"}
+                                data-keybind-id={id}
+                                data-expanded={props.active === id ? "" : undefined}
+                                onClick={() => props.onCapture(id)}
+                              >
+                                <Show
+                                  when={props.active === id}
+                                  fallback={binding() || language.t("settings.shortcuts.unassigned")}
+                                >
+                                  {language.t("settings.shortcuts.pressKeys")}
+                                </Show>
+                              </Button>
+                            </div>
                           </div>
-                        </div>
-                      )}
+                        )
+                      }}
                     </For>
                   </SettingsList>
                 </div>
@@ -585,40 +574,5 @@ function SettingsKeybindsView(props: {
         </div>
       </div>
     </>
-  )
-}
-
-// A shortcut and the button that records it, with Unbind while recording one that is set.
-function ShortcutButton(props: {
-  id: string
-  binding: string
-  active: string | null
-  prefix: string
-  onCapture: (id: string) => void
-  onUnbind: (id: string) => void
-}) {
-  const language = useLanguage()
-  const recording = () => props.active === props.id
-
-  return (
-    <div class="flex items-center gap-1">
-      <Show when={recording() && props.binding && !props.prefix}>
-        <Button type="button" size="small" variant="ghost-danger" onClick={() => props.onUnbind(props.id)}>
-          {language.t("settings.shortcuts.unbind")}
-        </Button>
-      </Show>
-      <Button
-        type="button"
-        size="small"
-        variant={props.binding ? "ghost" : "ghost-muted"}
-        data-keybind-id={props.id}
-        data-expanded={recording() ? "" : undefined}
-        onClick={() => props.onCapture(props.id)}
-      >
-        <Show when={recording()} fallback={props.binding || language.t("settings.shortcuts.unassigned")}>
-          {props.prefix ? `${props.prefix} …` : language.t("settings.shortcuts.pressKeys")}
-        </Show>
-      </Button>
-    </div>
   )
 }

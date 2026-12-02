@@ -2,7 +2,7 @@ import { Shell } from "@opencode/schema/shell"
 import { Location } from "@opencode/schema/location"
 import { Schema } from "effect"
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from "effect/http-api"
-import { ServiceUnavailableError, ShellNotFoundError } from "../errors.js"
+import { ShellNotFoundError } from "../errors.js"
 import { LocationQuery, locationQueryOpenApi } from "./location.js"
 
 export const ShellGroup = HttpApiGroup.make("server.shell")
@@ -25,7 +25,6 @@ export const ShellGroup = HttpApiGroup.make("server.shell")
       query: LocationQuery,
       payload: Shell.CreateInput,
       success: Location.response(Shell.Info),
-      error: ServiceUnavailableError,
     })
       .annotateMerge(locationQueryOpenApi)
       .annotateMerge(
@@ -84,4 +83,6 @@ export const ShellGroup = HttpApiGroup.make("server.shell")
         }),
       ),
   )
-  .annotateMerge(OpenApi.annotations({ title: "shell", description: "Location-scoped shell command routes." }))
+  .annotateMerge(
+    OpenApi.annotations({ title: "shell", description: "Location-scoped shell command routes." }),
+  )

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import {
+  BTW_GENERATE_TIMEOUT_MS,
   btwChatView,
   btwTabView,
   createBtwState,
@@ -67,6 +68,7 @@ describe("bug replays", () => {
         id: "c1",
         attempt: 2,
         question: "Why?",
+        timeout: BTW_GENERATE_TIMEOUT_MS,
       })
       expect(btwChatView(recovered.state, [], "s1", "c1")).toMatchObject({
         phase: "answered",
@@ -88,7 +90,7 @@ describe("bug replays", () => {
       failure: { reason: "empty" },
     })
     expect(transitionBtw(createBtwState(), retried(stored)).effects).toEqual([
-      { type: "generate", id: "c1", attempt: 1, question: "Why?" },
+      { type: "generate", id: "c1", attempt: 1, question: "Why?", timeout: BTW_GENERATE_TIMEOUT_MS },
     ])
   })
 
@@ -112,7 +114,7 @@ describe("bug replays", () => {
       failure: { reason: "error", message: "Offline" },
     })
     expect(transitionBtw(failed, retried()).effects).toEqual([
-      { type: "generate", id: "c1", attempt: 2, question: "Why?" },
+      { type: "generate", id: "c1", attempt: 2, question: "Why?", timeout: BTW_GENERATE_TIMEOUT_MS },
     ])
   })
 
@@ -136,27 +138,23 @@ describe("bug replays", () => {
     })
   })
 
-  test("a slow answer keeps running and lets the server's timeout end it", () => {
-    const running = play(createBtwState(), asked).state
-    const timeout = "Response headers timed out"
-
-    const failed = transitionBtw(running, {
-      type: "generate.failed",
+  test("a stalled request times out with Retry and ignores its late reply", () => {
+    const timedOut = transitionBtw(play(createBtwState(), asked).state, {
+      type: "generate.timed-out",
       sessionKey: "s1",
       id: "c1",
       attempt: 1,
-      message: timeout,
     })
 
-    expect(failed.effects).toEqual([{ type: "abort", attempt: 1 }])
-    expect(btwChatView(failed.state, [], "s1", "c1")).toMatchObject({
+    expect(timedOut.effects).toEqual([{ type: "abort", attempt: 1 }])
+    expect(btwChatView(timedOut.state, [], "s1", "c1")).toMatchObject({
       phase: "failed",
-      failure: { reason: "error", message: timeout },
+      failure: { reason: "timeout" },
     })
 
-    const late = transitionBtw(failed.state, succeeded(1, "Too late"))
+    const late = transitionBtw(timedOut.state, succeeded(1, "Too late"))
 
-    expect(late.state).toBe(failed.state)
+    expect(late.state).toBe(timedOut.state)
     expect(late.effects).toEqual([])
   })
 })
@@ -183,7 +181,7 @@ describe("requests", () => {
     expect(transitionBtw(createBtwState(), asked).effects).toEqual([
       { type: "persist-question", id: "c1", question: "Why?", created: 1_000, agent: "build", model },
       { type: "open-tab", id: "c1" },
-      { type: "generate", id: "c1", attempt: 1, question: "Why?" },
+      { type: "generate", id: "c1", attempt: 1, question: "Why?", timeout: BTW_GENERATE_TIMEOUT_MS },
     ])
 
     const running = play(createBtwState(), asked).state
@@ -206,13 +204,14 @@ describe("requests", () => {
     const retrying = play(
       createBtwState(),
       asked,
-      { type: "generate.failed", sessionKey: "s1", id: "c1", attempt: 1 },
+      { type: "generate.timed-out", sessionKey: "s1", id: "c1", attempt: 1 },
       retried(),
     ).state
 
     const stale: BtwEvent[] = [
       succeeded(1, "Old"),
       { type: "generate.failed", sessionKey: "s1", id: "c1", attempt: 1, message: "Old" },
+      { type: "generate.timed-out", sessionKey: "s1", id: "c1", attempt: 1 },
     ]
 
     stale.forEach((event) => expect(transitionBtw(retrying, event).state).toBe(retrying))

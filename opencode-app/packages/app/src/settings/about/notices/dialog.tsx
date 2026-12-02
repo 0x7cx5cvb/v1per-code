@@ -17,7 +17,7 @@ export default function DialogThirdPartyNotices() {
   const language = useLanguage()
 
   return (
-    <Dialog size="x-large">
+    <Dialog size="large">
       <DialogHeader>
         <DialogTitleGroup
           title={language.t("settings.about.notices.title")}
@@ -31,9 +31,7 @@ export default function DialogThirdPartyNotices() {
               {(entry) => (
                 <section class="settings-notice">
                   <div class="settings-notice-heading">
-                    <Show when={entry.url} fallback={entry.name}>
-                      {(url) => <ExternalLink href={url()}>{entry.name}</ExternalLink>}
-                    </Show>
+                    <ExternalLink href={entry.url}>{entry.name}</ExternalLink>
                     <span>{entry.license}</span>
                   </div>
                   <p>{entry.detailKey ? language.t(entry.detailKey) : entry.detail}</p>

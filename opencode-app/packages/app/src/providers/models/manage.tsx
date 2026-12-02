@@ -7,7 +7,6 @@ import { useFilteredList } from "@opencode/ui/hooks"
 import { createMemo, For, Show, type Component } from "solid-js"
 import { createStore } from "solid-js/store"
 import { useLocal } from "@/providers/models/selection"
-import { isFreeModel } from "@/providers/models/models"
 import { popularProviders } from "@/providers/catalog/providers"
 import { useLanguage } from "@/runtime/i18n/language"
 import { useDialog } from "@opencode/ui/context/dialog"
@@ -31,13 +30,15 @@ export const DialogManageModels: Component = () => {
     void dialog.show(() => <DialogConnectProvider directory={directory()} />)
   }
 
-  const setProviderVisibility = (providerID: string, checked: boolean, free: boolean) => {
-    local.model
-      .list()
-      .filter((x) => x.provider.id === providerID && isFreeModel(x) === free)
-      .forEach((x) => {
-        local.model.setVisibility({ modelID: x.id, providerID: x.provider.id }, checked)
-      })
+  const providerList = (providerID: string) => local.model.list().filter((x) => x.provider.id === providerID)
+
+  const providerVisible = (providerID: string) =>
+    providerList(providerID).every((x) => local.model.visible({ modelID: x.id, providerID: x.provider.id }))
+
+  const setProviderVisibility = (providerID: string, checked: boolean) => {
+    providerList(providerID).forEach((x) => {
+      local.model.setVisibility({ modelID: x.id, providerID: x.provider.id }, checked)
+    })
   }
 
   const setModelVisibility = (item: ModelItem, checked: boolean) => {
@@ -104,7 +105,7 @@ export const DialogManageModels: Component = () => {
           title={language.t("dialog.model.manage")}
           description={language.t("dialog.model.manage.description")}
         />
-        <Button variant="neutral" size="small" icon="plus" class="-me-0.5" onClick={handleConnectProvider}>
+        <Button variant="neutral" size="small" icon="plus" onClick={handleConnectProvider}>
           {language.t("command.provider.connect")}
         </Button>
       </DialogHeader>
@@ -113,7 +114,7 @@ export const DialogManageModels: Component = () => {
           <TextInput
             type="search"
             appearance="base"
-            class="!h-8 !w-full self-stretch"
+            class="!w-full self-stretch"
             leadingIcon={<Icon name="magnifying-glass" />}
             value={list.filter()}
             onInput={(event) => list.onInput(event.currentTarget.value)}
@@ -125,7 +126,7 @@ export const DialogManageModels: Component = () => {
             autofocus
             aria-label={language.t("dialog.model.search.placeholder")}
             showClearButton={!!list.filter()}
-            clearIcon="close"
+            clearIcon="circle-xmark"
             clearLabel={language.t("common.clear")}
             onClearClick={() => list.clear()}
           />
@@ -159,7 +160,16 @@ export const DialogManageModels: Component = () => {
                   disabled={searching()}
                   onExpandedChange={(key, value) => setStore("collapsed", key, !value)}
                   onSetVisibility={setProviderVisibility}
-                  cards
+                  action={(group) => (
+                    <Switch
+                      class="me-6"
+                      checked={providerVisible(group.category)}
+                      onChange={(checked) => setProviderVisibility(group.category, checked)}
+                      hideLabel
+                    >
+                      {group.items[0].provider.name}
+                    </Switch>
+                  )}
                   rows={(items) => <ModelRows items={items} />}
                 />
               </Show>

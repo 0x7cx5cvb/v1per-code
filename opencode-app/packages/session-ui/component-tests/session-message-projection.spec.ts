@@ -1,6 +1,6 @@
-import { expect, test } from "../../lab/playwright/test"
+import { expect, story } from "../../stories/playwright/story"
 
-test("reveals turn speed with the response footer", async ({ mount, page }) => {
+story("reveals turn speed with the response footer", async ({ mount, page }) => {
   const timeline = await mount("current-session-timeline-rows--response-speed", { args: { steered: true } })
 
   const footer = timeline.locator('[data-slot="text-part-copy-wrapper"]').last()
@@ -34,7 +34,7 @@ test("reveals turn speed with the response footer", async ({ mount, page }) => {
   }
 })
 
-test("omits turn speed when a model step has no streaming time", async ({ mount }) => {
+story("omits turn speed when a model step has no streaming time", async ({ mount }) => {
   const timeline = await mount("current-session-timeline-rows--response-speed", { args: { measured: false } })
 
   const meta = timeline.locator('[data-slot="text-part-meta"]')
@@ -45,10 +45,31 @@ test("omits turn speed when a model step has no streaming time", async ({ mount 
   await expect(meta.locator('[data-slot="text-part-meta-speed"]')).toHaveCount(0)
 })
 
-test.describe("message actions menu", () => {
-  test.use({ timezoneId: "UTC" })
+story("keeps quote attachment icons fixed while long text truncates", async ({ mount, page }) => {
+  const gallery = await mount("current-session-timeline-rows--quote-attachments")
 
-  test(
+  await page.evaluate(() => document.fonts.ready.then(() => undefined))
+
+  for (const title of ["Remove this", "Can we make this smaller?"]) {
+    const icon = gallery
+      .locator('[data-component="attachment-card"]')
+      .filter({ hasText: title })
+      .locator('[data-slot="icon-svg"]')
+
+    await expect(icon).toHaveCSS("width", "12px")
+    await expect(icon).toHaveCSS("height", "12px")
+  }
+
+  const label = gallery.locator('[data-slot="attachment-card-label"]').filter({ hasText: "It has a 32px minimum" })
+
+  expect(await label.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true)
+  await expect(label).toHaveCSS("text-overflow", "ellipsis")
+})
+
+story.describe("message actions menu", () => {
+  story.use({ timezoneId: "UTC" })
+
+  story(
     "opens from a chevron in the bubble with the send time and the actions the message can take",
     async ({ mount, page }) => {
       const timeline = await mount("current-prompt-message--pending")
@@ -116,7 +137,7 @@ test.describe("message actions menu", () => {
     },
   )
 
-  test("opens upward, 4px from the chevron, with its trailing edge on the chevron's", async ({ mount, page }) => {
+  story("opens upward, 4px from the chevron, with its trailing edge on the chevron's", async ({ mount, page }) => {
     const timeline = await mount("current-session-timeline-rows--prompt-runs")
     await timeline.getByRole("button", { name: "Send next", exact: true }).click()
     const message = timeline.locator('[data-component="user-message"]').first()
@@ -135,7 +156,7 @@ test.describe("message actions menu", () => {
   })
 })
 
-test(
+story(
   "fades the footer and chevron out once, without flicker, as an outside click closes the menu",
   async ({ mount, page }) => {
     // The timeline keeps a run's meta line shown while one of its menus is open, so mount it rather than a bare message.
@@ -186,7 +207,7 @@ test(
   },
 )
 
-test("keeps pending steer actions usable after a request fails", async ({ mount, page }) => {
+story("keeps pending steer actions usable after a request fails", async ({ mount, page }) => {
   const timeline = await mount("current-prompt-message--pending")
   const more = timeline.getByRole("button", { name: "More actions", exact: true })
   const queue = page.getByRole("menuitem", { name: "Move to queue", exact: true })
@@ -213,7 +234,7 @@ test("keeps pending steer actions usable after a request fails", async ({ mount,
   await expect(remove).toBeEnabled()
 })
 
-test("shows a run's meta line while the pointer is anywhere in the run, gaps included", async ({ mount, page }) => {
+story("shows a run's meta line while the pointer is anywhere in the run, gaps included", async ({ mount, page }) => {
   const timeline = await mount("current-session-timeline-rows--prompt-runs")
   const send = timeline.getByRole("button", { name: "Send next", exact: true })
   await send.click()
@@ -242,7 +263,7 @@ test("shows a run's meta line while the pointer is anywhere in the run, gaps inc
   await expect(footer).toHaveCSS("opacity", "0")
 })
 
-test("names the newest prompt's revert Undo and earlier ones Revert to here", async ({ mount, page }) => {
+story("names the newest prompt's revert Undo and earlier ones Revert to here", async ({ mount, page }) => {
   const timeline = await mount("current-session-timeline-rows--prompt-runs")
   await timeline.getByRole("button", { name: "Send next", exact: true }).click()
   const messages = timeline.locator('[data-component="user-message"]')
@@ -260,7 +281,7 @@ test("names the newest prompt's revert Undo and earlier ones Revert to here", as
   }
 })
 
-test("drops a pending footer at once on delivery with and without hover", async ({ mount, page }) => {
+story("drops a pending footer at once on delivery with and without hover", async ({ mount, page }) => {
   const timeline = await mount("current-prompt-message--pending")
   const message = timeline.locator('[data-component="user-message"]')
   const footer = timeline.locator('[data-slot="user-message-copy-wrapper"]')
@@ -323,7 +344,7 @@ test("drops a pending footer at once on delivery with and without hover", async 
   await expect(footer).toHaveCSS("opacity", "0")
 })
 
-test("marks pending metadata without badging delivered, starting, or queued prompts", async ({ mount, page }) => {
+story("marks pending metadata without badging delivered, starting, or queued prompts", async ({ mount, page }) => {
   const timeline = await mount("current-prompt-message--pending")
   const indicator = timeline.locator('[data-slot="user-message-meta"] [data-slot="user-message-pending"]')
   const text = timeline.locator('[data-slot="user-message-text"]')
@@ -410,12 +431,12 @@ test("marks pending metadata without badging delivered, starting, or queued prom
 })
 
 // Moved from packages/app/e2e/regression/session-timeline-collapse-state.spec.ts
-test("keeps a manually collapsed tool collapsed when later assistant content streams", async ({ mount }) => {
+story("keeps a manually collapsed tool collapsed when later assistant content streams", async ({ mount }) => {
   const timeline = await mount("current-session-file-changes--changing-files", { args: { scenario: "streaming" } })
   const tool = timeline.locator('[data-timeline-part-id="tool_edit_status"]')
   const trigger = tool.locator('[data-scope="apply-patch"] button')
   await expect(trigger).toHaveAttribute("aria-expanded", "true")
-  // SAFETY: the locator targets a rendered DOM element, which is always an HTMLElement in the page.
+  // SAFETY: the locator targets a rendered DOM element, which is always an HTMLElement in the story.
   await tool.evaluate((element) => ((element as HTMLElement).dataset.regressionMarker = "before-stream"))
   await trigger.click()
   await expect(trigger).toHaveAttribute("aria-expanded", "false")
@@ -430,7 +451,7 @@ test("keeps a manually collapsed tool collapsed when later assistant content str
 })
 
 // Moved from packages/app/e2e/regression/session-timeline-projection.spec.ts
-test("renders interruption independently when the turn is not compacted", async ({ mount }) => {
+story("renders interruption independently when the turn is not compacted", async ({ mount }) => {
   const timeline = await mount("current-session-timeline-rows--conversation", { args: { scenario: "interruption" } })
   await expect(timeline.getByText("Interrupted", { exact: true })).toBeVisible()
   await expect(timeline.getByText("Before", { exact: true })).toBeVisible()
@@ -444,7 +465,7 @@ test("renders interruption independently when the turn is not compacted", async 
 })
 
 // Moved from packages/app/e2e/regression/session-timeline-projection.spec.ts
-test("renders aliased and long custom model notices", async ({ mount, page }) => {
+story("renders aliased and long custom model notices", async ({ mount, page }) => {
   await page.setViewportSize({ width: 420, height: 700 })
   const timeline = await mount("current-session-timeline-rows--conversation", { args: { scenario: "models" } })
   const shortName = "GPT-5.4 nano"
@@ -482,7 +503,7 @@ test("renders aliased and long custom model notices", async ({ mount, page }) =>
 })
 
 // Moved from packages/app/e2e/regression/session-timeline-projection.spec.ts
-test("renders user image, file attachment, file reference, and agent reference", async ({ mount }) => {
+story("renders user image, file attachment, file reference, and agent reference", async ({ mount }) => {
   const timeline = await mount("current-session-timeline-rows--conversation", { args: { scenario: "attachments" } })
   await expect(timeline.getByAltText("pixel.png")).toBeVisible()
   await expect(timeline.getByText("tsconfig.json")).toBeVisible()
@@ -516,7 +537,7 @@ test("renders user image, file attachment, file reference, and agent reference",
   expect(bodyBox!.y - (attachmentsBox!.y + attachmentsBox!.height)).toBe(8)
 })
 
-test("a stored image that fails to load shows a failed tile that retries", async ({ mount }) => {
+story("a stored image that fails to load shows a failed tile that retries", async ({ mount }) => {
   const timeline = await mount("current-session-timeline-rows--conversation", { args: { scenario: "media" } })
   const tiles = timeline.locator('[data-slot="user-message-attachment"]')
 
@@ -526,15 +547,11 @@ test("a stored image that fails to load shows a failed tile that retries", async
   await expect(failed.getByRole("img", { name: "Unable to load image." })).toBeVisible()
   await expect(failed).not.toHaveAttribute("data-placeholder")
 
-  const tileSize = { width: 132, height: 88 }
-  expect(await failed.boundingBox()).toMatchObject(tileSize)
-
   await failed.click()
   await expect(timeline.getByAltText("flaky.svg")).toBeVisible()
-  expect(await failed.boundingBox()).toMatchObject(tileSize)
 })
 
-test("shows note selectors, kinds and comments", async ({ mount, page }) => {
+story("shows note selectors and keeps annotation subtitles with or without comments", async ({ mount, page }) => {
   const gallery = await mount("current-session-timeline-rows--note-attachments")
 
   const cases = [
@@ -543,7 +560,7 @@ test("shows note selectors, kinds and comments", async ({ mount, page }) => {
     { name: "Legacy", heading: "Legacy element", secondary: "Legacy element" },
     { name: "Whitespace", heading: "Fallback element", secondary: "Fallback element" },
     { name: "Title only", heading: "button#save", secondary: "Original label" },
-    { name: "Commented", heading: "Fix this", secondary: "#delete" },
+    { name: "Commented", heading: "Fix this", secondary: "Browser annotation" },
     { name: "RTL subtitle", heading: "button#save", secondary: "تعليق المتصفح" },
     { name: "RTL legacy", heading: "العنصر الأصلي", secondary: "العنصر الأصلي" },
     {
@@ -602,7 +619,7 @@ test("shows note selectors, kinds and comments", async ({ mount, page }) => {
   await expect(gallery.getByLabel("Selected attachment")).toHaveText("Named")
 })
 
-test("links URLs in user messages without swallowing punctuation or mentions", async ({ mount }) => {
+story("links URLs in user messages without swallowing punctuation or mentions", async ({ mount }) => {
   const timeline = await mount("current-session-timeline-rows--conversation", { args: { scenario: "links" } })
   const links = timeline.locator('[data-slot="user-message-text"] a[data-slot="user-message-link"]')
   await expect(links).toHaveCount(2)

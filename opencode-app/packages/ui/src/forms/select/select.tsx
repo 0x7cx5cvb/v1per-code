@@ -22,7 +22,6 @@ import {
   type JSX,
 } from "solid-js"
 import { MenuScroll } from "../../components/menu-scroll"
-import { createOverlayFocus } from "../../context/overlay-focus"
 import { createSelectHighlightState, transitionSelectHighlight, type SelectHighlightEvent } from "./machine"
 import "./select.css"
 
@@ -128,10 +127,6 @@ export function Select<T>(props: SelectProps<T>) {
 
   let scroller: HTMLDivElement | undefined
 
-  let trigger: HTMLDivElement | undefined
-
-  const overlayFocus = createOverlayFocus()
-
   const dispatch = (event: SelectHighlightEvent) => {
     const next = transitionSelectHighlight(highlight, event)
     highlight = next.state
@@ -224,14 +219,11 @@ export function Select<T>(props: SelectProps<T>) {
         local.onSelect?.(v)
       }}
       onOpenChange={(open) => {
-        overlayFocus.openChanged(open)
-
         if (others.open === undefined) dispatch({ type: "open.changed", open })
         local.onOpenChange?.(open)
       }}
     >
       <Trigger
-        ref={trigger}
         as="div"
         aria-label={props["aria-label"]}
         aria-labelledby={props["aria-labelledby"]}
@@ -263,14 +255,7 @@ export function Select<T>(props: SelectProps<T>) {
         </span>
       </Trigger>
       <Portal>
-        {/* A modal dialog hides what's outside it from assistive tech, and this list is portaled outside it. */}
-        <Content
-          class={local.contentClass}
-          data-kb-top-layer=""
-          data-component="menu-v2-content"
-          data-slot="select-v2-content"
-          onCloseAutoFocus={(event) => overlayFocus.restore(event, trigger)}
-        >
+        <Content class={local.contentClass} data-component="menu-v2-content" data-slot="select-v2-content">
           <MenuScroll viewportRef={(element) => (scroller = element)}>
             <Listbox data-slot="select-v2-listbox" scrollRef={() => scroller} />
           </MenuScroll>

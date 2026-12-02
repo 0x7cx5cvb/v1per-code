@@ -1,6 +1,5 @@
 import type { PluginInfo, SessionMessageInfo } from "@opencode/client/promise"
 import { DialogProvider, useDialog } from "@opencode/ui/context/dialog"
-import { Icon } from "@opencode/ui/icon"
 import { Menu } from "@opencode/ui/menu"
 import { Toast } from "@opencode/ui/toast"
 import {
@@ -9,7 +8,6 @@ import {
   type App,
   type Keybinds,
   type MountedSession,
-  type PanelSidebar,
   type Router,
   type Servers,
   type SessionScreen,
@@ -87,7 +85,6 @@ type Json = string | number | boolean | null | readonly Json[] | { readonly [key
 export { createComponent, createMemo, createRoot, createSignal, getOwner, onCleanup, runWithOwner, useDialog }
 
 const layout: BuiltinLayout = {
-  fitsSide: () => true,
   narrow: () => false,
   ready: () => true,
   open() {},
@@ -498,7 +495,6 @@ export function mountPanelWidths(input: { definitions: readonly Entry[]; active:
         setActive: (key) => key && setActive(key),
         close() {},
         remap() {},
-        target() {},
       }),
       closed: createClosedTabs(),
       open() {},
@@ -599,15 +595,7 @@ export function mountSessionRegion(input: {
   // oxlint-disable-next-line anti-slop/no-chained-type-assertions -- see SAFETY above
   const screen = route as unknown as SessionScreen
 
-  const sidebar: PanelSidebar = {
-    opened: () => false,
-    width: () => 0,
-    transition: () => false,
-    resize() {},
-    toggle() {},
-    side: () => "start",
-    move() {},
-  }
+  const sidebar = { opened: () => false, width: () => 0, transition: () => false, resize() {}, toggle() {} }
 
   function Region() {
     const host = usePluginHost()
@@ -627,7 +615,6 @@ export function mountSessionRegion(input: {
         setActive() {},
         close() {},
         remap() {},
-        target() {},
       }),
       closed: createClosedTabs(),
       open() {},
@@ -720,7 +707,7 @@ export function mountSessionRegion(input: {
  * theme picker's choices as Settings › Appearance lists them; `disable` and `enable` toggle a plugin as
  * Extensions › Plugins does. With `pending`, the plugin list has not arrived until `load()`. `applied` counts the
  * provider's `onThemeApplied` calls, which show a desktop window. `preview`, `previewScheme`, `commit` and `cancel`
- * drive the provider's preview, as the Lab does.
+ * drive the provider's preview, as the components lab does.
  */
 export function mountThemes(input: { definitions: readonly Entry[]; pending?: true }) {
   const container = document.createElement("div")
@@ -832,22 +819,6 @@ export function mountComposerPills(input: { definitions: readonly Entry[] }) {
   return {
     status: (id: string) => hosts[0]?.status(id),
     failure: (id: string) => hosts[0]?.failure(id),
-    unmount: () => {
-      dispose()
-      container.remove()
-    },
-  }
-}
-
-/** Mounts the app's own icon component outside every plugin and host, as any part of the app draws an icon by name. */
-export function mountAppIcon(name: string) {
-  const container = document.createElement("div")
-  container.dataset.testid = "app-icon"
-  document.body.appendChild(container)
-
-  const dispose = render(() => <Icon name={name} />, container)
-
-  return {
     unmount: () => {
       dispose()
       container.remove()

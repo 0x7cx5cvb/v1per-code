@@ -1,6 +1,6 @@
-import { expect, test } from "../../lab/playwright/test"
+import { expect, story } from "../../stories/playwright/story"
 
-test("keeps the comment options button pressed while its menu is open", async ({ mount, page }) => {
+story("keeps the comment options button pressed while its menu is open", async ({ mount, page }) => {
   const component = await mount("ui-line-comment--display")
   const trigger = component.locator('[data-slot="line-comment-v2-overflow"]')
   const rest = await trigger.evaluate((element) => getComputedStyle(element).backgroundColor)
@@ -12,7 +12,7 @@ test("keeps the comment options button pressed while its menu is open", async ({
   await expect(trigger).not.toHaveCSS("background-color", rest)
 })
 
-test("autosizes compact comments without native field-sizing", async ({ mount, page }) => {
+story("autosizes compact comments without native field-sizing", async ({ mount, page }) => {
   // Mock only availability; disable native sizing so real layout exercises the JS fallback.
   await page.addInitScript(() => {
     const supports = CSS.supports.bind(CSS)
@@ -44,7 +44,7 @@ test("autosizes compact comments without native field-sizing", async ({ mount, p
   await expect.poll(() => textarea.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true)
 })
 
-test("Enter on a list whose refined search still runs waits instead of picking a stale row", async ({ mount }) => {
+story("Enter on a list whose refined search still runs waits instead of picking a stale row", async ({ mount }) => {
   const component = await mount("ui-line-comment--editor-with-mentions")
   const textarea = component.getByRole("textbox")
   const items = component.locator('[data-slot="line-comment-v2-mention-item"]')
@@ -66,7 +66,7 @@ test("Enter on a list whose refined search still runs waits instead of picking a
   await expect(items).toHaveCount(0)
 })
 
-test("Enter sends at once while a search runs with no list on screen", async ({ mount }) => {
+story("Enter sends at once while a search runs with no list on screen", async ({ mount }) => {
   const component = await mount("ui-line-comment--editor-with-mentions")
   const textarea = component.getByRole("textbox")
 
@@ -75,7 +75,7 @@ test("Enter sends at once while a search runs with no list on screen", async ({ 
   await expect(component.getByRole("status", { name: "Editor result" })).toHaveText("Submitted: Mail a@b.com")
 })
 
-test("Escape after a bare @ cancels the comment", async ({ mount }) => {
+story("Escape after a bare @ cancels the comment", async ({ mount }) => {
   const component = await mount("ui-line-comment--editor-with-mentions")
   const textarea = component.getByRole("textbox")
 
@@ -84,7 +84,7 @@ test("Escape after a bare @ cancels the comment", async ({ mount }) => {
   await expect(component.getByRole("status", { name: "Editor result" })).toHaveText("Cancelled")
 })
 
-test(
+story(
   "Escape in a popover's comment field cancels the comment, and on its buttons closes the popover",
   async ({ mount, page }) => {
     const component = await mount("ui-line-comment--editor-in-popover")
@@ -103,7 +103,7 @@ test(
   },
 )
 
-test("completes compact optional comments with or without text", async ({ mount }) => {
+story("completes compact optional comments with or without text", async ({ mount }) => {
   const component = await mount("ui-line-comment--editor", { args: { variant: "compact", allowEmpty: true } })
   const action = component.getByRole("button", { name: "Comment", exact: true })
   const result = component.getByRole("status", { name: "Editor result" })

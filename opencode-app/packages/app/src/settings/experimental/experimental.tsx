@@ -1,4 +1,4 @@
-import { Show, type Component } from "solid-js"
+import { Component } from "solid-js"
 import { Switch } from "@opencode/ui/switch"
 import { Select } from "@opencode/ui/select"
 import { useLanguage } from "@/runtime/i18n/language"
@@ -30,26 +30,12 @@ export const SettingsExperimental: Component = () => {
         <div class="settings-section">
           <SettingsList>
             <SettingsRow
-              title={language.t("settings.experimental.row.tabGroups.title")}
-              description={language.t("settings.experimental.row.tabGroups.description")}
-            >
-              <div data-action="settings-tab-groups">
-                <Switch
-                  checked={settings.general.tabGroups()}
-                  onChange={(checked) => settings.general.setTabGroups(checked)}
-                  hideLabel
-                >
-                  {language.t("settings.experimental.row.tabGroups.title")}
-                </Switch>
-              </div>
-            </SettingsRow>
-            <SettingsRow
               title={language.t("settings.experimental.row.sidebarOrganize.title")}
               description={language.t("settings.experimental.row.sidebarOrganize.description")}
             >
               <Select
                 data-action="settings-sidebar-organize"
-                options={settings.general.sidebarOrganizeOptions}
+                options={["list", "projects"] as const}
                 current={settings.general.sidebarOrganize()}
                 label={(mode) => language.t(`settings.experimental.sidebarOrganize.${mode}`)}
                 onSelect={(mode) => mode && settings.general.setSidebarOrganize(mode)}
@@ -58,50 +44,41 @@ export const SettingsExperimental: Component = () => {
               />
             </SettingsRow>
             <SettingsRow
-              title={language.t("settings.experimental.row.newTimeline.title")}
-              description={language.t("settings.experimental.row.newTimeline.description")}
+              title={language.t("settings.experimental.row.newIcons.title")}
+              description={language.t("settings.experimental.row.newIcons.description")}
             >
-              <div data-action="settings-new-timeline">
+              <div data-action="settings-new-icons">
                 <Switch
-                  checked={settings.general.newTimeline()}
-                  onChange={(checked) => settings.general.setNewTimeline(checked)}
-                  hideLabel
-                >
-                  {language.t("settings.experimental.row.newTimeline.title")}
-                </Switch>
+                  checked={settings.general.newIcons()}
+                  onChange={(checked) => settings.general.setNewIcons(checked)}
+                />
               </div>
             </SettingsRow>
             <SettingsRow
-              title={language.t("settings.experimental.row.newCodeModeTimeline.title")}
-              description={language.t("settings.experimental.row.newCodeModeTimeline.description")}
+              title={language.t("settings.experimental.row.foldUserMessages.title")}
+              description={language.t("settings.experimental.row.foldUserMessages.description")}
             >
-              <div data-action="settings-new-code-mode-timeline">
+              <div data-action="settings-fold-user-messages">
                 <Switch
-                  checked={settings.general.newTimeline() && settings.general.newCodeModeTimeline()}
-                  disabled={!settings.general.newTimeline()}
-                  onChange={(checked) => settings.general.setNewCodeModeTimeline(checked)}
+                  checked={settings.general.foldUserMessages()}
+                  onChange={(checked) => settings.general.setFoldUserMessages(checked)}
+                />
+              </div>
+            </SettingsRow>
+            <SettingsRow
+              title={language.t("settings.experimental.row.newQuestionUI.title")}
+              description={language.t("settings.experimental.row.newQuestionUI.description")}
+            >
+              <div data-action="settings-new-question-ui">
+                <Switch
+                  checked={settings.general.newQuestionUI()}
+                  onChange={(checked) => settings.general.setNewQuestionUI(checked)}
                   hideLabel
                 >
-                  {language.t("settings.experimental.row.newCodeModeTimeline.title")}
+                  {language.t("settings.experimental.row.newQuestionUI.title")}
                 </Switch>
               </div>
             </SettingsRow>
-            <Show when={settings.general.questionComposerAvailable}>
-              <SettingsRow
-                title={language.t("settings.experimental.row.questionComposer.title")}
-                description={language.t("settings.experimental.row.questionComposer.description")}
-              >
-                <div data-action="settings-question-composer">
-                  <Switch
-                    checked={settings.general.questionComposer()}
-                    onChange={(checked) => settings.general.setQuestionComposer(checked)}
-                    hideLabel
-                  >
-                    {language.t("settings.experimental.row.questionComposer.title")}
-                  </Switch>
-                </div>
-              </SettingsRow>
-            </Show>
           </SettingsList>
         </div>
       </div>

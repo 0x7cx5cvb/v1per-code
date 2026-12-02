@@ -4,7 +4,6 @@ import type { LocalProject } from "@/shell/state/layout"
 import { buildHomeSessionRecords, homeSessionLocation } from "./records"
 
 const session = (id: string, directory: string, projectID: string) =>
-  // SAFETY: buildHomeSessionRecords only reads id, projectID, title, location.directory, and time.
   ({
     id,
     projectID,
@@ -14,7 +13,7 @@ const session = (id: string, directory: string, projectID: string) =>
   }) as SessionInfo
 
 describe("buildHomeSessionRecords", () => {
-  const opened: LocalProject = { id: "project-a", worktree: "/repo/a" }
+  const opened = { id: "project-a", worktree: "/repo/a" } as LocalProject
   const sessions = [session("a", "/repo/a", "project-a"), session("b", "/repo/b", "project-b")]
 
   test("includes sessions outside added projects when unfiltered", () => {
@@ -49,21 +48,8 @@ describe("buildHomeSessionRecords", () => {
     expect(records[0]?.projectName).toBe("Project A")
   })
 
-  test("uses the session directory instead of the global root project", () => {
-    const global: LocalProject = { id: "global", worktree: "/" }
-
-    const records = buildHomeSessionRecords({
-      sessions: () => [session("g", "/Users/dev/lol-parser", "global")],
-      projectDirectories: () => undefined,
-      projects: () => [global],
-    })
-
-    expect(records[0]?.project).toMatchObject({ id: "global", worktree: "/Users/dev/lol-parser" })
-    expect(records[0]?.projectName).toBe("lol-parser")
-  })
-
   test("prefers the added project whose directory matches over a sibling entry with the same ID", () => {
-    const nested: LocalProject = { id: "project-a", worktree: "/repo/a/packages/app" }
+    const nested = { id: "project-a", worktree: "/repo/a/packages/app" } as LocalProject
 
     const records = buildHomeSessionRecords({
       sessions: () => [session("n", "/repo/a/packages/app", "project-a")],

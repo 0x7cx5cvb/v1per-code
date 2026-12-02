@@ -1,7 +1,6 @@
 import { Show, createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js"
 import { makeEventListener } from "@solid-primitives/event-listener"
 import { createMediaQuery } from "@solid-primitives/media"
-import { Badge } from "@opencode/ui/badge"
 import { Button } from "@opencode/ui/button"
 import { useDialog } from "@opencode/ui/context/dialog"
 import { Icon } from "@opencode/ui/icon"
@@ -14,8 +13,6 @@ import { DialogSelectModel, ModelSelectorDrawer } from "@/providers/models/selec
 import { DialogSelectModelUnpaid } from "@/providers/models/unpaid"
 import { formatKeybind, useCommand } from "@/shell/commands/command"
 import { useLanguage } from "@/runtime/i18n/language"
-import { useUsageFormat } from "@/usage/format"
-import type { ModelBadge } from "@/usage/limits"
 import type { ComposerModel } from "./model"
 import type { ComposerModelLabel } from "./model-label"
 import {
@@ -47,8 +44,7 @@ export function Composer(props: {
 
     if (preview) return preview.model
     const selection = props.model.model.selection
-    // The speed shows beside the name, so the name is the model's own.
-    const model = selection.standard?.() ?? selection.current()
+    const model = selection.current()
 
     if (model) return model.name
     const key = selection.key()
@@ -80,8 +76,6 @@ export function Composer(props: {
         attachKeybind={command.keybindParts("file.attach")}
         attachShortcut={command.keybind("file.attach")}
         alternateKeybind={[formatKeybind("mod", language.t), "↵"]}
-        queueFirstKeybind={[formatKeybind("alt", language.t), "↵"]}
-        queueFirstLabel={language.t("session.queue.first")}
         exitShellKeybind={[formatKeybind("esc", language.t)]}
         suggestionBoundary={props.suggestionBoundary}
         quickCompactControl={
@@ -98,7 +92,6 @@ export function Composer(props: {
             loading={props.model.model.loading}
             preview={!!props.model.model.preview}
             paid={props.model.model.paid}
-            badge={(props.model.model.preview ?? props.model.model).badge}
             title={language.t("command.model.choose")}
             keybind={command.keybindParts("model.choose")}
             model={props.model.model.selection}
@@ -156,7 +149,6 @@ function ComposerModelControl(props: {
   loading: boolean
   preview: boolean
   paid: boolean
-  badge?: ModelBadge
   title: string
   keybind: string[]
   model: ComposerModel["model"]["selection"]
@@ -168,21 +160,6 @@ function ComposerModelControl(props: {
   const shouldAnimate = createMemo<boolean>((previous) => previous ?? (props.loading && !props.preview))
   const mobile = createMediaQuery("(max-width: 767px)")
   const dialog = useDialog()
-  const language = useLanguage()
-  const format = useUsageFormat()
-
-  const badge = () => {
-    const value = props.badge
-
-    if (!value) return
-
-    if (value.kind === "free") return { label: language.t("model.tag.free"), danger: false }
-
-    return {
-      label: language.t("usage.budget.left", { amount: format.money(value.left, "auto") }),
-      danger: value.danger,
-    }
-  }
 
   const open = (detail: number) => {
     if (!props.paid) return props.onUnpaidClick()
@@ -250,13 +227,6 @@ function ComposerModelControl(props: {
         </Show>
         <bdi class="min-w-0 truncate">{props.label.model}</bdi>
       </span>
-      <Show when={badge()}>
-        {(item) => (
-          <Badge class="shrink-0" variant={item().danger ? "danger" : "neutral"}>
-            {item().label}
-          </Badge>
-        )}
-      </Show>
       <span class="-ml-0.5 -mr-1 flex shrink-0">
         <Icon name="chevron-down" />
       </span>

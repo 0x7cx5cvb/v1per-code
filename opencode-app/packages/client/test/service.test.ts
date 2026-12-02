@@ -148,15 +148,12 @@ test("replaces a crashed service whose registration names a dead process", async
 
   const starts: EnsureReason[] = []
   const endpoint = await run(
-    ensure(
-      {
-        file: registration,
-        version: "test",
-        command: fixture.command("delayed", "10"),
-        onStart: (reason) => starts.push(reason),
-      },
-      { spawnDelay: 50 },
-    ),
+    ensure({
+      file: registration,
+      version: "test",
+      command: fixture.command("delayed", "10"),
+      onStart: (reason) => starts.push(reason),
+    }),
   )
   const replacement = await Bun.file(registration).json()
   fixture.track(replacement.pid)
@@ -228,18 +225,22 @@ test("stop escalates when the registration disappears before the process exits",
   await expectNotListening(original.url)
   expect(await Bun.file(registration).exists()).toBe(false)
   await existing.exited
-})
+}, 15_000)
 
-test.skipIf(process.platform === "win32")("stop fails when the process survives SIGKILL", async () => {
-  await using fixture = await serviceFixture()
-  const registration = fixture.registration
-  fixture.spawnUnreaped("lingering", "60000")
-  await fixture.waitForFile()
-  const original = await Bun.file(registration).json()
+test.skipIf(process.platform === "win32")(
+  "stop fails when the process survives SIGKILL",
+  async () => {
+    await using fixture = await serviceFixture()
+    const registration = fixture.registration
+    fixture.spawnUnreaped("lingering", "60000")
+    await fixture.waitForFile()
+    const original = await Bun.file(registration).json()
 
-  await expect(run(stop({ file: registration }))).rejects.toThrow(`Server process ${original.pid} is still running`)
-  expect(await Bun.file(registration + ".signal").text()).toBe("SIGTERM")
-})
+    await expect(run(stop({ file: registration }))).rejects.toThrow(`Server process ${original.pid} is still running`)
+    expect(await Bun.file(registration + ".signal").text()).toBe("SIGTERM")
+  },
+  15_000,
+)
 
 // On Windows the original process cannot outlive SIGTERM, so no successor can register before it exits.
 test.skipIf(!catchesSigterm)(
@@ -250,14 +251,12 @@ test.skipIf(!catchesSigterm)(
     const existing = fixture.spawn("lingering", "15000")
     await fixture.waitForFile()
     const original = await Bun.file(registration).json()
-    // Boot the successor before stopping so registering it does not race the accelerated grace window.
-    const successor = fixture.spawn("controlled")
-    await fixture.waitForStarts(1)
-    const stopping = run(stop({ file: registration }, { stopPollAttempts: 50 }))
+    // Default timing keeps the grace period open long enough for the successor to register first.
+    const stopping = run(Service.stop({ file: registration }))
 
     try {
       await fixture.waitForFile(registration + ".unregistered")
-      await fixture.release(successor.pid, "ready")
+      const successor = fixture.spawn("graceful")
       await fixture.waitForFile()
       const replacement = await Bun.file(registration).json()
       expect(existing.exitCode).toBe(null)
@@ -275,6 +274,7 @@ test.skipIf(!catchesSigterm)(
       await stopping
     }
   },
+  20_000,
 )
 
 test("signals an incompatible service before starting its replacement", async () => {
@@ -300,14 +300,11 @@ test("waits for a slow winner while bounding lock probes", async () => {
   await using fixture = await serviceFixture()
   const registration = fixture.registration
   const endpoint = await run(
-    ensure(
-      {
-        file: registration,
-        version: "test",
-        command: fixture.command("coordinated"),
-      },
-      { spawnDelay: 50 },
-    ),
+    ensure({
+      file: registration,
+      version: "test",
+      command: fixture.command("coordinated"),
+    }),
   )
   const info = await Bun.file(registration).json()
   fixture.track(info.pid)
@@ -321,14 +318,11 @@ test("waits for a live contender when another contender fails", async () => {
   await using fixture = await serviceFixture()
   const registration = fixture.registration
   const endpoint = await run(
-    ensure(
-      {
-        file: registration,
-        version: "test",
-        command: fixture.command("coordinated-failed-loser", "120"),
-      },
-      { spawnDelay: 50 },
-    ),
+    ensure({
+      file: registration,
+      version: "test",
+      command: fixture.command("coordinated-failed-loser", "300"),
+    }),
   )
   const info = await Bun.file(registration).json()
   fixture.track(info.pid)
@@ -352,16 +346,18 @@ test("reports a contender that fails to start", async () => {
 
 test("reports overlapping contender failures without recruiting replacements", async () => {
   await using fixture = await serviceFixture()
+  const started = Date.now()
   const pending = run(
-    ensure({ file: fixture.registration, version: "test", command: fixture.command("controlled") }, { spawnDelay: 50 }),
+    ensure({ file: fixture.registration, version: "test", command: fixture.command("controlled") }),
   ).catch((error: unknown) => error)
   const [first, second] = await fixture.waitForStarts(2)
   await fixture.release(first, "fail")
   // Let discovery observe the exit across two accelerated spawn windows before the survivor exits.
-  await Bun.sleep(150)
+  await Bun.sleep(450)
   await fixture.release(second, "fail")
   const error = await pending
 
+  expect(Date.now() - started).toBeLessThan(3_000)
   expect(error).toBeInstanceOf(Error)
   if (!(error instanceof Error)) throw error
   expect(error.message).toContain("Server process exited with code 23")
@@ -371,19 +367,15 @@ test("reports overlapping contender failures without recruiting replacements", a
 
 test("retains a contender failure until the deadline while its survivor stalls", async () => {
   await using fixture = await serviceFixture()
-  const deadline = 500
   const started = Date.now()
   const pending = run(
-    ensure(
-      { file: fixture.registration, version: "test", command: fixture.command("controlled") },
-      { spawnDelay: 50, promiseTimeout: deadline },
-    ),
+    ensure({ file: fixture.registration, version: "test", command: fixture.command("controlled") }),
   ).catch((error: unknown) => error)
   const [first, second] = await fixture.waitForStarts(2)
   await fixture.release(first, "fail")
   const error = await pending
 
-  expect(Date.now() - started).toBeGreaterThanOrEqual(deadline)
+  expect(Date.now() - started).toBeGreaterThanOrEqual(3_000)
   expect(error).toBeInstanceOf(Error)
   if (!(error instanceof Error)) throw error
   expect(error.message).toContain("Server process exited with code 23")
@@ -394,12 +386,10 @@ test("retains a contender failure until the deadline while its survivor stalls",
 
 test("accepts a surviving contender after a failure without recruiting replacements", async () => {
   await using fixture = await serviceFixture()
-  const pending = run(
-    ensure({ file: fixture.registration, version: "test", command: fixture.command("controlled") }, { spawnDelay: 50 }),
-  )
+  const pending = run(ensure({ file: fixture.registration, version: "test", command: fixture.command("controlled") }))
   const [first, second] = await fixture.waitForStarts(2)
   await fixture.release(first, "fail")
-  await Bun.sleep(150)
+  await Bun.sleep(450)
   await fixture.release(second, "ready")
   const endpoint = await pending
 
@@ -410,9 +400,7 @@ test("accepts a surviving contender after a failure without recruiting replaceme
 
 test("recovers when an unresponsive contender is evicted after a prior failure", async () => {
   await using fixture = await serviceFixture()
-  const pending = run(
-    ensure({ file: fixture.registration, version: "test", command: fixture.command("controlled") }, { spawnDelay: 50 }),
-  )
+  const pending = run(ensure({ file: fixture.registration, version: "test", command: fixture.command("controlled") }))
   const [first, second] = await fixture.waitForStarts(2)
   await fixture.release(second, "hang")
   await fixture.waitForFile()
@@ -462,14 +450,11 @@ test("reports a slow contender that eventually fails", async () => {
   const registration = fixture.registration
   await expect(
     run(
-      ensure(
-        {
-          file: registration,
-          version: "test",
-          command: fixture.command("delayed-failed", "150"),
-        },
-        { spawnDelay: 50 },
-      ),
+      ensure({
+        file: registration,
+        version: "test",
+        command: fixture.command("delayed-failed", "500"),
+      }),
     ),
   ).rejects.toThrow("Server process exited with code 1")
 })

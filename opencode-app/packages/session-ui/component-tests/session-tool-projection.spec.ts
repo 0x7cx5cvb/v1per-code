@@ -1,7 +1,7 @@
-import { expect, test } from "../../lab/playwright/test"
+import { expect, story } from "../../stories/playwright/story"
 
 // Moved from packages/app/e2e/regression/session-timeline-projection.spec.ts
-test("renders every admitted tool family and hides timeline-only exclusions", async ({ mount }) => {
+story("renders every admitted tool family and hides timeline-only exclusions", async ({ mount }) => {
   const timeline = await mount("current-session-research-agents--agent-research", { args: { scenario: "workflow" } })
 
   const first = timeline.locator(
@@ -32,7 +32,7 @@ test("renders every admitted tool family and hides timeline-only exclusions", as
 })
 
 // Moved from packages/app/e2e/regression/session-timeline-tool-projection.spec.ts
-test("renders every tool error outcome without leaking hidden tools", async ({ mount }) => {
+story("renders every tool error outcome without leaking hidden tools", async ({ mount }) => {
   const timeline = await mount("current-session-research-agents--agent-research", { args: { scenario: "failures" } })
   const names = ["shell", "edit", "write", "patch", "webfetch", "websearch", "subagent", "skill", "mcp_probe"]
   const group = timeline.locator(`[data-timeline-part-ids="${names.map((name) => `tool_error_${name}`).join(",")}"]`)
@@ -47,7 +47,7 @@ test("renders every tool error outcome without leaking hidden tools", async ({ m
   for (const name of names) await expect(timeline.locator(`[data-timeline-part-id="tool_error_${name}"]`)).toBeVisible()
 })
 
-test("lists a failed execute's calls and keeps its error under the failed call", async ({ mount }) => {
+story("lists a failed execute's calls and keeps its error under the failed call", async ({ mount }) => {
   const timeline = await mount("current-session-terminal-work--execute-failed")
   await timeline.getByRole("button", { name: /^Used 5 / }).click()
   const failed = timeline.locator('[data-timeline-part-id="tool_execute_failed_url"]')
@@ -71,7 +71,7 @@ test("lists a failed execute's calls and keeps its error under the failed call",
 })
 
 // Moved from packages/app/e2e/regression/session-timeline-tool-projection.spec.ts
-test("transitions shell and question through running error outcomes", async ({ mount }) => {
+story("transitions shell and question through running error outcomes", async ({ mount }) => {
   const timeline = await mount("current-session-research-agents--agent-research", { args: { scenario: "transition" } })
   const shell = timeline.locator('[data-timeline-part-id="tool_transition_shell"]')
   const question = timeline.locator('[data-timeline-part-id="tool_transition_question"]')
@@ -84,7 +84,7 @@ test("transitions shell and question through running error outcomes", async ({ m
 })
 
 // Moved from packages/app/e2e/regression/session-timeline-tool-projection.spec.ts
-test("labels all web search provider variants", async ({ mount }) => {
+story("labels all web search provider variants", async ({ mount }) => {
   const timeline = await mount("current-session-research-agents--agent-research", { args: { scenario: "providers" } })
   await timeline.getByRole("button", { name: "Used 3 Parallel Web Search, Exa Web Search, Web Search" }).click()
   const tools = timeline.locator('[data-component="context-tool-group-list"]')
@@ -94,7 +94,7 @@ test("labels all web search provider variants", async ({ mount }) => {
 })
 
 // Moved from packages/app/e2e/regression/session-timeline-tool-projection.spec.ts
-test("labels completed searches with result counts", async ({ mount }) => {
+story("labels completed searches with result counts", async ({ mount }) => {
   const timeline = await mount("current-session-research-agents--agent-research", { args: { scenario: "results" } })
   const group = timeline.locator('[data-timeline-part-ids="tool_label_glob,tool_label_grep,tool_label_read"]')
   await group.locator('[data-slot="collapsible-trigger"]').click()
@@ -104,7 +104,7 @@ test("labels completed searches with result counts", async ({ mount }) => {
 })
 
 // Moved from packages/app/e2e/regression/session-timeline-tool-projection.spec.ts
-test("labels read tools from their path input", async ({ mount }) => {
+story("labels read tools from their path input", async ({ mount }) => {
   const timeline = await mount("current-session-research-agents--agent-research", { args: { scenario: "read" } })
   const group = timeline.locator('[data-timeline-part-ids="prt_read_path"]')
   await group.locator('[data-slot="collapsible-trigger"]').click()
@@ -116,7 +116,7 @@ test("labels read tools from their path input", async ({ mount }) => {
 })
 
 // Moved from packages/app/e2e/regression/session-timeline-tool-projection.spec.ts
-test("labels skill tools from IDs and result metadata", async ({ mount }) => {
+story("labels skill tools from IDs and result metadata", async ({ mount }) => {
   const timeline = await mount("current-session-research-agents--agent-research", { args: { scenario: "skills" } })
   const group = timeline.locator('[data-timeline-part-ids="tool_skill_id,tool_skill_name"]')
   await expect(group.getByRole("button")).toHaveAccessibleName("Used 2 Skill")
@@ -138,7 +138,7 @@ test("labels skill tools from IDs and result metadata", async ({ mount }) => {
 })
 
 // Moved from packages/app/e2e/regression/session-timeline-reducer-projection.spec.ts
-test("groups every collapsed tool until visible text separates the stack", async ({ mount }) => {
+story("groups every collapsed tool until visible text separates the stack", async ({ mount }) => {
   const timeline = await mount("current-session-research-agents--agent-research", { args: { scenario: "steps" } })
   await expect(timeline.locator('[data-timeline-part-ids="tool_boundary_read"]')).toBeVisible()
 
@@ -158,7 +158,7 @@ test("groups every collapsed tool until visible text separates the stack", async
 })
 
 // Moved from packages/app/e2e/regression/session-timeline-projection.spec.ts
-test("combines adjacent edit calls and repeated files into one group", async ({ mount }) => {
+story("combines adjacent edit calls and repeated files into one group", async ({ mount }) => {
   const timeline = await mount("current-session-file-changes--changing-files", { args: { scenario: "repeated" } })
   const group = timeline.locator('[data-timeline-part-ids="tool_grouped_edit_first,tool_grouped_edit_second"]')
   await expect(group.locator('[data-slot="apply-patch-filename"]')).toHaveText(["first.ts"])
@@ -166,19 +166,20 @@ test("combines adjacent edit calls and repeated files into one group", async ({ 
   await expect(group.locator('[data-scope="apply-patch"] button')).toHaveAttribute("aria-expanded", "true")
 })
 
-test("opens an execution's code and output from its View code action", async ({ mount }) => {
+story("opens an execution's code and output from its View code action", async ({ mount }) => {
   const timeline = await mount("current-session-terminal-work--execute-code")
   await timeline.getByRole("button", { name: "View code" }).first().click()
   const dialog = timeline.page().getByRole("dialog")
   await expect(dialog.getByRole("heading", { name: "Execute" })).toBeVisible()
   await expect(dialog).toContainText("Completed")
+  await expect(dialog).toContainText("2 calls")
   await expect(dialog).toContainText('const tab = await tools.browser.tabs.open({ url: "http://localhost:4399" })')
   await expect(dialog).toContainText('"tab": "tab_4f1c"')
   await expect(dialog.getByRole("button", { name: "Copy code" })).toBeVisible()
   await expect(dialog.getByRole("button", { name: "Copy output" })).toBeVisible()
 })
 
-test("wraps execute details code, pads it evenly, and starts line numbers near the block edge", async ({ mount }) => {
+story("wraps execute details code, pads it evenly, and starts line numbers near the block edge", async ({ mount }) => {
   const timeline = await mount("current-session-terminal-work--execute-code")
   const tool = timeline.locator('[data-timeline-part-id="tool_execute_long_call"]')
   await tool.hover()
@@ -192,7 +193,6 @@ test("wraps execute details code, pads it evenly, and starts line numbers near t
     const number = root.querySelector("[data-line-number-content]")!
     const lines = [...root.querySelectorAll("[data-line]")].map((line) => line.getBoundingClientRect())
     const box = element.getBoundingClientRect()
-
     return {
       paddingTop: lines[0].top - box.top,
       paddingBottom: box.bottom - lines.at(-1)!.bottom,
@@ -208,7 +208,7 @@ test("wraps execute details code, pads it evenly, and starts line numbers near t
   expect(layout.paddingBottom).toBe(4)
 })
 
-test("reveals the View code action while hovering anywhere over the execution", async ({ mount }) => {
+story("reveals the View code action while hovering anywhere over the execution", async ({ mount }) => {
   const timeline = await mount("current-session-terminal-work--execute-code")
   const tool = timeline.locator('[data-timeline-part-id="tool_execute_long_call"]')
   const action = tool.locator('[data-slot="basic-tool-action"]')
@@ -223,7 +223,7 @@ test("reveals the View code action while hovering anywhere over the execution", 
   await expect(action).toHaveCSS("opacity", "0")
 })
 
-test("keeps long execute calls inside the tool and shows the script output", async ({ mount }) => {
+story("keeps long execute calls inside the tool and shows the script output", async ({ mount }) => {
   const timeline = await mount("current-session-terminal-work--execute-code")
   const tool = timeline.locator('[data-timeline-part-id="tool_execute_long_call"]')
   const calls = tool.locator('[data-component="execute-tool-calls"]')
@@ -251,64 +251,7 @@ test("keeps long execute calls inside the tool and shows the script output", asy
   expect(overflow).toBeLessThanOrEqual(0)
 })
 
-test("lists a long script's latest calls and reveals earlier ones on request", async ({ mount }) => {
-  const timeline = await mount("current-session-terminal-work--execute-many-calls")
-  const tool = timeline.locator('[data-timeline-part-id="tool_execute_many_calls"]')
-  const rows = tool.locator('[data-slot="execute-tool-call"]:not([data-kind="output"])')
-  await expect(rows).toHaveCount(10)
-  await expect(rows.first()).toContainText("module-65.ts")
-
-  await tool.getByRole("button", { name: "+65 more" }).click()
-  await expect(rows).toHaveCount(60)
-
-  // The last reveal removes the button, so focus moves on to the first call instead of the page.
-  await tool.getByRole("button", { name: "+15 more" }).press("Enter")
-  await expect(rows).toHaveCount(75)
-  await expect(rows.first()).toContainText("module-0.ts")
-  await expect(rows.first()).toBeFocused()
-})
-
-test("opens execute rows while a text field elsewhere keeps its selection", async ({ mount }) => {
-  const timeline = await mount("current-session-terminal-work--execute-code")
-  const rows = timeline.locator('[data-timeline-part-id="tool_execute_long_call"] [data-slot="execute-tool-call"]')
-
-  // As in the app: its shell makes the rows non-selectable, so a press on one clears no selection, and a field such
-  // as the browser's address keeps the text it selected after focus leaves it.
-  await timeline.evaluate((root) => {
-    const field = document.createElement("input")
-    field.setAttribute("aria-label", "Address")
-    field.value = "https://alpha.example/"
-    field.style.userSelect = "text"
-    root.style.userSelect = "none"
-    root.prepend(field)
-  })
-  await timeline.getByRole("textbox", { name: "Address" }).selectText()
-
-  await rows.nth(1).click()
-  await expect(rows.nth(1)).toHaveAttribute("aria-expanded", "true")
-  await rows.first().click()
-  await expect(rows.first()).toHaveAttribute("aria-expanded", "true")
-  // The rows opened under the field's selection, not because a press cleared it.
-  expect(await timeline.evaluate(() => window.getSelection()?.toString())).toBe("https://alpha.example/")
-})
-
-test("keeps an execute row closed when the press selects its text", async ({ mount }) => {
-  const timeline = await mount("current-session-terminal-work--execute-code")
-  const row = timeline.locator('[data-timeline-part-id="tool_execute_long_call"] [data-slot="execute-tool-call"]').first()
-  const name = await row.locator('[data-slot="execute-tool-call-name"]').boundingBox()
-
-  if (!name) throw new Error("The execute call has no name to select")
-  const page = timeline.page()
-  await page.mouse.move(name.x + 1, name.y + name.height / 2)
-  await page.mouse.down()
-  await page.mouse.move(name.x + name.width - 1, name.y + name.height / 2, { steps: 4 })
-  await page.mouse.up()
-
-  expect(await timeline.evaluate(() => window.getSelection()?.toString())).not.toBe("")
-  await expect(row).toHaveAttribute("aria-expanded", "false")
-})
-
-test("shows a failed execution's error in place of its output", async ({ mount }) => {
+story("shows a failed execution's error in place of its output", async ({ mount }) => {
   const timeline = await mount("current-session-terminal-work--execute-failed")
   await timeline.getByRole("button", { name: /^Used 5 / }).click()
   await timeline

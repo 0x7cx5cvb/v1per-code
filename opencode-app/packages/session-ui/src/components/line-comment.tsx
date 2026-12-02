@@ -111,7 +111,7 @@ export const LineCommentAnchor = (props: LineCommentAnchorProps) => {
             >
               <Show
                 when={props.inline}
-                fallback={<Icon name={icon()} />}
+                fallback={<Icon name={icon() === "plus" ? "plus-small" : "comment"} size="small" />}
               >
                 <InlineGlyph icon={icon()} />
               </Show>

@@ -1,5 +1,3 @@
-import { sessionReferenceRange } from "./markdown-session-links"
-
 // Chromium's default copy inlines computed styles, so text copied from a dark theme pastes as light text on the
 // destination's white page. Copied HTML keeps only semantic markup and lets the destination style it.
 
@@ -15,7 +13,6 @@ const removedSelector = [
   '[aria-hidden="true"]',
   ".sr-only",
   '[data-slot="markdown-copy-button"]',
-  '[data-slot="markdown-code-toolbar"]',
 ].join(", ")
 
 // Ancestors that give a partial selection its meaning, such as a phrase inside bold text or a line inside a code block.
@@ -71,10 +68,8 @@ function hasProtocol(value: string, protocols: Set<string>) {
 }
 
 export function markdownClipboardHtml(root: Element, range: Range) {
-  const selection = sessionReferenceRange(range)
-
-  const ancestor = selection.commonAncestorContainer
-  let content: Node = selection.cloneContents()
+  const ancestor = range.commonAncestorContainer
+  let content: Node = range.cloneContents()
 
   for (
     let element = ancestor instanceof Element ? ancestor : ancestor.parentElement;
@@ -89,11 +84,6 @@ export function markdownClipboardHtml(root: Element, range: Range) {
 
   const container = document.createElement("div")
   container.appendChild(content)
-  container.querySelectorAll<HTMLElement>("[data-session-reference]").forEach((reference) => {
-    const code = document.createElement("code")
-    code.textContent = reference.dataset.sessionReference ?? ""
-    reference.replaceWith(code)
-  })
   container.querySelectorAll(removedSelector).forEach((element) => element.remove())
   container.querySelectorAll("*").forEach(sanitizeAttributes)
 

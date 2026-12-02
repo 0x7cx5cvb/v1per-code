@@ -15,14 +15,6 @@ export type SessionForkDraft = {
   readonly context: readonly ContextItem[]
 }
 
-/** What a fork keeps: the whole history, or the history above one of its prompts. */
-export type SessionForkTarget = { readonly type: "full" } | { readonly type: "before"; readonly messageID: string }
-
-/** A fork's target with what its composer gets back: nothing for the whole history, the prompt for a prompt's fork. */
-export type SessionForkBoundary =
-  | { readonly type: "full" }
-  | { readonly type: "before"; readonly messageID: string; readonly draft: SessionForkDraft }
-
 export type SessionForkState =
   | { readonly status: "idle"; readonly surface: SessionForkSurface; readonly attempt: number }
   | {
@@ -30,7 +22,8 @@ export type SessionForkState =
       readonly surface: SessionForkSurface
       readonly attempt: number
       readonly sessionID: string
-      readonly boundary: SessionForkBoundary
+      readonly messageID: string
+      readonly draft: SessionForkDraft
     }
   | { readonly status: "closed"; readonly surface: SessionForkSurface; readonly attempt: number }
 
@@ -38,7 +31,8 @@ export type SessionForkEvent =
   | {
       readonly type: "fork.requested"
       readonly sessionID: string
-      readonly boundary: SessionForkBoundary
+      readonly messageID: string
+      readonly draft: SessionForkDraft
     }
   | { readonly type: "fork.succeeded"; readonly attempt: number; readonly session: SessionInfo }
   | { readonly type: "fork.failed"; readonly attempt: number; readonly message: string }
@@ -53,8 +47,7 @@ export type SessionForkEffect =
       readonly type: "fork.start"
       readonly attempt: number
       readonly sessionID: string
-      /** The prompt the fork ends before, or undefined to copy the full history. */
-      readonly before: string | undefined
+      readonly messageID: string
       readonly timeoutMs: number
     }
   /** Ends a run nobody waits for any more: aborts its request and resolves its caller with false. */
@@ -63,7 +56,7 @@ export type SessionForkEffect =
       readonly type: "fork.open"
       readonly attempt: number
       readonly session: SessionInfo
-      readonly draft: SessionForkDraft | undefined
+      readonly draft: SessionForkDraft
     }
   | { readonly type: "fork.fail"; readonly attempt: number; readonly message?: string }
   | { readonly type: "dialog.close" }
@@ -112,14 +105,15 @@ export function transitionSessionFork(state: SessionForkState, event: SessionFor
         surface: state.surface,
         attempt,
         sessionID: event.sessionID,
-        boundary: event.boundary,
+        messageID: event.messageID,
+        draft: event.draft,
       },
       effects: [
         {
           type: "fork.start",
           attempt,
           sessionID: event.sessionID,
-          before: event.boundary.type === "before" ? event.boundary.messageID : undefined,
+          messageID: event.messageID,
           timeoutMs: FORK_TIMEOUT_MS,
         },
       ],
@@ -135,7 +129,7 @@ export function transitionSessionFork(state: SessionForkState, event: SessionFor
       type: "fork.open",
       attempt: state.attempt,
       session: event.session,
-      draft: state.boundary.type === "before" ? state.boundary.draft : undefined,
+      draft: state.draft,
     }
 
     if (state.surface === "inline") return { state: idle, effects: [open] }
@@ -162,12 +156,8 @@ export function transitionSessionFork(state: SessionForkState, event: SessionFor
 export function selectSessionForkView(state: SessionForkState) {
   return {
     disabled: state.status !== "idle",
-    pending: state.status === "forking" ? forkTarget(state.boundary) : undefined,
+    pendingMessageID: state.status === "forking" ? state.messageID : undefined,
   }
-}
-
-function forkTarget(boundary: SessionForkBoundary): SessionForkTarget {
-  return boundary.type === "before" ? { type: "before", messageID: boundary.messageID } : boundary
 }
 
 function cancel(state: SessionForkState): SessionForkEffect[] {

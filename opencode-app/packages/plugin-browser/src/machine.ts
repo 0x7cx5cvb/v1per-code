@@ -5,7 +5,6 @@ import type { Session } from "@opencode/schema/session"
 import { Tool } from "@opencode/schema/tool"
 import type { Browser } from "./rpc.js"
 import { BrowserSkill } from "./skill.js"
-import { Wildcard } from "./wildcard.js"
 
 /** How long one permission sync (`session.get` and, when needed, `session.update`) may take. The desktop waits 15 s. */
 export const PERMISSION_SYNC_TIMEOUT_MS = 10_000
@@ -503,11 +502,7 @@ function settleRequest(
   return [
     settle({
       ok: false,
-      // The code stays readable apart from the message, so the server acts on it without parsing text.
-      error: new Tool.Error({
-        message: `[browser.${event.outcome.code}] ${event.outcome.message}`,
-        metadata: { code: event.outcome.code },
-      }),
+      error: new Tool.Error({ message: `[browser.${event.outcome.code}] ${event.outcome.message}` }),
     }),
   ]
 }
@@ -553,7 +548,11 @@ export function reconcileBrowserPermissions(
   allow: boolean,
 ): Permission.Rule[] | undefined {
   const rules = current ?? []
-  const kept = rules.filter((rule) => !isGrant(rule))
+  const kept = rules.filter(
+    (rule) =>
+      rule.effect !== "allow" ||
+      !ACCESS.some((access) => access.action === rule.action && access.resource === rule.resource),
+  )
   const next = allow ? [...kept, ...ACCESS.map((rule) => ({ ...rule, effect: "allow" as const }))] : kept
   const unchanged =
     next.length === rules.length &&
@@ -567,35 +566,8 @@ export function reconcileBrowserPermissions(
   return unchanged ? undefined : next
 }
 
-/**
- * One of the allows an attachment grants. A grant that holds only the browser allow, as some versions wrote it, is
- * recognised too, so a revoke or the startup sweep removes it. A user rule of the same shape cannot be told apart
- * from it.
- */
-export function isGrant(rule: Permission.Rule) {
-  return rule.effect === "allow" && ACCESS.some((access) => access.action === rule.action && access.resource === rule.resource)
-}
-
-/**
- * The rule that decides `browser` on `operation`, picked as core's `Permission.evaluate` picks it: the last rule whose
- * action and resource patterns both match. Undefined when none matches.
- */
-export function selectBrowserRule(rules: readonly Permission.Rule[], operation: string) {
-  const ignoreCase = process.platform === "win32"
-  return rules.findLast(
-    (rule) =>
-      Wildcard.match("browser", rule.action, ignoreCase) && Wildcard.match(operation, rule.resource, ignoreCase),
-  )
-}
-
-
 export function isConnectionDisposed(state: ConnectionState) {
   return state.status === "disposed"
-}
-
-/** Whether the session has an attachment or a permission sync in flight, either of which owns its browser rules. */
-export function hasSession(state: ConnectionState, sessionID: Session.ID) {
-  return state.sessions.has(sessionID)
 }
 
 /** The attempt the next `attach` gets; the driver keys its handle by it before dispatching `attach.started`. */
@@ -634,15 +606,13 @@ export function selectPendingCommand(
   return entry.pending.get(requestID)
 }
 
-/**
- * The session's attached connection, or the error a tool call returns while it has none. Reads nothing about its tabs,
- * so it may answer before the call is authorized.
- */
-export function selectConnection(
+/** The attachment and tab a browser tool call targets, or the error the tool returns. */
+export function selectTarget(
   state: ConnectionState,
   sessionID: Session.ID,
+  action: Browser.Action,
 ):
-  | { readonly ok: true; readonly connectionID: string; readonly tabs: readonly Browser.Tab[] }
+  | { readonly ok: true; readonly connectionID: string; readonly tab: Browser.Tab | undefined }
   | { readonly ok: false; readonly error: Tool.Error } {
   const entry = state.status === "active" ? state.sessions.get(sessionID) : undefined
 
@@ -651,7 +621,7 @@ export function selectConnection(
       ok: false,
       error: new Tool.Error({
         message:
-          "No browser is attached to this session. It attaches when the session is open in the OpenCode desktop app. No action ran. Continue without the browser; retry only after it attaches.",
+          "[browser.disconnected] No desktop browser is connected to this session. Open this session in the desktop app and wait for it to connect. Then call browser.tabs.list({}). Repeating browser actions while disconnected will not help.",
       }),
     }
 
@@ -660,60 +630,34 @@ export function selectConnection(
       ok: false,
       error: new Tool.Error({
         message:
-          "The desktop browser is still connecting to this session. No action ran. Retry only after it attaches.",
+          "[browser.disconnected] The desktop browser is still connecting to this session; no action ran. Call browser.tabs.list({}) once it finishes connecting.",
+      }),
+    }
+  const tab = "tabID" in action ? entry.browserState.tabs.find((tab) => tab.id === action.tabID) : undefined
+
+  if ("tabID" in action && !tab)
+    return {
+      ok: false,
+      error: new Tool.Error({
+        message:
+          "[browser.tab_unavailable] This tab is closed or does not belong to the connected session. Call browser.tabs.list({}) and use an exact returned tabID. If no tabs exist, use browser.tabs.open({}). Never substitute a request ID, file ID, or element ref for tabID.",
       }),
     }
 
-  return { ok: true, connectionID: entry.connectionID, tabs: entry.browserState.tabs }
-}
-
-/**
- * The attachment and tab a browser tool call targets, or the error the tool returns. The error for an unknown tab lists
- * the session's tabs, so this runs only once the call is authorized.
- */
-export function selectTarget(
-  state: ConnectionState,
-  sessionID: Session.ID,
-  action: Browser.Action,
-):
-  | { readonly ok: true; readonly connectionID: string; readonly tab: Browser.Tab | undefined }
-  | { readonly ok: false; readonly error: Tool.Error } {
-  const connection = selectConnection(state, sessionID)
-
-  if (!connection.ok) return connection
-  const tab = "tabID" in action ? connection.tabs.find((tab) => tab.id === action.tabID) : undefined
-
-  if ("tabID" in action && !tab) return { ok: false, error: tabUnavailable(action.tabID, connection.tabs) }
-
-  return { ok: true, connectionID: connection.connectionID, tab }
-}
-
-// Lists the session's open tabs, bounded, so the next call can use one directly.
-function tabUnavailable(tabID: Browser.TabID, tabs: readonly Browser.Tab[]) {
-  const listed = tabs
-    .slice(0, 10)
-    .map((tab) => `${tab.id} (${tab.url.length > 100 ? `${tab.url.slice(0, 100)}…` : tab.url})`)
-  const more = tabs.length > listed.length ? `, and ${tabs.length - listed.length} more from browser.tabs.list({})` : ""
-  return new Tool.Error({
-    message: `[browser.tab_unavailable] No open tab in this session has the ID ${tabID}; it was closed or came from another session. ${
-      listed.length
-        ? `Open tabs: ${listed.join(", ")}${more}. Use one of these IDs`
-        : "This session has no open tabs. Open one with browser.tabs.open({ url })"
-    }. Never use a request ID, file ID, or element ref as a tabID.`,
-  })
+  return { ok: true, connectionID: entry.connectionID, tab }
 }
 
 function disconnectedBeforeDispatch() {
   return new Tool.Error({
     message:
-      "[browser.disconnected] The desktop app disconnected before this action was sent; no action ran. Call browser.tabs.list({}) to check whether it has reconnected before you try again.",
+      "[browser.disconnected] The desktop browser disconnected before this action was sent; no action ran. Reconnect this session in the desktop app, then call browser.tabs.list({}).",
   })
 }
 
 function disconnectedAfterDispatch() {
   return new Tool.Error({
     message:
-      "[browser.disconnected] The desktop app disconnected while this action ran; the action may already have run. Once browser.tabs.list({}) succeeds again, inspect the tab with browser.snapshot({tabID}) before you repeat a click, submission, upload, or evaluation.",
+      "[browser.disconnected] Browser connection closed; the action may already have run. Reconnect this session in the desktop app, call browser.tabs.list({}), and inspect the target tab with browser.snapshot({tabID}). Do not repeat clicks, submissions, uploads, or evaluations until their outcome is known.",
   })
 }
 

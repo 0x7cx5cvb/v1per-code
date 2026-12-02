@@ -9,13 +9,12 @@ import type {
   Live,
   SessionRef,
   SessionScreen,
-  SetupContext,
 } from "@opencode/plugin/gui"
-import type { BuiltinContext, BuiltinPanelTab } from "@opencode/plugin/gui/builtin"
+import type { BuiltinPanelTab } from "@opencode/plugin/gui/builtin"
 import type { Bridge, BridgeMessage, EnableState, Installed } from "@opencode/plugin/gui/host"
 import type { JSHandle } from "@playwright/test"
 import type { mountCodeBlocks, mountThemes } from "./plugin-host.fixture"
-import { expect, sourceURL, test } from "../../lab/playwright/test"
+import { expect, sourceURL, story } from "../../stories/playwright/story"
 
 const fixture = sourceURL(new URL("./plugin-host.fixture.tsx", import.meta.url))
 
@@ -37,12 +36,12 @@ type Asked = { dialogs?: Dialogs; end?: () => void; prompt?: Promise<string | un
 /** What the pre-mount case reads from inside its plugin's setup. */
 type Reads = { state?: () => string; font?: () => string; prefs?: { value?: { count: number }; ready(): boolean } }
 
-test.beforeEach(async ({ mount }) => {
-  // Any page loads the app; the fixture mounts the real host beside it.
+story.beforeEach(async ({ mount }) => {
+  // Any story loads the app; the fixture mounts the real host beside it.
   await mount("ui-line-comment--editor")
 })
 
-test("a plugin that finishes loading after the host unmounts is never set up", async ({ page }) => {
+story("a plugin that finishes loading after the host unmounts is never set up", async ({ page }) => {
   const setups = await page.evaluate(async (fixture) => {
     const { mountPluginHost } = await import(fixture)
     const host = mountPluginHost()
@@ -57,7 +56,7 @@ test("a plugin that finishes loading after the host unmounts is never set up", a
   expect(setups).toBe(0)
 })
 
-test("async work from synchronous setup cannot register after the host unmounts", async ({ page }) => {
+story("async work from synchronous setup cannot register after the host unmounts", async ({ page }) => {
   const result = await page.evaluate(async (fixture) => {
     const { mountPluginHost, onCleanup } = await import(fixture)
     const host = mountPluginHost()
@@ -90,7 +89,7 @@ test("async work from synchronous setup cannot register after the host unmounts"
   expect(result).toEqual({ before: 1, after: 0, cleaned: ["owner"], aborted: true })
 })
 
-test("older loads neither set up nor fail over the replacement after reloads", async ({ page }) => {
+story("older loads neither set up nor fail over the replacement after reloads", async ({ page }) => {
   const result = await page.evaluate(async (fixture) => {
     const { mountPluginHost } = await import(fixture)
     const host = mountPluginHost()
@@ -111,7 +110,7 @@ test("older loads neither set up nor fail over the replacement after reloads", a
   expect(result).toEqual({ setups: ["third"], status: "active" })
 })
 
-test("a dialog service kept from before a reload opens and closes nothing under the replacement", async ({ page }) => {
+story("a dialog service kept from before a reload opens and closes nothing under the replacement", async ({ page }) => {
   const result = await page.evaluate(async (fixture) => {
     const { mountPluginHost } = await import(fixture)
     const host = mountPluginHost()
@@ -140,7 +139,7 @@ test("a dialog service kept from before a reload opens and closes nothing under 
   expect(result).toEqual({ stale: false, fresh: true })
 })
 
-test("a dialog handle closes its own dialog, and a dialog closes with the scope that opened it", async ({ page }) => {
+story("a dialog handle closes its own dialog, and a dialog closes with the scope that opened it", async ({ page }) => {
   const result = await page.evaluate(async (fixture) => {
     const { mountPluginHost, createKeyed, createSignal } = await import(fixture)
     const host = mountPluginHost()
@@ -184,7 +183,7 @@ test("a dialog handle closes its own dialog, and a dialog closes with the scope 
   })
 })
 
-test("Escape closes the top dialog while a dialog below it plays its exit animation", async ({ page }) => {
+story("Escape closes the top dialog while a dialog below it plays its exit animation", async ({ page }) => {
   const result = await page.evaluate(async (fixture) => {
     const { mountPluginHost, until } = await import(fixture)
     const host = mountPluginHost()
@@ -208,7 +207,7 @@ test("Escape closes the top dialog while a dialog below it plays its exit animat
   expect(result).toEqual(["below"])
 })
 
-test("a dialog closes itself while the dialog above it exits, and a double close never reaches below", async ({
+story("a dialog closes itself while the dialog above it exits, and a double close never reaches below", async ({
   page,
 }) => {
   const result = await page.evaluate(async (fixture) => {
@@ -244,7 +243,7 @@ test("a dialog closes itself while the dialog above it exits, and a double close
   expect(result).toEqual(["base"])
 })
 
-test("a dialog pushed in the same tick as a reload never mounts", async ({ page }) => {
+story("a dialog pushed in the same tick as a reload never mounts", async ({ page }) => {
   const shown = await page.evaluate(async (fixture) => {
     const { mountPluginHost } = await import(fixture)
     const host = mountPluginHost()
@@ -264,7 +263,7 @@ test("a dialog pushed in the same tick as a reload never mounts", async ({ page 
   expect(shown).toBe(false)
 })
 
-test(
+story(
   "confirm, alert, prompt and select answer once: with the user's pick, else when their dialog or plugin goes away",
   async ({ page }) => {
     const result = await page.evaluate(async (fixture) => {
@@ -344,7 +343,7 @@ test(
   },
 )
 
-test("a plugin's toasts close when it goes away, and a handle closes only its own toast", async ({ page }) => {
+story("a plugin's toasts close when it goes away, and a handle closes only its own toast", async ({ page }) => {
   const result = await page.evaluate(async (fixture) => {
     const { mountHostApis, until } = await import(fixture)
     const shown = (title: string) => !!document.body.textContent?.includes(title)
@@ -381,7 +380,7 @@ test("a plugin's toasts close when it goes away, and a handle closes only its ow
   expect(result).toEqual({ kept: true, setups: 2 })
 })
 
-test("ctx.ui renders the app's components in a contribution, a host menu and a dialog", async ({ page }) => {
+story("ctx.ui renders the app's components in a contribution, a host menu and a dialog", async ({ page }) => {
   await page.evaluate(async (fixture) => {
     const { mountSessionRegion, until, createComponent, createSignal, Slot } = await import(fixture)
 
@@ -603,7 +602,7 @@ test("ctx.ui renders the app's components in a contribution, a host menu and a d
   )
 })
 
-test(
+story(
   "routing A, B, then A again: a kept session stays A, the same screen follows the route, and no render remounts",
   async ({ page }) => {
     const result = await page.evaluate(async (fixture) => {
@@ -703,7 +702,7 @@ test(
   },
 )
 
-test(
+story(
   "before the app interface mounts, host APIs read their defaults and keep writes and dialogs until it mounts",
   async ({ page }) => {
     const result = await page.evaluate(async (fixture) => {
@@ -752,7 +751,7 @@ test(
 
       const read = () => ({
         state: reads.state?.(),
-        font: reads.font?.().startsWith('"OpenMono"') ? "default mono" : reads.font?.(),
+        font: reads.font?.().startsWith('"JetBrainsMono Nerd Font Mono"') ? "default mono" : reads.font?.(),
         prefs: reads.prefs?.value?.count,
         ready: reads.prefs?.ready(),
         writes: [...host.writes],
@@ -832,7 +831,7 @@ const tiers: readonly { name: string; tabs: readonly BuiltinPanelTab[]; active?:
 ]
 
 tiers.forEach((row) => {
-  test(`panel fallback: ${row.name}`, async ({ page }) => {
+  story(`panel fallback: ${row.name}`, async ({ page }) => {
     const selected = await page.evaluate(
       async (input) => {
         const { mountSessionRegion, Panel, until } = await import(input.fixture)
@@ -863,7 +862,7 @@ tiers.forEach((row) => {
   })
 })
 
-test("a plugin reloaded while disabled starts when it is enabled again", async ({ page }) => {
+story("a plugin reloaded while disabled starts when it is enabled again", async ({ page }) => {
   const result = await page.evaluate(async (fixture) => {
     const { mountPluginHost } = await import(fixture)
     const host = mountPluginHost()
@@ -892,7 +891,7 @@ test("a plugin reloaded while disabled starts when it is enabled again", async (
   expect(result).toEqual({ afterReload: "disabled", setups: ["first", "enabled"], status: "active" })
 })
 
-test(
+story(
   "a registration is withdrawn with the scope that made it, and at once when that scope already ended",
   async ({ page }) => {
     const result = await page.evaluate(async (fixture) => {
@@ -935,7 +934,7 @@ test(
   },
 )
 
-test("a contribution that throws renders nothing and records the error; the others stay", async ({ page }) => {
+story("a contribution that throws renders nothing and records the error; the others stay", async ({ page }) => {
   const result = await page.evaluate(async (fixture) => {
     const { mountPlugins, until, Slot } = await import(fixture)
     const text = (value: string) => () => Object.assign(document.createElement("p"), { textContent: value })
@@ -986,7 +985,7 @@ test("a contribution that throws renders nothing and records the error; the othe
   })
 })
 
-test(
+story(
   "plugin GUIs join, hot-reload in place, run their returned cleanup and leave, without holding startup",
   async ({ page }) => {
     const result = await page.evaluate(async (fixture) => {
@@ -1044,7 +1043,7 @@ test(
   },
 )
 
-test("a throwing effect or state reader fails only its own plugin; later plugins still activate", async ({ page }) => {
+story("a throwing effect or state reader fails only its own plugin; later plugins still activate", async ({ page }) => {
   const result = await page.evaluate(async (fixture) => {
     const { mountPlugins, until, createMemo, createRoot } = await import(fixture)
     const later = Promise.withResolvers<void>()
@@ -1101,7 +1100,7 @@ test("a throwing effect or state reader fails only its own plugin; later plugins
   expect(result).toEqual({ acme: "active", broken: true, later: "active", escaped: [] })
 })
 
-test(
+story(
   "a plugin follows another's contract across load, reload and disable, provides only its own, and a failed one stays failed",
   async ({ page }) => {
     const result = await page.evaluate(async (fixture) => {
@@ -1179,7 +1178,7 @@ test(
   },
 )
 
-test(
+story(
   "a plugin's own main client waits for main, follows its state, and rejects once main cannot answer",
   async ({ page }) => {
     const result = await page.evaluate(async (fixture) => {
@@ -1260,35 +1259,7 @@ test(
   },
 )
 
-test("a scoped contract binds the consuming instance, not the plugin that happens to call a saved method", async ({ page }) => {
-  const result = await page.evaluate(async (fixture) => {
-    const { Contract, mountPlugins, until } = await import(fixture)
-    const token: Contract<() => string> = Contract.define("provider.scoped")
-    const reads = new Map<string, () => Live<() => string>>()
-
-    const host = mountPlugins({ definitions: [
-      { id: "provider", windowEntry: async () => ({ default: (ctx: BuiltinContext) =>
-        ctx.provideFor(token, (consumer) => () => consumer) }) },
-      ...["one", "two"].map(id => ({ id, windowEntry: async () => ({ default: (ctx: Context) => { reads.set(id, ctx.use(token)) } }) })),
-    ] })
-
-    await until(() => ["one", "two"].every(id => reads.get(id)?.().status === "active"))
-
-    const owners = ["one", "two"].map(id => {
-      const value = reads.get(id)?.()
-
-      return value?.status === "active" && value.value()
-    })
-
-    host.unmount()
-
-    return owners
-  }, fixture)
-
-  expect(result).toEqual(["one", "two"])
-})
-
-test("a contract component reads its provider context and preserves reactive props", async ({ page }) => {
+story("a contract component reads its provider context and preserves reactive props", async ({ page }) => {
   const result = await page.evaluate(async (fixture) => {
     const { bindPlugin, createComponent, createSignal, Contract, mountPlugins, Slot, until, usePlugin } = await import(
       fixture
@@ -1357,7 +1328,7 @@ test("a contract component reads its provider context and preserves reactive pro
   expect(result).toEqual({ context: "provider", mounts: 1, before: "before", after: "after" })
 })
 
-test("Extensions › Plugins merges the own server's plugins with the desktop GUIs they run", async ({ page }, info) => {
+story("Extensions › Plugins merges the own server's plugins with the desktop GUIs they run", async ({ page }, info) => {
   const calls = await page.evaluateHandle(async (fixture) => {
     const { mountPlugins, until } = await import(fixture)
     const calls: string[] = []
@@ -1474,7 +1445,7 @@ test("Extensions › Plugins merges the own server's plugins with the desktop GU
   await expect(plugins.getByRole("button", { name: "Reload" })).toHaveCount(5)
   await expect(plugins.getByText("Active", { exact: true })).toHaveCount(0)
 
-  // The fixture mounts below the page, out of the viewport, so the controls are driven from the keyboard.
+  // The fixture mounts below the story, out of the viewport, so the controls are driven from the keyboard.
   await plugins.getByRole("switch", { name: "acme" }).press("Space")
   await plugins.getByRole("button", { name: "Reload" }).nth(1).press("Enter")
   expect(await calls.jsonValue()).toEqual(["disable acme", "reload flaky"])
@@ -1483,7 +1454,7 @@ test("Extensions › Plugins merges the own server's plugins with the desktop GU
 const invalidSetups = ["promise", "thenable"]
 
 invalidSetups.forEach((kind) => {
-  test(`window setup rejects a returned ${kind}`, async ({ page }) => {
+  story(`window setup rejects a returned ${kind}`, async ({ page }) => {
     const result = await page.evaluate(
       async (input) => {
         const { mountPlugins, until } = await import(input.fixture)
@@ -1544,7 +1515,7 @@ invalidSetups.forEach((kind) => {
   })
 })
 
-test("declared global stores load before setup, so setup reads the stored value", async ({ page }) => {
+story("declared global stores load before setup, so setup reads the stored value", async ({ page }) => {
   const result = await page.evaluate(async (fixture) => {
     const { mountPlugins, until, Schema, Store } = await import(fixture)
     const Prefs = Schema.Struct({ open: Schema.Boolean })
@@ -1577,7 +1548,7 @@ test("declared global stores load before setup, so setup reads the stored value"
   expect(result).toEqual({ held: { status: "loading", seen: [] }, seen: [true] })
 })
 
-test("startup enable state does not wait for the manager, and live updates beat older replies", async ({ page }) => {
+story("startup enable state does not wait for the manager, and live updates beat older replies", async ({ page }) => {
   const result = await page.evaluate(async (fixture) => {
     const { Contract, mountPlugins, until } = await import(fixture)
     const Provider: Contract<number, "disabled.value"> = Contract.define("disabled.value")
@@ -1703,7 +1674,7 @@ test("startup enable state does not wait for the manager, and live updates beat 
   })
 })
 
-test(
+story(
   "a plugin theme joins the theme picker and leaves it with its plugin, keeping the user's choice",
   async ({ page }) => {
     const result = await page.evaluate(async (fixture) => {
@@ -1765,14 +1736,14 @@ test(
 
     expect(result).toEqual({
       // Alphabetical among the app's themes, not appended after them.
-      neighbors: ["Mercury", "Midnight", "Modus"],
+      neighbors: ["Mercury", "Midnight", "Monokai"],
       withdrawn: { listed: false, selected: "oc-2", stored: "acme:midnight" },
       restored: "acme:midnight",
     })
   },
 )
 
-test("a theme preview survives a system light/dark flip and a plugin theme arriving, and is never saved", async ({
+story("a theme preview survives a system light/dark flip and a plugin theme arriving, and is never saved", async ({
   page,
 }) => {
   await page.emulateMedia({ colorScheme: "dark" })
@@ -1888,7 +1859,7 @@ test("a theme preview survives a system light/dark flip and a plugin theme arriv
   })
 })
 
-test("a selected plugin theme that never returns shows the default theme once plugins settle", async ({ page }) => {
+story("a selected plugin theme that never returns shows the default theme once plugins settle", async ({ page }) => {
   const result = await page.evaluate(async (fixture) => {
     const { mountThemes, until } = await import(fixture)
     const root = document.documentElement
@@ -1924,7 +1895,7 @@ test("a selected plugin theme that never returns shows the default theme once pl
   })
 })
 
-test(
+story(
   "a panel with a width of its own sizes the side region and keeps the width the user drags it to",
   async ({ page }) => {
     const result = await page.evaluate(async (fixture) => {
@@ -1982,7 +1953,7 @@ test(
   },
 )
 
-test("composer pills show per session, open their rows, and fail only their own plugin", async ({ page }) => {
+story("composer pills show per session, open their rows, and fail only their own plugin", async ({ page }) => {
   const statuses = await page.evaluate(async (fixture) => {
     const { mountComposerPills, until, ComposerPill } = await import(fixture)
 
@@ -2070,7 +2041,7 @@ test("composer pills show per session, open their rows, and fail only their own 
   await expect(page.locator("body")).toHaveAttribute("data-picked", "12")
 })
 
-test("a composer pill with a menu opens only the plugin's content, named by the view", async ({ page }) => {
+story("a composer pill with a menu opens the plugin's content under the host's heading", async ({ page }) => {
   await page.evaluate(async (fixture) => {
     const { mountComposerPills, until, ComposerPill } = await import(fixture)
 
@@ -2106,9 +2077,7 @@ test("a composer pill with a menu opens only the plugin's content, named by the 
 
   await pill.click()
   const popover = page.locator('[data-slot="session-plugin-pill-popover"]')
-  // The popover is the plugin's alone: the title names it but the host draws no heading.
-  await expect(popover).toHaveAttribute("aria-label", "Ship the release")
-  await expect(popover.getByText("Ship the release")).toHaveCount(0)
+  await expect(popover.getByText("Ship the release")).toBeVisible()
   await expect(popover.locator('[data-slot="session-plugin-pill-row"]')).toHaveCount(0)
   await expect(popover.getByTestId("goal-pause")).toHaveText("Pause /repo")
 
@@ -2120,101 +2089,7 @@ test("a composer pill with a menu opens only the plugin's content, named by the 
   await expect(page.getByTestId("goal-pause")).toBeVisible()
 })
 
-test(
-  "a plugin's declared icons draw by name in SDK fields and in the app, move, and leave with the plugin",
-  async ({ page }) => {
-    await page.evaluate(async (fixture) => {
-      const { mountComposerPills, until, ComposerPill, createSignal } = await import(fixture)
-      const [round, setRound] = createSignal(1)
-      document.body.addEventListener("next-round", () => setRound(round() + 1))
-
-      const host = mountComposerPills({
-        definitions: [
-          {
-            id: "acme",
-            // Its core pulses; the first frame is the resting drawing.
-            icons: {
-              goal: `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none">
-              <circle cx="8" cy="8" r="6.5" stroke="currentColor"/>
-              <circle data-testid="goal-core" cx="8" cy="8" r="2" fill="currentColor">
-                <animate attributeName="r" values="2;5;2" dur="0.4s" repeatCount="indefinite"/>
-              </circle>
-            </svg>`,
-            },
-            windowEntry: async () => ({
-              default: (ctx: SetupContext<{ readonly icons: { readonly goal: string } }>) =>
-                void ctx.add(ComposerPill, {
-                  id: "goal",
-                  show: () => ({ label: `Round ${round()}`, icon: ctx.icons.goal, tone: "warning" }),
-                }),
-            }),
-          },
-          // A declared icon that is not an SVG document fails its own plugin before setup.
-          {
-            id: "broken",
-            icons: { bad: "not an svg" },
-            windowEntry: async () => ({ default: () => void (document.body.dataset.brokenSetup = "ran") }),
-          },
-        ],
-      })
-
-      document.body.addEventListener("leave", () => host.unmount())
-      await until(() => host.status("acme") === "active" && host.status("broken") === "failed")
-      document.body.dataset.broken = host.failure("broken")?.error
-    }, fixture)
-
-    await expect(page.locator("body")).toHaveAttribute("data-broken", /Icon "broken:bad" is not an SVG document/)
-    expect(await page.evaluate(() => document.body.dataset.brokenSetup)).toBeUndefined()
-
-    const pill = page.getByTestId("composer-pills").locator('[data-slot="session-plugin-pill"]')
-    await expect(pill).toHaveText("Round 1")
-    // The host draws it as it draws its own icons, in the pill's tone.
-    await expect(pill.locator("svg")).toHaveClass(/text-v2-state-fg-warning/)
-
-    const href = (await pill.locator("use").getAttribute("href")) ?? ""
-    const symbol = page.locator(`symbol${href}`)
-    await expect(symbol).toHaveAttribute("viewBox", "0 0 16 16")
-    await expect(symbol.locator("circle")).toHaveCount(2)
-
-    const radius = () => symbol.getByTestId("goal-core").evaluate((core: SVGCircleElement) => core.r.animVal.value)
-
-    const clock = () =>
-      symbol.evaluate((element: SVGSymbolElement) => ({
-        paused: element.ownerSVGElement?.animationsPaused(),
-        time: element.ownerSVGElement?.getCurrentTime(),
-      }))
-
-    await page.evaluate(() => document.documentElement.setAttribute("data-motion", "full"))
-    await expect.poll(radius).toBeGreaterThan(2)
-
-    // The pill's view runs again. The artwork stays where it is, so its animation goes on.
-    await symbol.evaluate((element) => element.setAttribute("data-kept", ""))
-    await page.evaluate(() => document.body.dispatchEvent(new Event("next-round")))
-    await expect(pill).toHaveText("Round 2")
-    await expect(symbol).toHaveAttribute("data-kept", "")
-
-    // Under reduced motion the host holds every icon on its first frame.
-    await page.evaluate(() => document.documentElement.setAttribute("data-motion", "reduce"))
-    await expect.poll(clock).toEqual({ paused: true, time: 0 })
-    await expect.poll(radius).toBe(2)
-
-    // The app's own icon component, outside every plugin, draws the artwork by the same name.
-    await page.evaluate(async (fixture) => {
-      const { mountAppIcon } = await import(fixture)
-
-      mountAppIcon("acme:goal")
-    }, fixture)
-    await expect(page.getByTestId("app-icon").locator("use")).toHaveAttribute("href", href)
-
-    // The plugin goes away. The app's icon still names the artwork, and now draws nothing.
-    await page.evaluate(() => document.body.dispatchEvent(new Event("leave")))
-    await expect(pill).toHaveCount(0)
-    await expect(page.getByTestId("app-icon").locator("use")).toHaveAttribute("href", href)
-    await expect(symbol).toHaveCount(0)
-  },
-)
-
-test("code block content replaces complete blocks of its languages, and actions sit beside Copy", async ({ page }) => {
+story("code block content replaces complete blocks of its languages, and actions sit beside Copy", async ({ page }) => {
   const host = await page.evaluateHandle(async (fixture) => {
     const { mountCodeBlocks, until, CodeBlock, CodeBlockAction } = await import(fixture)
 
@@ -2300,14 +2175,10 @@ test("code block content replaces complete blocks of its languages, and actions 
     status: "active",
   })
 
-  // Only the shell block gets the action, before its Wrap and Copy buttons; the TypeScript block is untouched.
+  // Only the shell block gets the action, before its Copy button; the TypeScript block is untouched.
   await expect(root.locator('[data-slot="markdown-code-actions"]')).toHaveCount(1)
   const shell = blocks.nth(3)
-  await expect(
-    shell.locator(
-      '[data-slot="markdown-code-toolbar"] > [data-slot="markdown-code-actions"]:first-child + [data-slot="markdown-wrap-button"] + [data-slot="markdown-copy-button"]',
-    ),
-  ).toHaveCount(1)
+  await expect(shell.locator('[data-slot="markdown-code-actions"] + [data-slot="markdown-copy-button"]')).toHaveCount(1)
   await shell.hover()
   await shell.getByRole("button", { name: "Run in terminal" }).click()
   await expect(page.locator("body")).toHaveAttribute("data-ran", "echo hi in /repo")
@@ -2317,7 +2188,7 @@ test("code block content replaces complete blocks of its languages, and actions 
   ).toHaveCount(0)
 })
 
-test("code block content follows plugins that join and leave after the message rendered", async ({ page }) => {
+story("code block content follows plugins that join and leave after the message rendered", async ({ page }) => {
   const host = await page.evaluateHandle(async (fixture) => {
     const { mountCodeBlocks, until } = await import(fixture)
     const host: CodeBlocksHost = mountCodeBlocks({ definitions: [] })

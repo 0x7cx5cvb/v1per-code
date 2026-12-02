@@ -4,7 +4,6 @@ import { setPinchZoomEnabled, setZoomLevel, webviewZoom, zoomLevel } from "../wi
 import { windowFullscreen } from "../window/fullscreen"
 import { DragCancelEvent } from "../../shared/ipc-transport"
 import { createPluginBridge } from "../plugins"
-import { createDeepLinks } from "../startup/deep-links"
 import { createDesktopFiles } from "./files"
 import { createDesktopMenuAction } from "./menu"
 import { createDesktopNotify } from "./notifications"
@@ -34,9 +33,7 @@ export function createDesktopPlatform(api: ElectronAPI, windowState: DesktopWind
     setForceFocus: (enabled) => api.setForceFocus(enabled),
     recordFatalRendererError: (error) => api.recordFatalRendererError(error),
     restart: async () => api.relaunch(),
-    ...createDesktopNotify(api, os),
-    onSystemResume: (callback) => api.onSystemResumed(callback),
-    requestAttention: () => api.requestAttention(),
+    notify: createDesktopNotify(api),
     fetch: (input, init) => {
       if (input instanceof Request) return fetch(input)
 
@@ -53,11 +50,6 @@ export function createDesktopPlatform(api: ElectronAPI, windowState: DesktopWind
     setPinchZoomEnabled,
     getSpellcheckEnabled: () => api.getSpellcheckEnabled(),
     setSpellcheckEnabled: (enabled) => api.setSpellcheckEnabled(enabled),
-    getSmoothScrollingEnabled: () => api.getSmoothScrollingEnabled(),
-    setSmoothScrollingEnabled: (enabled) => api.setSmoothScrollingEnabled(enabled),
-    getKeepServiceRunning: () => api.getKeepServiceRunning(),
-    setKeepServiceRunning: (enabled) => api.setKeepServiceRunning(enabled),
-    onDeepLinks: createDeepLinks(api),
     infinite: {
       getMode: () => api.infiniteGetMode(),
       setMode: (mode) => api.infiniteSetMode(mode),
