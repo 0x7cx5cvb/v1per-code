@@ -36,6 +36,7 @@ import {
   type SessionHeaderTitleEvent,
 } from "./header-actions-machine"
 import { createTimelineProjection } from "./projection"
+import { createNextTimelineProjection } from "@opencode/session-ui/timeline-next"
 import { useServer } from "@/runtime/server/current"
 import type { ReasoningMode } from "@opencode/session-ui/timeline/projection"
 
@@ -70,7 +71,16 @@ export type TimelineSessionSource = {
   history: Pick<SessionModel["history"], "messages">
 }
 
-export function createTimelineController(input: { session: TimelineSessionSource; active: Accessor<boolean> }) {
+export function createTimelineController(input: {
+  session: TimelineSessionSource
+  active: Accessor<boolean>
+  /** Whether this timeline is the New timeline experiment. */
+  next: boolean
+  /** The server's `full_codemode` flag: without it, a script's changes neither show nor count. */
+  scriptDiffs: Accessor<boolean>
+  /** Flatten Code Mode scripts into native rows in the New timeline even when `full_codemode` is on. */
+  flattenCodeMode?: Accessor<boolean>
+}) {
   const navigate = useNavigate()
   const sdk = useWorkspaceLocation()
   const serverSDK = useServerSDK()
@@ -214,20 +224,32 @@ export function createTimelineController(input: { session: TimelineSessionSource
     return spanish ? "Límite gratuito alcanzado. Cambiando IP…" : "Free limit reached. Changing the IP…"
   }
 
-  const projection = createTimelineProjection({
+  const projectionInput = {
     sessionMessages: projectedMessages,
     status: input.session.data.status,
-    reasoningMode,
-    shellToolDefaultOpen: shellToolPartsExpanded,
-    editToolDefaultOpen: editToolPartsExpanded,
     timelineDetail,
     pendingInputIDs,
     queuedCompactionIDs,
     turnDiffs: settings.general.showTurnDiffs,
-    hideFreeLimit: () => autoRotate() && !recovering(),
-    recovering,
-    recoveryText,
-  })
+    scriptDiffs: input.scriptDiffs,
+  }
+
+  // The New timeline experiment builds its own rows and does not yet carry the auto-rotate recovery banner or the
+  // free-limit row it hides; a session on that path falls back to the classic free-limit row while recovering.
+  const projection = input.next
+    ? createNextTimelineProjection({
+        ...projectionInput,
+        flattenCodeMode: input.flattenCodeMode,
+      })
+    : createTimelineProjection({
+        ...projectionInput,
+        reasoningMode,
+        shellToolDefaultOpen: shellToolPartsExpanded,
+        editToolDefaultOpen: editToolPartsExpanded,
+        hideFreeLimit: () => autoRotate() && !recovering(),
+        recovering,
+        recoveryText,
+      })
 
   const errorMessage = (cause: unknown) =>
     Option.match(decodeErrorData(cause), {
@@ -240,6 +262,8 @@ export function createTimelineController(input: { session: TimelineSessionSource
   const [titleState, setTitleState] = createSignal(
     createSessionHeaderTitleState(untrack(input.session.identity.sessionKey)),
   )
+
+  const [generatingTitles, setGeneratingTitles] = createSignal<ReadonlySet<string>>(new Set())
 
   let titleInput: HTMLInputElement | undefined
   let titleTimer: ReturnType<typeof setTimeout> | undefined
@@ -455,6 +479,47 @@ export function createTimelineController(input: { session: TimelineSessionSource
           editable: editable(),
           currentTitle: titleLabel(),
         }),
+      // As in the TUI, `/rename <title>` renames and a bare `/rename` asks the server to generate a new title.
+      generating: () => {
+        const sessionID = input.session.identity.sessionID()
+
+        return !!sessionID && generatingTitles().has(sessionID)
+      },
+      set: (title: string) => {
+        const sessionID = input.session.identity.sessionID()
+
+        if (!sessionID || !editable()) return
+        const next = title.trim()
+
+        // Generating takes a model call; a repeat while one is in flight would only start a second one.
+        if (!next && untrack(generatingTitles).has(sessionID)) return
+
+        if (!next) setGeneratingTitles((current) => new Set(current).add(sessionID))
+
+        return Promise.try(() => serverSDK.api.session.update({ sessionID, title: next }))
+          .then(
+            () => {
+              // A generated title arrives with the response's session event; sync in case the response beat it.
+              data.session.invalidate(sessionID)
+
+              return data.session.sync(sessionID)
+            },
+            (cause: unknown) => {
+              showToast({ title: language.t("common.requestFailed"), description: errorMessage(cause) })
+            },
+          )
+          .finally(() => {
+            if (next) return
+
+            setGeneratingTitles((current) => {
+              const remaining = new Set(current)
+
+              remaining.delete(sessionID)
+
+              return remaining
+            })
+          })
+      },
     },
     action: {
       export: (id: string) => exporter.export({ server: server.key, sessionID: id }),

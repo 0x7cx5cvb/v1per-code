@@ -272,6 +272,8 @@ export function createServerSessionEntries(props: {
   server: ServerConnection.Key
   /** Typed searches also match archived sessions, marked `archived` so their rows dim. Recent rows never list them. */
   includeArchived?: boolean
+  /** Exact filter, for a dialog dedicated to one side: only archived sessions when true, only active ones when false. */
+  archived?: boolean
   known?: () => SessionInfo[]
   /** Hides sessions deleted since they were loaded and adds a pending send's bump. */
   apply?: (sessions: SessionInfo[]) => SessionInfo[]
@@ -383,7 +385,8 @@ export function createServerSessionEntries(props: {
     const category = search ? props.category() : props.recentCategory()
 
     return sessions.flatMap((session) => {
-      if (session.time.archived && !(search && props.includeArchived)) return []
+      if (props.archived !== undefined ? !!session.time.archived !== props.archived : session.time.archived && !(search && props.includeArchived))
+        return []
 
       const project = projectForSession(session, projects)
 
