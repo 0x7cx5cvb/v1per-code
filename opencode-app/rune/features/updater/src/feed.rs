@@ -65,9 +65,9 @@ pub fn preferred_targets() -> &'static [&'static str] {
     }
 }
 
-/// The one channel this app ships on: `https://anoma.ly/release/opencode/desktop-rune/dev.json`.
-/// There is no stable channel, so no build switches channels by itself.
-pub const CHANNEL: &str = "dev";
+/// The one channel this app ships on: `release/opencode/desktop-rune/latest.json` in the fork's
+/// repository (OpenCode Infinite publishes `latest`, not upstream's `dev`).
+pub const CHANNEL: &str = "latest";
 
 /// The feed channel every build follows.
 pub fn feed_channel() -> String {

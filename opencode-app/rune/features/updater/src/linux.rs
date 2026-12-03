@@ -60,9 +60,12 @@ pub fn platform(exe: &Path, version: &str, build_channel: &str, updates: PathBuf
         eprintln!("updater: refusing insecure linux feed URL: {service}");
         return None;
     }
-    let format = detect_format(exe)?;
-    let target = format!("{}-{}", feed::target_name(), format.suffix());
-    eprintln!("updater: linux {format:?} install, following {target} (download link)");
+    // OpenCode Infinite ships a bare binary (and its `.tar.gz`), published as plain `linux-x64`.
+    let target = match detect_format(exe) {
+        Some(format) => format!("{}-{}", feed::target_name(), format.suffix()),
+        None => feed::target_name().to_owned(),
+    };
+    eprintln!("updater: linux install, following {target} (download link)");
     sweep_old_stages(&updates);
     let facts = Facts { version: version.to_owned(), channel: feed::feed_channel(), service, updates };
     Some(Linux { engine: Engine::new(facts), version: version.to_owned(), target })
@@ -114,7 +117,10 @@ impl Platform for Linux {
     }
 
     fn check(&self) -> Result<Option<Target>, String> {
-        Ok(self.engine.check_target(&self.target)?.map(|found| Target::External { version: found.version, url: self.latest() }))
+        Ok(self.engine.check_target(&self.target)?.map(|found| {
+            let url = super::protocol::release_page(&found.version).unwrap_or_else(|| self.latest());
+            Target::External { version: found.version, url }
+        }))
     }
 
     fn stage(&self, _progress: &dyn Fn(u64, u64)) -> Result<(), String> {

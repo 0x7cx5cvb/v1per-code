@@ -97,7 +97,10 @@ pub fn platform(exe: &Path, version: &str, build_channel: &str, updates: PathBuf
     let (service, trust) = match feed::debug_feed() {
         Some(url) if feed::loopback(&url) => (url, Trust::Anything),
         Some(url) => (url, Trust::Publisher),
-        None if release_signed(exe, build_channel) => (feed::WINDOWS_SERVICE_URL.to_owned(), Trust::Publisher),
+        // OpenCode Infinite: its builds aren't Authenticode-signed, so any release build reads the
+        // fork's feed. A portable copy only gets a link to the release page; an in-place swap (a
+        // setup's install) still demands the publisher's signature on every file it stages.
+        None if build_channel != "local" => (feed::WINDOWS_SERVICE_URL.to_owned(), Trust::Publisher),
         None => return None,
     };
     if !feed::allowed_update_url(&service) {
@@ -150,23 +153,6 @@ fn owned(root: &Path, trust: &Trust) -> bool {
     }
 }
 
-/// Only a build the release's publisher signed reads the release feed. A development build
-/// (channel `local`), a pull request's and any other unsigned build never do, so none of them
-/// replaces itself with a release by surprise.
-fn release_signed(exe: &Path, build_channel: &str) -> bool {
-    if build_channel == "local" {
-        return false;
-    }
-    let started = rune::time::Instant::now();
-    let signer = authenticode::embedded_signer(exe);
-    if signer.as_deref() == Some(EXPECTED_PUBLISHER) {
-        return true;
-    }
-    let found = signer.map_or_else(|| "no trusted signature".to_owned(), |s| format!("signed by {s}"));
-    log(&format!("updater: off: this build isn't signed by {EXPECTED_PUBLISHER} ({found}, read in {} µs)", started.elapsed().as_micros()));
-    false
-}
-
 impl Platform for Windows {
     fn version(&self) -> &str {
         &self.version
@@ -183,7 +169,8 @@ impl Platform for Windows {
         let Some(version) = self.engine.check()? else { return Ok(None) };
         // Never overwrite an install that isn't the setup's, or one this user can't replace.
         if !self.owned || check_replaceable(&self.root).is_err() {
-            return Ok(Some(super::machine::Target::External { version, url: self.download_url() }));
+            let url = super::protocol::release_page(&version).unwrap_or_else(|| self.download_url());
+            return Ok(Some(super::machine::Target::External { version, url }));
         }
         Ok(Some(super::machine::Target::Restart(version)))
     }
