@@ -8,7 +8,7 @@ There are **two desktop versions**. They share the same engine and the same reco
 |---|---|---|
 | Shell | Rust, drawn by `rune` | Chromium + Electron |
 | Install | none, one portable executable | one-click installer (Windows), AppImage (Linux) |
-| Current | **2.62.1** | **2.2.34** (release v2.62.0) |
+| Current | **2.62.2** | **2.2.35** (release v2.62.2) |
 | Package | `opencode-rune-win-x64.exe` (224 MB, portable) | `OpenCode-Infinite-Desktop.exe` (293 MB) |
 | Unpacked | about 500 MB | about 1.6 GB |
 | Terminal launchers | not shipped with it | `OpenCode Infinite.bat`, `opencode-infinite.sh` |
@@ -41,10 +41,10 @@ Each app is one file: download it and run it.
 
 | System | File | Version |
 |---|---|---|
-| Windows 10/11 x64 | [`opencode-rune-win-x64.exe`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.62.1/opencode-rune-win-x64.exe) | Rune **2.62.1** |
-| Linux x64 | [`opencode-rune-linux-x64`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.62.1/opencode-rune-linux-x64) | Rune **2.62.1** |
-| Windows 10/11 x64 | [`OpenCode-Infinite-Desktop.exe`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite-desktop/2.62.0/OpenCode-Infinite-Desktop.exe) | Electron **2.2.34** |
-| Linux x64 | [`opencode-desktop-linux-x86_64.AppImage`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite-desktop/2.62.0/opencode-desktop-linux-x86_64.AppImage) | Electron **2.2.34** |
+| Windows 10/11 x64 | [`opencode-rune-win-x64.exe`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.62.2/opencode-rune-win-x64.exe) | Rune **2.62.2** |
+| Linux x64 | [`opencode-rune-linux-x64`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.62.2/opencode-rune-linux-x64) | Rune **2.62.2** |
+| Windows 10/11 x64 | [`OpenCode-Infinite-Desktop.exe`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite-desktop/2.62.2/OpenCode-Infinite-Desktop.exe) | Electron **2.2.35** |
+| Linux x64 | [`opencode-desktop-linux-x86_64.AppImage`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite-desktop/2.62.2/opencode-desktop-linux-x86_64.AppImage) | Electron **2.2.35** |
 | macOS 13+ Apple Silicon | [`opencode-desktop-mac-arm64.app.tar`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.31/opencode-desktop-mac-arm64.app.tar) | Electron **2.2.32** (previous release) |
 | macOS 13+ Intel | [`opencode-desktop-mac-x64.app.tar`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.31/opencode-desktop-mac-x64.app.tar) | Electron **2.2.32** (previous release) |
 

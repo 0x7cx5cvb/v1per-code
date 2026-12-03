@@ -32,7 +32,7 @@ step 2 beside itself and starts it as the background service.
 ```powershell
 cd ..
 $env:OPENCODE_CHANNEL = "latest"     # `local`/unset builds are development builds
-$env:OPENCODE_VERSION = "2.62.1"     # required for the `latest` channel
+$env:OPENCODE_VERSION = "2.62.2"     # required for the `latest` channel
 bun script\build-rune.ts --profile release-thin --out dist\rune-opt
 ```
 
@@ -46,7 +46,7 @@ Profiles, from fastest to what the release workflow uses:
 | `release` (`--release`) | fat | what ships: 25 to 60 minutes and about 10 GB for one rustc |
 
 The output directory gets the app plus `opencode-cli.exe` and `opencode-cli.version`: the app
-stages the service under that version (`cli/2.62.1-x64`), and reads the file instead of spawning
+stages the service under that version (`cli/2.62.2-x64`), and reads the file instead of spawning
 the 250 MB binary at startup. The build fails when no CLI was built, rather than shipping a package
 that falls back to whatever `opencode` is on `PATH`.
 
