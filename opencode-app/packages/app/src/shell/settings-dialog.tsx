@@ -17,7 +17,7 @@ import {
   type Channel,
 } from "@/shell/notifications/custom-sound"
 import { playSoundById } from "@/shell/notifications/sound"
-import { clearBackground, getBackground, getComposerBorder, getComposerColor, getComposerOpacity, getDialogOpacity, getRainbow, getRecoveryColor, getRecoveryOpacity, getTextColor, setBackgroundFile, setBackgroundOpacity, setComposerBorder, setComposerColor, setComposerOpacity, setDialogOpacity, setRainbow, setRecoveryColor, setRecoveryOpacity, setTextColor, type RainbowTarget } from "@/shell/infinite-look"
+import { clearBackground, exportLook, getAccentColor, getBackground, importLook, resetLook, setAccentColor, setBackgroundBlur, setBackgroundFit, setBackgroundPaused, getComposerBorder, getComposerColor, getComposerOpacity, getDialogOpacity, getRainbow, getRecoveryColor, getRecoveryOpacity, getTextColor, setBackgroundFile, setBackgroundOpacity, setComposerBorder, setComposerColor, setComposerOpacity, setDialogOpacity, setRainbow, setRecoveryColor, setRecoveryOpacity, setTextColor, type RainbowTarget } from "@/shell/infinite-look"
 import { createAppearanceSettingsController } from "@/settings/general/controllers"
 import { readHistory } from "@/shell/infinite-history"
 import { advancedMode, dictation, setAdvancedMode, setDictation, setVerboseStatus, verboseStatus } from "@/shell/infinite-state"
@@ -183,6 +183,9 @@ export function SettingsDialog() {
               </div>
             </Match>
             <Match when={tab() === "personalization"}>
+              {/* Keyed on the look's version so Import and Reset redraw every control with the new values. */}
+              <Show when={lookVersion()} keyed>
+                {(_version) => (
               <div class="flex flex-col gap-5">
                 <Card title="Theme" hint="Applied at once, so you can judge it live.">
                   <ThemeSection />
@@ -209,7 +212,7 @@ export function SettingsDialog() {
                 >
                   <WindowSizeSection />
                 </Card>
-                <Card title="Background" hint="Your own picture behind the window. It is shrunk and kept in this app only.">
+                <Card title="Background" hint="Your own picture or video behind the window. It is kept in this app only.">
                   <BackgroundSection />
                 </Card>
                 <Card title="Text color" hint="One color for all the text, over any theme.">
@@ -221,7 +224,18 @@ export function SettingsDialog() {
                 <Card title="Changing-IP box" hint="Color and transparency of the notice shown while the exit IP is changing.">
                   <RecoveryBoxSection />
                 </Card>
+                <Card title="Accent color" hint="Links, highlights and accented icons, over any theme.">
+                  <AccentColorSection />
+                </Card>
+                <Card
+                  title="Your look"
+                  hint="Save every look setting to a file, load one, or go back to the defaults. The background file itself is not copied."
+                >
+                  <LookFileSection />
+                </Card>
               </div>
+                )}
+              </Show>
             </Match>
             </SwitchCase>
           </div>
@@ -790,7 +804,7 @@ function DialogOpacitySection() {
       <span class="w-40 shrink-0">Window opacity {value()}%</span>
       <input
         type="range"
-        min="30"
+        min="0"
         max="100"
         value={value()}
         class="flex-1"
@@ -812,10 +826,10 @@ function BackgroundSection() {
 
   return (
     <div class="flex flex-col gap-2">
-      <h3 class="text-13-medium text-v2-text-text-base">Background image</h3>
+      <h3 class="text-13-medium text-v2-text-text-base">Background image or video</h3>
       <div class="flex items-center gap-3 flex-wrap">
         <button type="button" class={chip(false)} onClick={() => file?.click()}>
-          Choose image…
+          Choose image or video…
         </button>
         <button
           type="button"
@@ -829,12 +843,12 @@ function BackgroundSection() {
         >
           Remove
         </button>
-        <span class="text-12-regular text-v2-text-text-faint">PNG, JPG, GIF or WebP; animated GIFs keep moving</span>
+        <span class="text-12-regular text-v2-text-text-faint">PNG, JPG, GIF, WebP, or an MP4/WebM video; GIFs and videos loop, videos play muted</span>
       </div>
       <input
         ref={file}
         type="file"
-        accept="image/*"
+        accept="image/*,video/mp4,video/webm,video/quicktime"
         class="hidden"
         onChange={async (event) => {
           const picked = event.currentTarget.files?.[0]
@@ -849,7 +863,7 @@ function BackgroundSection() {
           <span class="w-40 shrink-0">Interface opacity {look().opacity}%</span>
           <input
             type="range"
-            min="30"
+            min="0"
             max="100"
             value={look().opacity}
             class="flex-1"
@@ -859,6 +873,58 @@ function BackgroundSection() {
             }}
           />
         </label>
+        <span class="text-12-regular text-v2-text-text-faint">
+          Every panel, bar, card, button and field over the background follows this.
+        </span>
+        <label class="flex items-center gap-3 text-12-regular text-v2-text-text-muted">
+          <span class="w-40 shrink-0">Background blur {look().blur}%</span>
+          <input
+            type="range"
+            min="0"
+            max="100"
+            value={look().blur}
+            class="flex-1"
+            onInput={(event) => {
+              setBackgroundBlur(Number(event.currentTarget.value))
+              refresh()
+            }}
+          />
+        </label>
+        <div class="flex items-center gap-3 flex-wrap text-12-regular text-v2-text-text-muted">
+          <span class="w-40 shrink-0">Fit</span>
+          <button
+            type="button"
+            class={chip(look().fit === "fill")}
+            onClick={() => {
+              setBackgroundFit("fill")
+              refresh()
+            }}
+          >
+            Fill the window
+          </button>
+          <button
+            type="button"
+            class={chip(look().fit === "fit")}
+            onClick={() => {
+              setBackgroundFit("fit")
+              refresh()
+            }}
+          >
+            Show all of it
+          </button>
+          <Show when={look().image === "video"}>
+            <button
+              type="button"
+              class={chip(false)}
+              onClick={() => {
+                setBackgroundPaused(!look().paused)
+                refresh()
+              }}
+            >
+              {look().paused ? "Play video" : "Pause video"}
+            </button>
+          </Show>
+        </div>
       </Show>
       <Show when={note()}>{(text) => <span class="text-12-regular text-v2-state-fg-danger">{text()}</span>}</Show>
     </div>
@@ -866,6 +932,73 @@ function BackgroundSection() {
 }
 
 // One color for all the text, over any theme; without it the theme decides (and Rainbow makes the text flow).
+const [lookVersion, setLookVersion] = createSignal(1)
+
+function AccentColorSection() {
+  const [color, setColor] = createSignal(getAccentColor())
+  const pick = (value: string) => {
+    setAccentColor(value)
+    setColor(getAccentColor())
+  }
+  return (
+    <div class="flex items-center gap-3 flex-wrap">
+      <input
+        type="color"
+        aria-label="Accent color"
+        class="h-9 w-14 rounded-lg bg-transparent cursor-pointer"
+        value={color() || "#60a5fa"}
+        onInput={(event) => pick(event.currentTarget.value)}
+      />
+      <button type="button" class={chip(false)} disabled={!color()} onClick={() => pick("")}>
+        Use the theme's
+      </button>
+      <span class="text-12-regular text-v2-text-text-faint">{color() ? `${color()} on every theme` : "The theme's own accent"}</span>
+    </div>
+  )
+}
+
+function LookFileSection() {
+  const [note, setNote] = createSignal<string | undefined>()
+  let file: HTMLInputElement | undefined
+  return (
+    <div class="flex flex-col gap-2">
+      <div class="flex items-center gap-3 flex-wrap">
+        <button type="button" class={chip(false)} onClick={() => exportLook()}>
+          Export…
+        </button>
+        <button type="button" class={chip(false)} onClick={() => file?.click()}>
+          Import…
+        </button>
+        <button
+          type="button"
+          class={chip(false)}
+          onClick={() => {
+            resetLook()
+            setLookVersion((value) => value + 1)
+          }}
+        >
+          Reset look
+        </button>
+      </div>
+      <input
+        ref={file}
+        type="file"
+        accept=".json,application/json"
+        class="hidden"
+        onChange={async (event) => {
+          const picked = event.currentTarget.files?.[0]
+          event.currentTarget.value = ""
+          if (!picked) return
+          const error = await importLook(picked)
+          setNote(error)
+          if (!error) setLookVersion((value) => value + 1)
+        }}
+      />
+      <Show when={note()}>{(text) => <span class="text-12-regular text-v2-state-fg-danger">{text()}</span>}</Show>
+    </div>
+  )
+}
+
 function TextColorSection() {
   const [color, setColor] = createSignal(getTextColor())
   const pick = (value: string) => {

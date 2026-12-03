@@ -30,6 +30,14 @@ pub struct LookSettings {
     pub modal_h: f32,
     pub bg_path: String,
     pub bg_opacity: u8,
+    /// Blur of the background picture or video, 0 (sharp) to 100.
+    pub bg_blur: u8,
+    /// "fill" covers the window (cropping the picture), "fit" shows all of it.
+    pub bg_fit: String,
+    /// The video background holds still on its current frame.
+    pub bg_paused: bool,
+    /// Color of links, sliders and highlights ("#rrggbb"), or "" for the theme's.
+    pub accent_color: String,
     pub text_color: String,
     pub composer_color: String,
     pub composer_opacity: u8,
@@ -60,6 +68,10 @@ impl Default for LookSettings {
             modal_h: DEFAULT_MODAL_H,
             bg_path: String::new(),
             bg_opacity: 78,
+            bg_blur: 0,
+            bg_fit: "fill".into(),
+            bg_paused: false,
+            accent_color: String::new(),
             text_color: String::new(),
             composer_color: String::new(),
             composer_opacity: 100,
@@ -74,7 +86,7 @@ impl Default for LookSettings {
     }
 }
 
-fn look_file() -> std::path::PathBuf {
+pub(crate) fn look_file() -> std::path::PathBuf {
     infinite_core::host::state_dir().join("infinite-look.json")
 }
 
@@ -91,7 +103,7 @@ pub fn load_look() -> LookSettings {
         return s;
     };
     if let Some(n) = v["dialogOpacity"].as_u64() {
-        s.dialog_opacity = n.clamp(30, 100) as u8;
+        s.dialog_opacity = n.min(100) as u8;
     }
     if let Some(w) = v["modalW"].as_f64() {
         let w = (w as f32).clamp(420.0, 1280.0);
@@ -109,7 +121,19 @@ pub fn load_look() -> LookSettings {
         s.bg_path = p.to_string();
     }
     if let Some(n) = v["bgOpacity"].as_u64() {
-        s.bg_opacity = n.clamp(30, 100) as u8;
+        s.bg_opacity = n.min(100) as u8;
+    }
+    if let Some(n) = v["bgBlur"].as_u64() {
+        s.bg_blur = n.min(100) as u8;
+    }
+    if let Some(b) = v["bgPaused"].as_bool() {
+        s.bg_paused = b;
+    }
+    if let Some(c) = v["accentColor"].as_str() {
+        s.accent_color = c.to_string();
+    }
+    if let Some(f) = v["bgFit"].as_str() {
+        s.bg_fit = if f == "fit" { "fit".into() } else { "fill".into() };
     }
     if let Some(c) = v["textColor"].as_str() {
         s.text_color = c.to_string();
@@ -155,6 +179,10 @@ pub fn save_look(s: &LookSettings) {
         "modalH": s.modal_h,
         "bgPath": s.bg_path,
         "bgOpacity": s.bg_opacity,
+        "bgBlur": s.bg_blur,
+        "bgFit": s.bg_fit,
+        "bgPaused": s.bg_paused,
+        "accentColor": s.accent_color,
         "textColor": s.text_color,
         "composerColor": s.composer_color,
         "composerOpacity": s.composer_opacity,

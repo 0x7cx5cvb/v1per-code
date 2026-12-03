@@ -177,6 +177,8 @@ pub struct InfiniteState {
     pub providers_note: Option<(bool, String)>,
     pub country_note: Option<String>,
     pub reset_note: Option<(bool, String)>,
+    /// Result of the last look import or export.
+    pub look_note: Option<(bool, String)>,
     pub warp_note: Option<String>,
     pub proxy_note: Option<(bool, String)>,
     pub rotate_url_note: Option<String>,
@@ -185,6 +187,8 @@ pub struct InfiniteState {
     pub vpn_note: Option<String>,
     pub r64_note: Option<String>,
     pub bg_image: Option<rune::Image>,
+    /// A looping, muted movie behind the window, when the background is an mp4/mov file.
+    pub bg_video: Option<rune::Player>,
     pub bg_cache: Option<Arc<rune::ImageCache>>,
     pub attempts_input: TextEdit,
     pub country_input: TextEdit,
@@ -204,6 +208,7 @@ pub struct InfiniteState {
     pub composer_color_input: TextEdit,
     pub composer_border_input: TextEdit,
     pub recovery_color_input: TextEdit,
+    pub accent_color_input: TextEdit,
     pub ui_font_input: TextEdit,
     pub code_font_input: TextEdit,
     pub terminal_font_input: TextEdit,
@@ -256,6 +261,7 @@ impl Default for InfiniteState {
             providers_note: None,
             country_note: None,
             reset_note: None,
+            look_note: None,
             warp_note: None,
             proxy_note: None,
             rotate_url_note: None,
@@ -264,6 +270,7 @@ impl Default for InfiniteState {
             vpn_note: None,
             r64_note: None,
             bg_image: None,
+            bg_video: None,
             bg_cache: None,
             attempts_input: TextEdit::new("15"),
             country_input: TextEdit::new(""),
@@ -283,6 +290,7 @@ impl Default for InfiniteState {
             composer_color_input: TextEdit::new(&look.composer_color),
             composer_border_input: TextEdit::new(&look.composer_border),
             recovery_color_input: TextEdit::new(&look.recovery_color),
+            accent_color_input: TextEdit::new(&look.accent_color),
             ui_font_input: TextEdit::new(""),
             code_font_input: TextEdit::new(""),
             terminal_font_input: TextEdit::new(""),
@@ -312,8 +320,42 @@ pub struct InfiniteState {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+/// Movie files the native player opens (H.264 or HEVC inside mp4/mov).
+pub fn is_video_path(path: &str) -> bool {
+    std::path::Path::new(path)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ["mp4", "m4v", "mov"].iter().any(|v| ext.eq_ignore_ascii_case(v)))
+}
+
+// Puts a whole look in place: the settings, the text fields that edit them and the background.
+#[cfg(not(target_arch = "wasm32"))]
+fn apply_look(st: &mut InfiniteState, look: LookSettings, waker: Option<rune::Waker>) {
+    st.modal_w_input = TextEdit::new(&(look.modal_w as u32).to_string());
+    st.modal_h_input = TextEdit::new(&(look.modal_h as u32).to_string());
+    st.text_color_input = TextEdit::new(&look.text_color);
+    st.composer_color_input = TextEdit::new(&look.composer_color);
+    st.composer_border_input = TextEdit::new(&look.composer_border);
+    st.recovery_color_input = TextEdit::new(&look.recovery_color);
+    st.accent_color_input = TextEdit::new(&look.accent_color);
+    st.look = look;
+    reload_bg_image(st, waker);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn reload_bg_image(st: &mut InfiniteState, waker: Option<rune::Waker>) {
     let path = st.look.bg_path.trim().to_string();
+    st.bg_video = None;
+    if is_video_path(&path) && std::path::Path::new(&path).is_file() {
+        st.bg_image = None;
+        let player = rune::Player::file(&path);
+        player.set_looping(true);
+        if !st.look.bg_paused {
+            player.play();
+        }
+        st.bg_video = Some(player);
+        return;
+    }
     if path.is_empty() {
         st.bg_image = None;
         return;
@@ -422,14 +464,7 @@ pub fn poll(host: &mut dyn InfiniteHost, now: f64, _tx: &mut Tx) -> bool {
                 st.show_all_modes = look.show_all_modes;
                 st.verbose_status = look.verbose_status;
                 st.win_dictation = look.win_dictation;
-                st.modal_w_input = TextEdit::new(&(look.modal_w as u32).to_string());
-                st.modal_h_input = TextEdit::new(&(look.modal_h as u32).to_string());
-                st.text_color_input = TextEdit::new(&look.text_color);
-                st.composer_color_input = TextEdit::new(&look.composer_color);
-                st.composer_border_input = TextEdit::new(&look.composer_border);
-                st.recovery_color_input = TextEdit::new(&look.recovery_color);
-                st.look = look;
-                reload_bg_image(st, waker.clone());
+                apply_look(st, look, waker.clone());
                 st.last_token_poll = now;
                 st.last_ip_poll = now;
             }
@@ -1128,6 +1163,7 @@ pub fn restore_defaults_now(host: &mut dyn InfiniteHost) {
     st.composer_border_input = TextEdit::new("");
     st.recovery_color_input = TextEdit::new("");
     st.bg_image = None;
+    st.bg_video = None;
     st.reset_note = Some((
         true,
         "Defaults restored: free proxy list, Auto-rotate on, no background, theme colors.".into(),
@@ -1150,13 +1186,14 @@ pub fn clear_background(host: &mut dyn InfiniteHost) {
     let st = host.infinite_mut();
     st.look.bg_path.clear();
     st.bg_image = None;
+    st.bg_video = None;
     worker::save_look(&st.look);
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn step_dialog_opacity(host: &mut dyn InfiniteHost, delta: i16) {
     let st = host.infinite_mut();
-    let next = (st.look.dialog_opacity as i16 + delta).clamp(30, 100) as u8;
+    let next = (st.look.dialog_opacity as i16 + delta).clamp(0, 100) as u8;
     st.look.dialog_opacity = next;
     worker::save_look(&st.look);
 }
@@ -1164,8 +1201,96 @@ pub fn step_dialog_opacity(host: &mut dyn InfiniteHost, delta: i16) {
 #[cfg(not(target_arch = "wasm32"))]
 pub fn step_bg_opacity(host: &mut dyn InfiniteHost, delta: i16) {
     let st = host.infinite_mut();
-    let next = (st.look.bg_opacity as i16 + delta).clamp(30, 100) as u8;
+    let next = (st.look.bg_opacity as i16 + delta).clamp(0, 100) as u8;
     st.look.bg_opacity = next;
+    worker::save_look(&st.look);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn toggle_bg_paused(host: &mut dyn InfiniteHost) {
+    let st = host.infinite_mut();
+    st.look.bg_paused = !st.look.bg_paused;
+    if let Some(player) = &st.bg_video {
+        if st.look.bg_paused { player.pause() } else { player.play() }
+    }
+    worker::save_look(&st.look);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn set_accent_color(host: &mut dyn InfiniteHost, raw: &str) {
+    let st = host.infinite_mut();
+    let norm = if parse_hex_color(raw).is_some() { raw.trim().to_string() } else { String::new() };
+    st.look.accent_color = norm.clone();
+    st.accent_color_input = TextEdit::new(&norm);
+    worker::save_look(&st.look);
+}
+
+/// Back to the default look: opacities, blur, fit and colors. The background file, the window
+/// size and the non-look switches stay.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn reset_look(host: &mut dyn InfiniteHost) {
+    let waker = host.waker();
+    let st = host.infinite_mut();
+    let old = &st.look;
+    let look = LookSettings {
+        bg_path: old.bg_path.clone(),
+        modal_w: old.modal_w,
+        modal_h: old.modal_h,
+        show_all_modes: old.show_all_modes,
+        verbose_status: old.verbose_status,
+        win_dictation: old.win_dictation,
+        ..LookSettings::default()
+    };
+    worker::save_look(&look);
+    apply_look(st, look, waker);
+    st.look_note = Some((true, "Look reset to the defaults.".into()));
+}
+
+/// Writes the look settings to a file the user picked, to keep or to share.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn export_look(host: &mut dyn InfiniteHost, path: &std::path::Path) {
+    let st = host.infinite_mut();
+    worker::save_look(&st.look);
+    st.look_note = Some(match std::fs::copy(worker::look_file(), path) {
+        Ok(_) => (true, format!("Look saved to {}.", path.display())),
+        Err(e) => (false, format!("Could not save the look: {e}")),
+    });
+}
+
+/// Reads a look file saved by Export (here or in the Electron app) and applies it.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn import_look(host: &mut dyn InfiniteHost, path: &std::path::Path) {
+    let waker = host.waker();
+    let st = host.infinite_mut();
+    let valid = std::fs::read_to_string(path)
+        .ok()
+        .filter(|raw| serde_json::from_str::<serde_json::Value>(raw).is_ok_and(|v| v.is_object()));
+    let Some(raw) = valid else {
+        st.look_note = Some((false, "That file is not a saved look.".into()));
+        return;
+    };
+    if let Err(e) = std::fs::write(worker::look_file(), raw) {
+        st.look_note = Some((false, format!("Could not apply the look: {e}")));
+        return;
+    }
+    // Loading clamps every value, so a hand-edited file cannot break the window.
+    let look = worker::load_look();
+    worker::save_look(&look);
+    apply_look(st, look, waker);
+    st.look_note = Some((true, "Look applied.".into()));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn step_bg_blur(host: &mut dyn InfiniteHost, delta: i16) {
+    let st = host.infinite_mut();
+    st.look.bg_blur = (st.look.bg_blur as i16 + delta).clamp(0, 100) as u8;
+    worker::save_look(&st.look);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn set_bg_fit(host: &mut dyn InfiniteHost, fit: &str) {
+    let st = host.infinite_mut();
+    st.look.bg_fit = if fit == "fit" { "fit".into() } else { "fill".into() };
     worker::save_look(&st.look);
 }
 

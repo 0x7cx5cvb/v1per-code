@@ -3,7 +3,7 @@
 //! - Session header persistent Total + IP token counter pill with breakdown popup menu
 //! - Full Status/Connection + Settings (Basic & Advanced) modal overlays matching Electron
 
-use rune::{Color, Cx, El, FileDialogOptions, TextEdit, TextStyle, Transition, Tx, col, el, icon, row, rule, spacer, text};
+use rune::{Color, Cx, Drag, El, FileDialogOptions, TextEdit, TextStyle, Transition, Tx, col, el, icon, row, rule, text};
 use rune_kit::{ButtonVariant, Switch, TextArea, TextInput};
 
 use opencode_ui::dialog::DialogSize;
@@ -20,6 +20,112 @@ pub(crate) fn scale_alpha(c: Color, pct: u8) -> Color {
         a: c.a * (pct as f32 / 100.0),
         ..c
     }
+}
+
+/// `p` with every surface colour (grounds, layers, hovers, accents, fields) at `pct` percent, so
+/// a translucent window is translucent all the way through: text and icons keep their colour.
+pub fn faded_pal(p: &Pal, pct: u8, accent: Option<Color>) -> Pal {
+    let mut f = *p;
+    if let Some(c) = accent {
+        f.accent = c;
+        f.accent_hover = c;
+    }
+    for c in [
+        &mut f.bg_base,
+        &mut f.bg_deep,
+        &mut f.layer1,
+        &mut f.layer2,
+        &mut f.layer3,
+        &mut f.hover,
+        &mut f.pressed,
+        &mut f.bg_accent,
+        &mut f.row_active,
+        &mut f.frost,
+        &mut f.search_bg,
+        &mut f.inline_code_bg,
+        &mut f.border,
+        &mut f.border_muted,
+        &mut f.code_bg,
+        &mut f.danger_bg,
+        &mut f.danger_border,
+        &mut f.lift,
+        &mut f.shadow,
+        &mut f.shadow_far,
+    ] {
+        *c = scale_alpha(*c, pct);
+    }
+    // Solid drop shadows under see-through cards read as dark outlines, so they fade with the cards.
+    for s in f.raised.iter_mut().chain(f.floating.iter_mut()).chain(f.overlay.iter_mut()) {
+        s.color = scale_alpha(s.color, pct);
+    }
+    f
+}
+
+/// [`faded_pal`] for callers that need a `'static` palette, as the window shell does.
+/// shortcut: one leaked palette per (theme palette, percent, accent) set, one per color tried; swap for
+/// an owned palette if the shell ever stops needing `'static`.
+pub fn faded_pal_static(p: &'static Pal, pct: u8, accent: Option<Color>) -> &'static Pal {
+    use std::collections::HashMap;
+    thread_local! {
+        static CACHE: std::cell::RefCell<HashMap<(usize, u64, u8, String), &'static Pal>> = Default::default();
+    }
+    if pct >= 100 && accent.is_none() {
+        return p;
+    }
+    CACHE.with(|cache| {
+        *cache
+            .borrow_mut()
+            .entry((p as *const Pal as usize, p.generation, pct, format!("{accent:?}")))
+            .or_insert_with(|| Box::leak(Box::new(faded_pal(p, pct, accent))))
+    })
+}
+
+/// A bar for a percentage: press or drag anywhere on the track to set it.
+fn percent_slider<H: InfiniteHost + 'static>(
+    p: &Pal,
+    key: &str,
+    label: &str,
+    value: u8,
+    min: u8,
+    current: fn(&crate::LookSettings) -> u8,
+    step: fn(&mut dyn InfiniteHost, i16),
+) -> El {
+    let span = (100 - min).max(1) as f32;
+    let frac = (value.saturating_sub(min) as f32 / span).clamp(0.0, 1.0);
+    let track = el()
+        .key(format!("{key}-track"))
+        .role("slider")
+        .label(label.to_owned())
+        .grow(1.0)
+        .min_w(80.0)
+        .h(22.0)
+        .center_y()
+        .child(
+            el().w_full()
+                .h(6.0)
+                .radius(3.0)
+                .fill(p.layer3)
+                .child(el().w_frac(frac).h_full().radius(3.0).fill(p.accent)),
+        )
+        .drag_threshold(0.0)
+        .on_drag(move |s: &mut H, d: &mut Drag, tx: &mut Tx| {
+            if d.w > 0.0 {
+                let target = (min as f32 + (d.x / d.w).clamp(0.0, 1.0) * span).round() as i16;
+                let now = current(&s.infinite().look) as i16;
+                if target != now {
+                    step(s, target - now);
+                }
+            }
+            tx.instant();
+        });
+    row()
+        .key(key.to_owned())
+        .w_full()
+        .gap(12.0)
+        .center_y()
+        .child(text(label.to_owned()).font(SMALL).color(p.muted).w(140.0))
+        .child(track)
+        .child(text(format!("{value}%")).font(SMALL).color(p.text).w(40.0))
 }
 
 const TITLE: TextStyle = TextStyle::new(15.0, 530.0).lh(20.0).tracking(-0.13);
@@ -353,6 +459,10 @@ pub fn dialog_layer<H: InfiniteHost + 'static>(s: &H, p: &Pal, cx: &Cx<H>) -> Ve
         return Vec::new();
     }
     let st = s.infinite();
+    // Every surface in the window follows its opacity (cards, tabs, buttons, fields), not only
+    // the window's own ground.
+    let faded = faded_pal(p, st.look.dialog_opacity, crate::parse_hex_color(&st.look.accent_color));
+    let p = &faded;
     let win = dialog_window(cx, s.zoom());
     let is_settings = matches!(
         kind,
@@ -452,7 +562,7 @@ pub fn dialog_layer<H: InfiniteHost + 'static>(s: &H, p: &Pal, cx: &Cx<H>) -> Ve
         .w(w)
         .h(h)
         .radius(14.0)
-        .fill(scale_alpha(p.bg_base, st.look.dialog_opacity))
+        .fill(p.bg_base)
         .elevate(p.overlay)
         .border(0.5, p.border_muted)
         .clip_soft(0.0)
@@ -1673,13 +1783,13 @@ fn personalization_body<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
         );
     }
 
-    let bg_pick_btn = button("Choose image…", ButtonVariant::Ghost)
+    let bg_pick_btn = button("Choose image or video…", ButtonVariant::Ghost)
         .on_press_tx(|_s: &mut H, tx: &mut Tx| {
             let options = FileDialogOptions {
-                title: "Choose background image".into(),
+                title: "Choose background image or video".into(),
                 ..Default::default()
             }
-            .filter("Images", &["png", "jpg", "jpeg", "gif", "webp", "bmp"]);
+            .filter("Images and videos", &["png", "jpg", "jpeg", "gif", "webp", "bmp", "mp4", "m4v", "mov"]);
             tx.open_file(options, |s: &mut H, result, _| {
                 if let Ok(Some(path)) = result {
                     crate::load_background_file(s, &path);
@@ -1696,7 +1806,7 @@ fn personalization_body<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
         .build(kit(p));
 
     let bg_file_label = if look.bg_path.is_empty() {
-        "PNG, JPG, GIF or WebP; animated GIFs keep moving".to_string()
+        "PNG, JPG, GIF, WebP or an MP4/MOV video; GIFs and videos loop, videos play muted".to_string()
     } else {
         std::path::Path::new(&look.bg_path)
             .file_name()
@@ -1831,14 +1941,7 @@ fn personalization_body<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
             "inf-pers-opacity",
             "Settings window",
             "How solid this window is. Lower shows more of what is behind it.",
-            row()
-                .w_full()
-                .gap(8.0)
-                .center_y()
-                .child(text(format!("Window opacity {}%", look.dialog_opacity)).font(SMALL).color(p.muted))
-                .child(spacer())
-                .child(button("−", ButtonVariant::Ghost).on_press_tx(|s: &mut H, tx: &mut Tx| { tx.instant(); crate::step_dialog_opacity(s, -5); }).build(kit(p)))
-                .child(button("+", ButtonVariant::Ghost).on_press_tx(|s: &mut H, tx: &mut Tx| { tx.instant(); crate::step_dialog_opacity(s, 5); }).build(kit(p))),
+            percent_slider::<H>(p, "inf-sl-dialog", "Window opacity", look.dialog_opacity, 0, |l| l.dialog_opacity, crate::step_dialog_opacity),
         ))
         .child(card_box(
             p,
@@ -1881,22 +1984,117 @@ fn personalization_body<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
             p,
             "inf-pers-bg",
             "Background",
-            "Your own picture behind the window. It is shrunk and kept in this app only.",
+            "Your own picture or video behind the window. It stays on this computer.",
             col()
                 .w_full()
                 .gap(8.0)
                 .child(text("Background image").font(BODY_MED).color(p.text))
                 .child(row().gap(10.0).wrap().center_y().child(bg_pick_btn).child(bg_rm_btn).child(text(bg_file_label).font(SMALL).color(p.faint)))
+                .child(percent_slider::<H>(p, "inf-sl-bg", "Interface opacity", look.bg_opacity, 0, |l| l.bg_opacity, crate::step_bg_opacity))
+                .child(text("Every panel, bar, card and field over the background follows this.").font(SMALL).color(p.faint))
+                .child(percent_slider::<H>(p, "inf-sl-blur", "Background blur", look.bg_blur, 0, |l| l.bg_blur, crate::step_bg_blur))
                 .child(
                     row()
-                        .w_full()
                         .gap(8.0)
+                        .wrap()
                         .center_y()
-                        .child(text(format!("Interface opacity {}%", look.bg_opacity)).font(SMALL).color(p.muted))
-                        .child(spacer())
-                        .child(button("−", ButtonVariant::Ghost).on_press_tx(|s: &mut H, tx: &mut Tx| { tx.instant(); crate::step_bg_opacity(s, -5); }).build(kit(p)))
-                        .child(button("+", ButtonVariant::Ghost).on_press_tx(|s: &mut H, tx: &mut Tx| { tx.instant(); crate::step_bg_opacity(s, 5); }).build(kit(p))),
+                        .child(text("Fit").font(SMALL).color(p.muted).w(140.0))
+                        .child(chip::<H>(p, "inf-fit-fill", "Fill the window", look.bg_fit != "fit", false, "").on_press_tx(|s: &mut H, tx: &mut Tx| {
+                            tx.instant();
+                            crate::set_bg_fit(s, "fill");
+                        }))
+                        .child(chip::<H>(p, "inf-fit-fit", "Show all of it", look.bg_fit == "fit", false, "").on_press_tx(|s: &mut H, tx: &mut Tx| {
+                            tx.instant();
+                            crate::set_bg_fit(s, "fit");
+                        }))
+                        .child(if crate::is_video_path(&look.bg_path) {
+                            chip::<H>(p, "inf-bg-pause", if look.bg_paused { "Play video" } else { "Pause video" }, false, false, "")
+                                .on_press_tx(|s: &mut H, tx: &mut Tx| {
+                                    tx.instant();
+                                    crate::toggle_bg_paused(s);
+                                })
+                        } else {
+                            el()
+                        }),
                 ),
+        ))
+        .child(card_box(
+            p,
+            "inf-pers-accent",
+            "Accent color",
+            "Links, sliders, switches and highlights, over any theme.",
+            color_row::<H>(
+                p,
+                "inf-c-accent",
+                "Accent color",
+                &look.accent_color,
+                "The theme's own accent",
+                "{color} on every theme",
+                &st.accent_color_input,
+                |s| &mut s.infinite_mut().accent_color_input,
+                |s, hex| crate::set_accent_color(s, hex),
+                |s| {
+                    let c = s.infinite().accent_color_input.text.clone();
+                    crate::set_accent_color(s, &c);
+                },
+                |s| crate::set_accent_color(s, ""),
+            ),
+        ))
+        .child(card_box(
+            p,
+            "inf-pers-look",
+            "Your look",
+            "Save every look setting to a file, load one, or go back to the defaults. The background file itself is not copied.",
+            col()
+                .w_full()
+                .gap(8.0)
+                .child(
+                    row()
+                        .gap(8.0)
+                        .wrap()
+                        .center_y()
+                        .child(
+                            button("Export…", ButtonVariant::Ghost)
+                                .on_press_tx(|_s: &mut H, tx: &mut Tx| {
+                                    let options = FileDialogOptions {
+                                        title: "Save look".into(),
+                                        file_name: Some("opencode-look.json".into()),
+                                        ..Default::default()
+                                    }
+                                    .filter("Look", &["json"]);
+                                    tx.save_file(options, |s: &mut H, result, _| {
+                                        if let Ok(Some(path)) = result {
+                                            crate::export_look(s, &path);
+                                        }
+                                    });
+                                })
+                                .build(kit(p)),
+                        )
+                        .child(
+                            button("Import…", ButtonVariant::Ghost)
+                                .on_press_tx(|_s: &mut H, tx: &mut Tx| {
+                                    let options = FileDialogOptions { title: "Load look".into(), ..Default::default() }.filter("Look", &["json"]);
+                                    tx.open_file(options, |s: &mut H, result, _| {
+                                        if let Ok(Some(path)) = result {
+                                            crate::import_look(s, &path);
+                                        }
+                                    });
+                                })
+                                .build(kit(p)),
+                        )
+                        .child(
+                            button("Reset look", ButtonVariant::Ghost)
+                                .on_press_tx(|s: &mut H, tx: &mut Tx| {
+                                    tx.instant();
+                                    crate::reset_look(s);
+                                })
+                                .build(kit(p)),
+                        ),
+                )
+                .child(match &st.look_note {
+                    Some((ok, msg)) => text(msg.clone()).font(SMALL).color(if *ok { p.muted } else { p.danger }),
+                    None => el(),
+                }),
         ))
         .child(card_box(
             p,
@@ -1960,16 +2158,7 @@ fn personalization_body<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
                     },
                     |s| crate::set_composer_border(s, ""),
                 ))
-                .child(
-                    row()
-                        .w_full()
-                        .gap(8.0)
-                        .center_y()
-                        .child(text(format!("Box opacity {}%", look.composer_opacity)).font(SMALL).color(p.muted))
-                        .child(spacer())
-                        .child(button("−", ButtonVariant::Ghost).on_press_tx(|s: &mut H, tx: &mut Tx| { tx.instant(); crate::step_composer_opacity(s, -10); }).build(kit(p)))
-                        .child(button("+", ButtonVariant::Ghost).on_press_tx(|s: &mut H, tx: &mut Tx| { tx.instant(); crate::step_composer_opacity(s, 10); }).build(kit(p))),
-                ),
+                .child(percent_slider::<H>(p, "inf-sl-comp", "Box opacity", look.composer_opacity, 0, |l| l.composer_opacity, crate::step_composer_opacity)),
         ))
         .child(card_box(
             p,
@@ -1995,16 +2184,7 @@ fn personalization_body<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
                     },
                     |s| crate::set_look_colors(s, None, None, Some("")),
                 ))
-                .child(
-                    row()
-                        .w_full()
-                        .gap(8.0)
-                        .center_y()
-                        .child(text(format!("Box opacity {}%", look.recovery_opacity)).font(SMALL).color(p.muted))
-                        .child(spacer())
-                        .child(button("−", ButtonVariant::Ghost).on_press_tx(|s: &mut H, tx: &mut Tx| { tx.instant(); crate::step_recovery_opacity(s, -10); }).build(kit(p)))
-                        .child(button("+", ButtonVariant::Ghost).on_press_tx(|s: &mut H, tx: &mut Tx| { tx.instant(); crate::step_recovery_opacity(s, 10); }).build(kit(p))),
-                ),
+                .child(percent_slider::<H>(p, "inf-sl-rec", "Box opacity", look.recovery_opacity, 0, |l| l.recovery_opacity, crate::step_recovery_opacity)),
         ))
 }
 

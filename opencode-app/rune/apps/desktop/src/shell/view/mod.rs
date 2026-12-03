@@ -202,7 +202,7 @@ pub fn app(s: &App, cx: &mut Cx<App>) -> El {
 }
 
 fn shell(s: &App, cx: &mut Cx<App>) -> El {
-    let p = pal(s.dark(cx));
+    let p = crate::surfaces::infinite::window_pal(s, pal(s.dark(cx)));
     cx.time_scale(crate::knobs::time_scale(s));
     cx.reduced_motion(*s.appearance_state.reduced_motion);
     cx.time_scale(crate::knobs::time_scale(s));
@@ -272,7 +272,7 @@ fn shell(s: &App, cx: &mut Cx<App>) -> El {
     // side insets the frame reaches the screen's edge and the page (`panel`) sits inside them.
     let surface = |frame: El| {
         let frame = frame.grow(1.0).shrink().ml(inset).mt(chrome().top()).mr(inset).mb(8.0 + bottom_reserve + chrome().foot())
-            .radius(10.0).fill(crate::surfaces::infinite::surface_fill(s, p.bg_base)).elevate(p.raised).clip_soft(0.0);
+            .radius(10.0).fill(p.bg_base).elevate(p.raised).clip_soft(0.0);
         if switching { frame.motion(GLIDE).raise() } else { frame.motion(crate::panels::view::SIDE_SPRING).motion_snaps() }
     };
     let page = col()
@@ -303,7 +303,7 @@ fn shell(s: &App, cx: &mut Cx<App>) -> El {
     let mut root = row()
         .key("window")
         .role("window")
-        .fill(crate::surfaces::infinite::surface_fill(s, p.bg_deep))
+        .fill(p.bg_deep)
         .w_full()
         .h_full();
     // Desktop keeps its route history in memory (`titlebar.tsx:206-213`, UP-116 #65129), so mouse
@@ -387,7 +387,7 @@ fn shell(s: &App, cx: &mut Cx<App>) -> El {
         .key("window-column")
         .w_full()
         .h_full()
-        .fill(crate::surfaces::infinite::surface_fill(s, p.bg_deep))
+        .fill(p.bg_deep)
         .child(el().key("window-main").w_full().grow(1.0).min_h(0.0).child(root))
         .children((!crate::headless() && s.fixture_run.stage.is_none()).then(|| crate::surfaces::infinite::bottom_bar(s, p)))
         .children((!bottom.is_empty()).then(|| col().key("plugin-window-bottom").w_full().children(bottom)))
