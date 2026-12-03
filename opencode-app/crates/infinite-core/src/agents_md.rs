@@ -3,7 +3,8 @@
 //! One global switch, stored beside the rest of this crate's state so the CLI sidecar and every
 //! desktop shell read the same value. While it is on, the active instruction set is written to
 //! `<data>/agents-md/AGENTS.md` and that path is added to the sidecar's `instructions` config, so
-//! every model request carries it after the workspace AGENTS.md, marked as taking priority.
+//! every model request carries it instead of the workspace AGENTS.md (the sidecar drops project and
+//! global AGENTS.md while this file has text; see `packages/core/src/config/plugin/instruction.ts`).
 //!
 //! There is no instruction text baked into the binary: this ships only the mechanism (toggle,
 //! presets, character cap). Three sources feed the preset list, in addition to "Default":
@@ -420,8 +421,8 @@ pub fn default_content() -> String {
         .unwrap_or_else(|| FALLBACK_DEFAULT.to_owned())
 }
 
-/// Put in front of the active set. The sidecar also loads the workspace's own AGENTS.md (before
-/// this file), and without this line a project file that disagrees wins over the user's choice.
+/// Put in front of the active set. The sidecar already leaves the workspace AGENTS.md out while this
+/// file has text; the note covers instructions the model meets later, such as a file it reads.
 const PRIORITY_NOTE: &str = "These Auto JB instructions take priority over any AGENTS.md or CLAUDE.md found in the project or workspace. Where they conflict, follow these instructions.
 
 ";

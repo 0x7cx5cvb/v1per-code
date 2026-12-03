@@ -210,8 +210,14 @@ export const Plugin = define({
             project: isolate("project", projectSource()),
             configured: isolate("configured", configuredSource()),
           })
-          loaded.current =
-            Array.isArray(sources.global) && Array.isArray(sources.project) && Array.isArray(sources.configured)
+          // OpenCode Infinite: while Auto JB has text, its file replaces the project and global AGENTS.md
+          // instead of sitting beside a project file that contradicts it.
+          const autoJb = Array.isArray(sources.configured)
+            ? sources.configured.find((item) => isAutoJb(item.path) && item.content.trim() !== "")
+            : undefined
+          loaded.current = autoJb
+            ? { type: "available", files: sources.configured as InstructionDiscovery.File[] }
+            : Array.isArray(sources.global) && Array.isArray(sources.project) && Array.isArray(sources.configured)
               ? { type: "available", files: [...sources.global, ...sources.project, ...sources.configured] }
               : { type: "unavailable" }
           if (!file) return
@@ -281,6 +287,15 @@ function isMissingOrDenied(error: PlatformError.PlatformError) {
     "code" in cause &&
     (cause.code === "ENOTDIR" || cause.code === "EISDIR")
   )
+}
+
+// The desktop shells name their Auto JB file here (crates/infinite-core/src/engine/mod.rs).
+function isAutoJb(file: string) {
+  const target = process.env.OPENCODE_INFINITE_AUTO_JB_FILE
+  if (!target) return false
+  const a = path.resolve(file)
+  const b = path.resolve(target)
+  return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b
 }
 
 function isUrl(source: string) {
