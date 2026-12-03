@@ -3,7 +3,7 @@
 //! One global switch, stored beside the rest of this crate's state so the CLI sidecar and every
 //! desktop shell read the same value. While it is on, the active instruction set is written to
 //! `<data>/agents-md/AGENTS.md` and that path is added to the sidecar's `instructions` config, so
-//! every model request carries it instead of the workspace AGENTS.md.
+//! every model request carries it after the workspace AGENTS.md, marked as taking priority.
 //!
 //! There is no instruction text baked into the binary: this ships only the mechanism (toggle,
 //! presets, character cap). Three sources feed the preset list, in addition to "Default":
@@ -420,15 +420,25 @@ pub fn default_content() -> String {
         .unwrap_or_else(|| FALLBACK_DEFAULT.to_owned())
 }
 
+/// Put in front of the active set. The sidecar also loads the workspace's own AGENTS.md (before
+/// this file), and without this line a project file that disagrees wins over the user's choice.
+const PRIORITY_NOTE: &str = "These Auto JB instructions take priority over any AGENTS.md or CLAUDE.md found in the project or workspace. Where they conflict, follow these instructions.
+
+";
+
+/// What the instruction file holds: nothing when off or empty, else the set behind [`PRIORITY_NOTE`].
+fn file_content(enabled: bool, content: String) -> String {
+    if !enabled || content.trim().is_empty() {
+        return String::new();
+    }
+    format!("{PRIORITY_NOTE}{content}")
+}
+
 /// Writes the instruction file the sidecar reads. Disabled means an empty file, so nothing is
 /// injected even though the path stays configured.
 pub fn sync() -> Result<(), String> {
     let state = read();
-    let next = if state.enabled {
-        state.content.unwrap_or_else(default_content)
-    } else {
-        String::new()
-    };
+    let next = file_content(state.enabled, state.content.unwrap_or_else(default_content));
     let file = instruction_file();
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -608,6 +618,15 @@ mod tests {
     // These tests read and write the real `agents/` folder at the repository root (the dev
     // fallback `repo_dir()` resolves to), so they must not run concurrently with each other.
     static REPO_DIR_LOCK: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn active_set_is_marked_as_taking_priority_over_project_files() {
+        assert_eq!(file_content(false, "rules".into()), "");
+        assert_eq!(file_content(true, "  
+".into()), "");
+        let written = file_content(true, "rules".into());
+        assert!(written.starts_with(PRIORITY_NOTE) && written.ends_with("rules"));
+    }
 
     #[test]
     fn ships_with_no_fallback_instructions() {
