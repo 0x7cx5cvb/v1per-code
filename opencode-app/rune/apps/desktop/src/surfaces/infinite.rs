@@ -224,7 +224,7 @@ pub(crate) fn on_step_failed(_s: &mut App, _sid: &str, _data: &serde_json::Value
 pub(crate) fn on_step_started(_s: &mut App, _sid: &str) {}
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn composer_ui_key(s: &App) -> (bool, bool, u8, String, u8, String) {
+pub(crate) fn composer_ui_key(s: &App) -> (bool, bool, u8, String, u8, String, String) {
     let inf = s.infinite();
     (
         inf.recovering,
@@ -233,12 +233,13 @@ pub(crate) fn composer_ui_key(s: &App) -> (bool, bool, u8, String, u8, String) {
         inf.look.composer_color.clone(),
         inf.look.recovery_opacity,
         inf.look.recovery_color.clone(),
+        inf.look.composer_border.clone(),
     )
 }
 
 #[cfg(target_arch = "wasm32")]
-pub(crate) fn composer_ui_key(_s: &App) -> (bool, bool, u8, String, u8, String) {
-    (false, false, 100, String::new(), 100, String::new())
+pub(crate) fn composer_ui_key(_s: &App) -> (bool, bool, u8, String, u8, String, String) {
+    (false, false, 100, String::new(), 100, String::new(), String::new())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -290,6 +291,18 @@ pub(crate) fn composer_fill_override(s: &App, default_fill: rune::Color) -> Opti
     }
     let base = parse_hex_color(&look.composer_color).unwrap_or(default_fill);
     Some(scale_color_alpha(base, look.composer_opacity))
+}
+
+/// The outline the user picked for the composer box, at the box's own opacity.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn composer_border(s: &App) -> Option<rune::Color> {
+    let look = &s.infinite().look;
+    parse_hex_color(&look.composer_border).map(|c| scale_color_alpha(c, look.composer_opacity.max(40)))
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn composer_border(_s: &App) -> Option<rune::Color> {
+    None
 }
 
 #[cfg(target_arch = "wasm32")]

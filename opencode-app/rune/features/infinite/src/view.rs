@@ -1675,7 +1675,7 @@ fn personalization_body<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
                 title: "Choose background image".into(),
                 ..Default::default()
             }
-            .filter("Images", &["png", "jpg", "jpeg", "webp", "bmp"]);
+            .filter("Images", &["png", "jpg", "jpeg", "gif", "webp", "bmp"]);
             tx.open_file(options, |s: &mut H, result, _| {
                 if let Ok(Some(path)) = result {
                     crate::load_background_file(s, &path);
@@ -1692,7 +1692,7 @@ fn personalization_body<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
         .build(kit(p));
 
     let bg_file_label = if look.bg_path.is_empty() {
-        "PNG, JPG or WebP; it is shrunk and kept in this app only".to_string()
+        "PNG, JPG, GIF or WebP; animated GIFs keep moving".to_string()
     } else {
         std::path::Path::new(&look.bg_path)
             .file_name()
@@ -1920,7 +1920,7 @@ fn personalization_body<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
             p,
             "inf-pers-composer",
             "Composer box",
-            "Color and transparency of the box where you write messages.",
+            "Color, outline and transparency of the box where you write messages.",
             col()
                 .w_full()
                 .gap(8.0)
@@ -1939,6 +1939,22 @@ fn personalization_body<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
                         crate::set_look_colors(s, None, Some(&c), None);
                     },
                     |s| crate::set_look_colors(s, None, Some(""), None),
+                ))
+                .child(color_row::<H>(
+                    p,
+                    "inf-c-comp-border",
+                    "Composer outline",
+                    &look.composer_border,
+                    "No outline",
+                    "{color} outline around the composer",
+                    &st.composer_border_input,
+                    |s| &mut s.infinite_mut().composer_border_input,
+                    |s, hex| crate::set_composer_border(s, hex),
+                    |s| {
+                        let c = s.infinite().composer_border_input.text.clone();
+                        crate::set_composer_border(s, &c);
+                    },
+                    |s| crate::set_composer_border(s, ""),
                 ))
                 .child(
                     row()
