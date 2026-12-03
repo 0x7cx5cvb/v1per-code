@@ -5,8 +5,47 @@ const KEY_IMAGE = "infinite-bg"
 const KEY_OPACITY = "infinite-bg-opacity"
 const KEY_DIALOG_OPACITY = "infinite-dialog-opacity"
 const MAX_SIDE = 1920
-// The layers that paint the window; the rest of the interface sits on top of them.
-const SURFACES = ["base", "deep", "layer-01", "layer-02", "layer-03", "layer-04"].map((name) => `--v2-background-bg-${name}`)
+const KEY_FIT = "infinite-bg-fit"
+const KEY_BLUR = "infinite-bg-blur"
+const KEY_PAUSED = "infinite-bg-paused"
+const KEY_ACCENT = "infinite-accent-color"
+const ACCENTS = [
+  "--v2-text-text-accent",
+  "--v2-text-text-accent-hover",
+  "--v2-icon-icon-accent",
+  "--v2-icon-icon-accent-hover",
+]
+// A video is too big for localStorage: KEY_IMAGE then holds this marker and the file lives in IndexedDB.
+const VIDEO = "video"
+// The layers that paint the window; the rest of the interface sits on top of them. The rainbow theme repaints these.
+const SURFACES = ["base", "deep", "layer-01", "layer-02", "layer-03", "layer-04"].map(
+  (name) => `--v2-background-bg-${name}`,
+)
+// Every other solid fill (buttons, fields, chips, selected rows, code, raised and floating cards): without them these
+// stayed opaque over a see-through window and stood out.
+const FILLS = [
+  ...["button-neutral", "accent", "code-path"].map((name) => `--v2-background-bg-${name}`),
+  "--background-base",
+  "--background-weak",
+  "--background-strong",
+  "--background-stronger",
+  "--input-base",
+  ...["base", "base-hover", "base-active", "weak", "weaker", "strong", "hover", "float-base"].map(
+    (name) => `--surface-${name}`,
+  ),
+  ...[
+    "base",
+    "base-hover",
+    "base-active",
+    "strong",
+    "strong-hover",
+    "stronger",
+    "stronger-hover",
+    "stronger-non-alpha",
+  ].map((name) => `--surface-raised-${name}`),
+  ...["base", "base-hover", "strong", "strong-hover"].map((name) => `--surface-inset-${name}`),
+]
+const PAINTED = [...SURFACES, ...FILLS]
 
 // Text tokens by weight: the full color, then the muted and the faint steps mixed from it.
 const TEXTS: [string, number][] = [
@@ -40,9 +79,15 @@ const read = (key: string) => {
   }
 }
 
-export const getBackground = () => ({ image: read(KEY_IMAGE) ?? "", opacity: clampOpacity(Number(read(KEY_OPACITY) ?? 78)) })
+export const getBackground = () => ({
+  image: read(KEY_IMAGE) ?? "",
+  opacity: clampOpacity(Number(read(KEY_OPACITY) ?? 78)),
+  fit: read(KEY_FIT) === "fit" ? ("fit" as const) : ("fill" as const),
+  blur: Math.min(100, Math.max(0, Math.round(Number(read(KEY_BLUR) ?? 0)) || 0)),
+  paused: read(KEY_PAUSED) === "true",
+})
 
-const clampOpacity = (value: number) => (Number.isFinite(value) ? Math.min(100, Math.max(30, Math.round(value))) : 78)
+const clampOpacity = (value: number) => (Number.isFinite(value) ? Math.min(100, Math.max(0, Math.round(value))) : 78)
 
 let observer: MutationObserver | undefined
 let flowing = false
@@ -155,8 +200,7 @@ function paintRecovery() {
   }
   const base = color || "var(--v2-state-bg-danger)"
   const border = color || "var(--v2-state-border-danger)"
-  const mix = (value: string) =>
-    opacity === 100 ? value : `color-mix(in srgb, ${value} ${opacity}%, transparent)`
+  const mix = (value: string) => (opacity === 100 ? value : `color-mix(in srgb, ${value} ${opacity}%, transparent)`)
   root.style.setProperty("--infinite-recovery-bg", mix(base))
   root.style.setProperty("--infinite-recovery-border", mix(border))
 }
@@ -195,43 +239,96 @@ export function setTextColor(color: string) {
   paintText(getTextColor() || undefined)
 }
 
-/** Paints the stored image (or removes it) and re-reads the surface colors, which change with the theme. */
+/** Paints the stored image or video (or removes it) and re-reads the surface colors, which change with the theme. */
 export function applyBackground() {
   paintComposer()
   paintRecovery()
+  paintAccent()
   const root = document.documentElement
-  const { image, opacity } = getBackground()
-  for (const name of SURFACES) root.style.removeProperty(name)
+  const look = getBackground()
+  for (const name of PAINTED) root.style.removeProperty(name)
   // body and #root paint the same deep color under everything; without a picture they keep it.
   const frame = [document.body, document.getElementById("root")]
-  for (const element of frame) element?.style.setProperty("background-color", image ? "transparent" : "")
+  for (const element of frame) element?.style.setProperty("background-color", look.image ? "transparent" : "")
   surfaceAlpha = 100
-  // The settings window repaints the surfaces from these solid colors (see .infinite-settings in index.css).
+  // The settings window repaints every fill from its solid color at the window opacity.
   const solid = getComputedStyle(root)
-  for (const name of SURFACES) root.style.setProperty(name.replace("--v2-background-bg-", "--infinite-solid-"), solid.getPropertyValue(name).trim())
-  root.style.setProperty("--infinite-dialog-alpha", `${getDialogOpacity()}%`)
-  if (!image) {
-    root.style.removeProperty("background-image")
-    return
-  }
+  paintSettings(PAINTED.map((name) => [name, solid.getPropertyValue(name).trim()]))
+  paintWallpaper(look)
+  if (!look.image) return
   // Two translucent layers (window and panel) stack over the picture, so each one gets the alpha that adds up to the setting.
-  const alpha = Math.round((1 - Math.sqrt(1 - opacity / 100)) * 100)
+  const alpha = Math.round((1 - Math.sqrt(1 - look.opacity / 100)) * 100)
   surfaceAlpha = alpha
-  root.style.backgroundImage = `url("${image}")`
-  root.style.backgroundSize = "cover"
-  root.style.backgroundPosition = "center"
-  root.style.backgroundRepeat = "no-repeat"
-  const computed = getComputedStyle(root)
-  for (const name of SURFACES) {
-    const value = computed.getPropertyValue(name).trim()
+  for (const name of PAINTED) {
+    const value = solid.getPropertyValue(name).trim()
     if (value) root.style.setProperty(name, `color-mix(in srgb, ${value} ${alpha}%, transparent)`)
   }
+}
+
+function paintSettings(fills: string[][]) {
+  const alpha = getDialogOpacity()
+  const style =
+    document.getElementById("infinite-settings-look") ??
+    document.head.appendChild(Object.assign(document.createElement("style"), { id: "infinite-settings-look" }))
+  style.textContent = `.infinite-settings {${fills
+    .filter(([, value]) => value)
+    .map(([name, value]) => `${name}: color-mix(in srgb, ${value} ${alpha}%, transparent);`)
+    .join("")}}`
+}
+
+// One fixed layer under the whole app holds the picture or the looping, muted video, so both can be blurred and fitted.
+function paintWallpaper(look: ReturnType<typeof getBackground>) {
+  const existing = document.getElementById("infinite-wallpaper")
+  if (!look.image) {
+    existing?.remove()
+    return
+  }
+  const tag = look.image === VIDEO ? "VIDEO" : "DIV"
+  if (existing && existing.tagName !== tag) existing.remove()
+  const layer = document.getElementById("infinite-wallpaper") ?? createLayer(tag)
+  Object.assign(layer.style, {
+    position: "fixed",
+    inset: look.blur ? `-${look.blur / 2}px` : "0",
+    zIndex: "-1",
+    pointerEvents: "none",
+    filter: look.blur ? `blur(${look.blur / 5}px)` : "",
+    backgroundImage: tag === "DIV" ? `url("${look.image}")` : "",
+    backgroundSize: look.fit === "fit" ? "contain" : "cover",
+    backgroundPosition: "center",
+    backgroundRepeat: "no-repeat",
+    objectFit: look.fit === "fit" ? "contain" : "cover",
+    width: look.blur ? `calc(100% + ${look.blur}px)` : "100%",
+    height: look.blur ? `calc(100% + ${look.blur}px)` : "100%",
+  })
+  if (!(layer instanceof HTMLVideoElement)) return
+  if (layer.src) {
+    if (look.paused) layer.pause()
+    else void layer.play().catch(() => {})
+    return
+  }
+  Object.assign(layer, { muted: true, loop: true, autoplay: !look.paused, playsInline: true })
+  void loadVideo().then((blob) => {
+    if (blob && layer.isConnected && !layer.src) layer.src = URL.createObjectURL(blob)
+  })
 }
 
 /** Saves a picked image: shrunk to 1920 px and stored as JPEG so it fits in localStorage. A GIF is kept as it is so it
  * still moves. Returns an error text on failure. */
 export async function setBackgroundFile(file: File): Promise<string | undefined> {
-  if (!file.type.startsWith("image/")) return "That file is not an image."
+  if (file.type.startsWith("video/")) {
+    const saved = await saveVideo(file).then(
+      () => true,
+      () => false,
+    )
+    if (!saved) return "Could not keep that video in the app's storage."
+    document.getElementById("infinite-wallpaper")?.remove()
+    try {
+      localStorage.setItem(KEY_IMAGE, VIDEO)
+    } catch {}
+    applyBackground()
+    return
+  }
+  if (!file.type.startsWith("image/")) return "That file is not an image or a video."
   if (file.type === "image/gif") {
     try {
       localStorage.setItem(KEY_IMAGE, await readDataUrl(file))
@@ -268,17 +365,158 @@ export function clearBackground() {
   try {
     localStorage.removeItem(KEY_IMAGE)
   } catch {}
+  void saveVideo(undefined).catch(() => {})
   applyBackground()
 }
 
-/** How much of the settings window stays solid, 30 to 100. */
+export function setBackgroundPaused(paused: boolean) {
+  try {
+    localStorage.setItem(KEY_PAUSED, String(paused))
+  } catch {}
+  applyBackground()
+}
+
+/** The color picked for links, highlights and accented icons ("#rrggbb"), or "" for the theme's. */
+export const getAccentColor = () => {
+  const value = read(KEY_ACCENT) ?? ""
+  return /^#[0-9a-f]{6}$/i.test(value) ? value : ""
+}
+
+export function setAccentColor(color: string) {
+  try {
+    if (/^#[0-9a-f]{6}$/i.test(color)) localStorage.setItem(KEY_ACCENT, color)
+    else localStorage.removeItem(KEY_ACCENT)
+  } catch {}
+  paintAccent()
+}
+
+function paintAccent() {
+  const root = document.documentElement
+  const color = getAccentColor()
+  for (const name of ACCENTS) {
+    if (color) root.style.setProperty(name, color)
+    else root.style.removeProperty(name)
+  }
+}
+
+// The look's settings under the names the Rune app's look file uses, so a saved look moves between the two apps.
+const LOOK_FILE: [string, string][] = [
+  ["dialogOpacity", KEY_DIALOG_OPACITY],
+  ["bgOpacity", KEY_OPACITY],
+  ["bgBlur", KEY_BLUR],
+  ["bgFit", KEY_FIT],
+  ["bgPaused", KEY_PAUSED],
+  ["textColor", KEY_TEXT],
+  ["accentColor", KEY_ACCENT],
+  ["composerColor", KEY_COMPOSER_COLOR],
+  ["composerOpacity", KEY_COMPOSER_OPACITY],
+  ["composerBorder", KEY_COMPOSER_BORDER],
+  ["recoveryColor", KEY_RECOVERY_COLOR],
+  ["recoveryOpacity", KEY_RECOVERY_OPACITY],
+  ["rainbowTarget", KEY_RAINBOW],
+]
+
+/** Downloads every look setting as JSON. The background file itself is not included. */
+export function exportLook() {
+  const look = Object.fromEntries(
+    LOOK_FILE.flatMap(([name, key]) => {
+      const value = read(key)
+      if (value === null) return []
+      const number = Number(value)
+      return [
+        [
+          name,
+          value === "true" || value === "false"
+            ? value === "true"
+            : value !== "" && Number.isFinite(number)
+              ? number
+              : value,
+        ],
+      ]
+    }),
+  )
+  const link = Object.assign(document.createElement("a"), {
+    href: URL.createObjectURL(new Blob([JSON.stringify(look, null, 2)], { type: "application/json" })),
+    download: "opencode-look.json",
+  })
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+}
+
+/** Applies a look file saved by Export (here or in Rune). Every value is checked again when it is read. */
+export async function importLook(file: File): Promise<string | undefined> {
+  const look = await file
+    .text()
+    .then((text) => JSON.parse(text) as unknown)
+    .catch(() => undefined)
+  if (!look || typeof look !== "object" || Array.isArray(look)) return "That file is not a saved look."
+  const values = look as Record<string, unknown>
+  try {
+    for (const [name, key] of LOOK_FILE) {
+      const value = values[name]
+      if (typeof value === "string" || typeof value === "number" || typeof value === "boolean")
+        localStorage.setItem(key, String(value))
+    }
+  } catch {
+    return "Could not apply that look."
+  }
+  restoreLook()
+}
+
+/** Back to the default look; the background picture or video stays. */
+export function resetLook() {
+  try {
+    for (const [, key] of LOOK_FILE) localStorage.removeItem(key)
+  } catch {}
+  restoreLook()
+}
+
+export function setBackgroundFit(fit: "fill" | "fit") {
+  try {
+    localStorage.setItem(KEY_FIT, fit)
+  } catch {}
+  applyBackground()
+}
+
+/** 0 (sharp) to 100; 100 is a 20 px blur. */
+export function setBackgroundBlur(value: number) {
+  try {
+    localStorage.setItem(KEY_BLUR, String(Math.min(100, Math.max(0, Math.round(value) || 0))))
+  } catch {}
+  applyBackground()
+}
+
+function createLayer(tag: string) {
+  const layer = Object.assign(document.createElement(tag.toLowerCase()), { id: "infinite-wallpaper" })
+  document.body.prepend(layer)
+  return layer
+}
+
+// The video file, kept whole in IndexedDB (one record); undefined removes it.
+function videoStore<T>(run: (store: IDBObjectStore) => IDBRequest<T>) {
+  return new Promise<T>((resolve, reject) => {
+    const open = indexedDB.open("infinite-look", 1)
+    open.onupgradeneeded = () => open.result.createObjectStore("files")
+    open.onerror = () => reject(open.error)
+    open.onsuccess = () => {
+      const request = run(open.result.transaction("files", "readwrite").objectStore("files"))
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    }
+  })
+}
+const saveVideo = (file: Blob | undefined) =>
+  file ? videoStore((store) => store.put(file, "background")) : videoStore((store) => store.delete("background"))
+const loadVideo = () => videoStore<Blob | undefined>((store) => store.get("background")).catch(() => undefined)
+
+/** How much of the settings window stays solid, 0 to 100. */
 export const getDialogOpacity = () => clampOpacity(Number(read(KEY_DIALOG_OPACITY) ?? 95))
 
 export function setDialogOpacity(value: number) {
   try {
     localStorage.setItem(KEY_DIALOG_OPACITY, String(clampOpacity(value)))
   } catch {}
-  document.documentElement.style.setProperty("--infinite-dialog-alpha", `${getDialogOpacity()}%`)
+  applyBackground()
 }
 
 export function setBackgroundOpacity(value: number) {
@@ -324,7 +562,10 @@ function tickRainbow() {
   if (getRainbow() === "background") {
     RAINBOW_SURFACES[dark ? "dark" : "light"].forEach((light, index) => {
       const surface = `hsl(${drift} ${dark ? 60 : 80}% ${light}%)`
-      root.style.setProperty(SURFACES[index]!, surfaceAlpha === 100 ? surface : `color-mix(in srgb, ${surface} ${surfaceAlpha}%, transparent)`)
+      root.style.setProperty(
+        SURFACES[index]!,
+        surfaceAlpha === 100 ? surface : `color-mix(in srgb, ${surface} ${surfaceAlpha}%, transparent)`,
+      )
     })
     return
   }
@@ -344,4 +585,3 @@ export function initLook() {
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return
   setInterval(tickRainbow, 90)
 }
-

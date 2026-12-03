@@ -252,6 +252,21 @@ pub(crate) fn scale_color_alpha(c: rune::Color, pct: u8) -> rune::Color {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn background_layer(s: &App) -> Option<rune::El> {
+    let look = &s.infinite().look;
+    let fit = if look.bg_fit == "fit" { rune::SurfaceFit::Fit } else { rune::SurfaceFit::Fill };
+    // 100 on the slider is a 20 pt blur: soft enough to read over, still shows the picture's colors.
+    let blur = look.bg_blur as f32 * 0.2;
+    if let Some(player) = s.infinite().bg_video.as_ref() {
+        return Some(
+            rune::el()
+                .key("infinite-wallpaper-video")
+                .absolute(0.0, 0.0)
+                .w_full()
+                .h_full()
+                .blur(blur)
+                .video(player, fit),
+        );
+    }
     let img = s.infinite().bg_image.as_ref()?;
     let px = img.pixels();
     Some(
@@ -260,7 +275,8 @@ pub(crate) fn background_layer(s: &App) -> Option<rune::El> {
             .absolute(0.0, 0.0)
             .w_full()
             .h_full()
-            .pixels_fit(px, rune::SurfaceFit::Fill),
+            .blur(blur)
+            .pixels_fit(px, fit),
     )
 }
 
@@ -269,18 +285,19 @@ pub(crate) fn background_layer(_s: &App) -> Option<rune::El> {
     None
 }
 
+/// The palette the whole window paints with. With a background picture or video, every surface
+/// (panels, sidebar, titlebar, bars, cards, fields) follows the interface opacity, not only the
+/// window's own ground, so nothing stands out solid over the background.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn surface_fill(s: &App, base: rune::Color) -> rune::Color {
-    if s.infinite().bg_image.is_some() {
-        scale_color_alpha(base, s.infinite().look.bg_opacity)
-    } else {
-        base
-    }
+pub(crate) fn window_pal(s: &App, p: &'static crate::palette::Pal) -> &'static crate::palette::Pal {
+    let st = s.infinite();
+    let pct = if st.bg_image.is_none() && st.bg_video.is_none() { 100 } else { st.look.bg_opacity };
+    opencode_feature_infinite::view::faded_pal_static(p, pct, parse_hex_color(&st.look.accent_color))
 }
 
 #[cfg(target_arch = "wasm32")]
-pub(crate) fn surface_fill(_s: &App, base: rune::Color) -> rune::Color {
-    base
+pub(crate) fn window_pal(_s: &App, p: &'static crate::palette::Pal) -> &'static crate::palette::Pal {
+    p
 }
 
 #[cfg(not(target_arch = "wasm32"))]
