@@ -7,7 +7,7 @@ There are **two desktop versions**. They share the same engine and the same reco
 | | **Rune** (native) | **Electron** (classic) |
 |---|---|---|
 | Shell | Rust, drawn by `rune` | Chromium + Electron |
-| Install | none, one portable executable | one-click installer (Windows), AppImage (Linux) |
+| Install | setup with in-app updates (Windows), or one portable executable | one-click installer (Windows), AppImage (Linux) |
 | Current | **2.62.3** | **2.2.36** (release v2.62.3) |
 | Package | [OpenCode Infinite (Rune).exe](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.62.3/OpenCode-Infinite-Rune.exe) (portable) | [OpenCode Infinite.exe](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite-desktop/2.62.3/OpenCode-Infinite.exe) |
 | Unpacked | about 500 MB | about 1.6 GB |
@@ -41,7 +41,8 @@ Each app is one file: click its name to download it, then run it. GitLab stores 
 
 | System | File | Version |
 |---|---|---|
-| Windows 10/11 x64 | [**OpenCode Infinite (Rune).exe**](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.62.3/OpenCode-Infinite-Rune.exe) | Rune **2.62.3** |
+| Windows 10/11 x64 (installer, updates itself) | **OpenCode Infinite (Rune) Setup.exe** (from the next release) | Rune |
+| Windows 10/11 x64 (portable) | [**OpenCode Infinite (Rune).exe**](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.62.3/OpenCode-Infinite-Rune.exe) | Rune **2.62.3** |
 | Linux x64 | [**OpenCode Infinite (Rune)**](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.62.3/OpenCode-Infinite-Rune) | Rune **2.62.3** |
 | Windows 10/11 x64 | [**OpenCode Infinite.exe**](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite-desktop/2.62.3/OpenCode-Infinite.exe) | Electron **2.2.36** |
 | Linux x64 | [**OpenCode Infinite.AppImage**](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite-desktop/2.62.3/OpenCode-Infinite.AppImage) | Electron **2.2.36** |

@@ -41,6 +41,14 @@ tar.exe -a -c -f dist\release-2.62.2\publish\opencode-rune-win-x64.zip -C dist\r
 bun script\build-rune-portable.ts --version 2.62.2 --payload dist\release-2.62.2\publish\opencode-rune-win-x64.zip --out dist\release-2.62.2\publish\opencode-rune-win-x64.exe
 ```
 
+On Windows, wrap the same zip into the setup (per-user install with Start menu and desktop shortcuts, an Apps & features entry, and in-app updates). Windows PowerShell 5.1 runs the script; the version and channel must match the bundle's:
+
+```powershell
+$env:OPENCODE_RUNE_VERSION = "2.62.2"; $env:OPENCODE_RUNE_BUILD_CHANNEL = "latest"; $env:CARGO_TARGET_DIR = "C:\Temp\oc-rs-t"
+powershell -File rune\apps\installer\scripts\package.ps1 -Out dist\release-2.62.2\setup -Payload dist\release-2.62.2\publish\opencode-rune-win-x64.zip
+Copy-Item dist\release-2.62.2\setup\OpenCode-Rune-2.62.2-windows-x64-setup.exe dist\release-2.62.2\publish\OpenCode-Infinite-Rune-Setup.exe
+```
+
 ```bash
 tar -czf dist/release-2.62.2/publish/opencode-rune-linux-x64.tar.gz -C dist/rune .
 bun script/build-rune-portable.ts --version 2.62.2 --payload dist/release-2.62.2/publish/opencode-rune-linux-x64.tar.gz --out dist/release-2.62.2/publish/opencode-rune-linux-x64

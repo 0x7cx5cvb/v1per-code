@@ -54,7 +54,10 @@ $Out = (Resolve-Path $Out).Path
 
 function Invoke-Cargo([string[]] $Arguments) {
     $parts = $Cargo -split ' '
-    & $parts[0] @($parts | Select-Object -Skip 1) @Arguments
+    # Windows PowerShell 5.1 turns cargo's progress on stderr into a terminating error under 'Stop'.
+    $ErrorActionPreference = 'Continue'
+    & $parts[0] @($parts | Select-Object -Skip 1) @Arguments 2>&1 | ForEach-Object { "$_" }
+    $ErrorActionPreference = 'Stop'
     if ($LASTEXITCODE -ne 0) { throw "cargo $($Arguments -join ' ') failed" }
 }
 

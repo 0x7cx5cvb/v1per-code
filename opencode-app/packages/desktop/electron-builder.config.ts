@@ -117,6 +117,13 @@ const getBase = (appId: string): Configuration => {
         from: "resources/native",
         to: "native",
       },
+      // The window, taskbar and dock icons, which src/main/windows (appearance.ts, early.ts) load from
+      // resources/icons at run time; without them Windows draws a blank page on the taskbar.
+      {
+        from: "resources/icons",
+        to: "icons",
+        filter: ["icon.ico", "icon.png", "dock.png"],
+      },
       // Portable Tor for the Tor mode (Windows), so nothing has to be installed next to the app. Linux/macOS use
       // the distribution's Tor (the app reports how to install it instead of shipping a second copy).
       ...(target.os === "win32" ? [{ from: "resources/tor", to: "tor" }] : []),
