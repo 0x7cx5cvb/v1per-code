@@ -427,12 +427,9 @@ pub fn execute_request(srv: &Server, request: SettingsRequest) -> SettingsReply 
             };
             let result = match blocked {
                 Some(reason) => Err(reason),
-                None => {
-                    let body = json!({ "projectID": target.project, "directory": target.directory, "force": force });
-                    srv.write("DELETE", "/api/worktree", Some(body))
-                        .map(|_| ())
-                        .map_err(|e| Skip::Failed(Some(e.to_string())))
-                }
+                None => srv
+                    .remove_worktree_force(&target.project, &target.directory, force)
+                    .map_err(|e| Skip::Failed(Some(format_wire_error(&e)))),
             };
             SettingsReply::WorktreeDeleted { attempt, target, result }
         }
@@ -582,6 +579,8 @@ pub fn apply_reply(host: &mut dyn SettingsHost, reply: SettingsReply, tx: &mut T
                 tx.instant();
                 host.settings_pages_mut().servers.shells.entry(key).or_default().current = previous;
                 host.toast_failed_wire(t!("common.requestFailed").into(), &e);
+            } else {
+                host.on_server_shell_changed(&key);
             }
         }
         SettingsReply::TitleModelLoaded { key, current } => {
