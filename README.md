@@ -8,10 +8,10 @@ There are **two desktop versions**. They share the same engine and the same reco
 |---|---|---|
 | Shell | Rust, drawn by `rune` | Chromium + Electron |
 | Install | none, one portable executable | one-click installer (Windows), AppImage (Linux) |
-| Current | **2.62.2** | **2.2.35** (release v2.62.2) |
-| Package | `opencode-rune-win-x64.exe` (224 MB, portable) | `OpenCode-Infinite-Desktop.exe` (293 MB) |
+| Current | **2.62.3** | **2.2.36** (release v2.62.3) |
+| Package | [OpenCode Infinite (Rune).exe](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.62.3/OpenCode-Infinite-Rune.exe) (portable) | [OpenCode Infinite.exe](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite-desktop/2.62.3/OpenCode-Infinite.exe) |
 | Unpacked | about 500 MB | about 1.6 GB |
-| Terminal launchers | not shipped with it | `OpenCode Infinite.bat`, `opencode-infinite.sh` |
+| Terminal launchers | not shipped with it | [OpenCode Infinite.bat](https://gitlab.com/jekooo/opencode-infinite/-/raw/main/OpenCode%20Infinite.bat?inline=false), [opencode-infinite.sh](https://gitlab.com/jekooo/opencode-infinite/-/raw/main/opencode-infinite.sh?inline=false) |
 | Guide | [docs/versions/rune.md](docs/versions/rune.md) | [docs/versions/electron.md](docs/versions/electron.md) |
 
 Both versions talk to the same CLI sidecar and use the same connection modes, so a fix in the engine lands in both.
@@ -19,10 +19,10 @@ Both versions talk to the same CLI sidecar and use the same connection modes, so
 ## Quick start
 
 | I want… | Use… |
-|---|---|---|
-| The small, fast desktop app | **Rune**, download `opencode-rune-win-x64.exe` from the [latest release](https://gitlab.com/jekooo/opencode-infinite/-/releases/permalink/latest) and run it |
-| The Electron app with its own installer | **Electron desktop**, run `OpenCode-Infinite-Desktop.exe` |
-| A single file that runs in a terminal | `OpenCode Infinite.bat` on Windows or `opencode-infinite.sh` on Linux |
+|---|---|
+| The small, fast desktop app | **Rune**, download [OpenCode Infinite (Rune).exe](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.62.3/OpenCode-Infinite-Rune.exe) and run it |
+| The Electron app with its own installer | **Electron desktop**, run [OpenCode Infinite.exe](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite-desktop/2.62.3/OpenCode-Infinite.exe) |
+| A single file that runs in a terminal | [OpenCode Infinite.bat](https://gitlab.com/jekooo/opencode-infinite/-/raw/main/OpenCode%20Infinite.bat?inline=false) on Windows or [opencode-infinite.sh](https://gitlab.com/jekooo/opencode-infinite/-/raw/main/opencode-infinite.sh?inline=false) on Linux |
 | To continue a chat after a free-tier limit | either desktop with **Auto** enabled |
 
 Verify a download against `SHA256SUMS` before running it.
@@ -37,14 +37,16 @@ Verify a download against `SHA256SUMS` before running it.
 
 ## Contents of the release
 
-Each app is one file: download it and run it.
+Each app is one file: click its name to download it, then run it. GitLab stores the files with dashes instead of spaces.
 
 | System | File | Version |
 |---|---|---|
-| Windows 10/11 x64 | [`opencode-rune-win-x64.exe`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.62.2/opencode-rune-win-x64.exe) | Rune **2.62.2** |
-| Linux x64 | [`opencode-rune-linux-x64`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.62.2/opencode-rune-linux-x64) | Rune **2.62.2** |
-| Windows 10/11 x64 | [`OpenCode-Infinite-Desktop.exe`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite-desktop/2.62.2/OpenCode-Infinite-Desktop.exe) | Electron **2.2.35** |
-| Linux x64 | [`opencode-desktop-linux-x86_64.AppImage`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite-desktop/2.62.2/opencode-desktop-linux-x86_64.AppImage) | Electron **2.2.35** |
+| Windows 10/11 x64 | [**OpenCode Infinite (Rune).exe**](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.62.3/OpenCode-Infinite-Rune.exe) | Rune **2.62.3** |
+| Linux x64 | [**OpenCode Infinite (Rune)**](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.62.3/OpenCode-Infinite-Rune) | Rune **2.62.3** |
+| Windows 10/11 x64 | [**OpenCode Infinite.exe**](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite-desktop/2.62.3/OpenCode-Infinite.exe) | Electron **2.2.36** |
+| Linux x64 | [**OpenCode Infinite.AppImage**](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite-desktop/2.62.3/OpenCode-Infinite.AppImage) | Electron **2.2.36** |
+| Windows (terminal) | [**OpenCode Infinite.bat**](https://gitlab.com/jekooo/opencode-infinite/-/raw/main/OpenCode%20Infinite.bat?inline=false) | launcher |
+| Linux (terminal) | [**opencode-infinite.sh**](https://gitlab.com/jekooo/opencode-infinite/-/raw/main/opencode-infinite.sh?inline=false) | launcher |
 | macOS 13+ Apple Silicon | [`opencode-desktop-mac-arm64.app.tar`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.31/opencode-desktop-mac-arm64.app.tar) | Electron **2.2.32** (previous release) |
 | macOS 13+ Intel | [`opencode-desktop-mac-x64.app.tar`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.31/opencode-desktop-mac-x64.app.tar) | Electron **2.2.32** (previous release) |
 
@@ -58,8 +60,8 @@ From before Rune existed: one file, no installation, the same recovery engine. `
 
 | System | File | Version |
 |---|---|---|
-| Windows | [`OpenCode Infinite.bat`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.31/OpenCode-Infinite.bat) | release v2.60.31 |
-| Linux | [`opencode-infinite.sh`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.31/opencode-infinite.sh) | release v2.60.31 |
+| Windows | [`OpenCode Infinite.bat`](https://gitlab.com/jekooo/opencode-infinite/-/raw/main/OpenCode%20Infinite.bat?inline=false) | latest, from the repository |
+| Linux | [`opencode-infinite.sh`](https://gitlab.com/jekooo/opencode-infinite/-/raw/main/opencode-infinite.sh?inline=false) | latest, from the repository |
 | Windows 10/11 x64 (previous Electron installer) | [`OpenCode-Infinite-Desktop.exe`](https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.60.31/OpenCode-Infinite-Desktop.exe) | Electron **2.2.32** (previous release) |
 
 See [docs/versions/electron.md](docs/versions/electron.md#terminal-launchers) for the install commands.
