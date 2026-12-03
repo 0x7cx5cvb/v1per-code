@@ -1291,7 +1291,7 @@
         }
       },
       "headers": {
-        "X-DeepAI-Code-Theos": "7"
+        "X-DeepAI-Code-Theos": "8"
       },
       "compatibility": {
         "supportsDeveloperRole": false

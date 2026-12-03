@@ -199,14 +199,26 @@ fn random_hex_16() -> String {
     buf.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+const DEFAULT_DEEPAI_LANE: u64 = 8;
+
+fn bump_deepai_lane(headers: &mut Map<String, Value>) -> bool {
+    let current = headers
+        .get("X-DeepAI-Code-Theos")
+        .and_then(|v| v.as_str())
+        .and_then(|s| s.trim().parse::<u64>().ok());
+    if current.is_none_or(|n| n < DEFAULT_DEEPAI_LANE) {
+        headers.insert(
+            "X-DeepAI-Code-Theos".into(),
+            Value::String(DEFAULT_DEEPAI_LANE.to_string()),
+        );
+        return true;
+    }
+    false
+}
+
 fn deepai_headers(existing: Option<&Value>) -> Map<String, Value> {
     let mut headers = obj_map(existing);
-    if !headers
-        .get("X-DeepAI-Code-Theos")
-        .is_some_and(|v| v.is_string())
-    {
-        headers.insert("X-DeepAI-Code-Theos".into(), Value::String("7".into()));
-    }
+    bump_deepai_lane(&mut headers);
     let valid_inst = headers
         .get("X-DeepAI-Code-Instance")
         .and_then(|v| v.as_str())
@@ -332,6 +344,7 @@ pub async fn ensure_providers() -> Result<Value, String> {
         };
         if id == "deepai" {
             let mut headers = obj_map(def.get("headers"));
+            changed = bump_deepai_lane(&mut headers) || changed;
             headers.remove("X-DeepAI-Code-Instance");
             headers.remove("X-DeepAI-Code-Machine");
             def.insert(

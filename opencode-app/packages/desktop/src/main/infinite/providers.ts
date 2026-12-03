@@ -91,7 +91,14 @@ export async function saveProviders(input: Setup, options: { refreshOmni?: boole
   const deepSettings = { ...record(record(profile.provider.deepai).settings), ...record(existingDeep.settings) }
   if (deepaiKey) deepSettings.apiKey = deepaiKey
   const headers = { ...record(record(profile.provider.deepai).headers), ...record(existingDeep.headers) }
-  if (typeof deepSettings.apiKey === "string" && deepSettings.apiKey) headers["api-key"] = deepSettings.apiKey
+  const laneNum = Number(typeof headers["X-DeepAI-Code-Theos"] === "string" ? headers["X-DeepAI-Code-Theos"].trim() : "")
+  if (!Number.isFinite(laneNum) || laneNum < 8) headers["X-DeepAI-Code-Theos"] = "8"
+  if (typeof deepSettings.apiKey === "string" && deepSettings.apiKey) {
+    headers["api-key"] = deepSettings.apiKey
+    const listed = record(deepai.models)
+    const profModels = record(record(profile.provider.deepai).models)
+    if (Object.keys(listed).length === 0 && Object.keys(profModels).length > 0) deepai.models = structuredClone(profModels)
+  }
   if (!headers["X-DeepAI-Code-Instance"]) headers["X-DeepAI-Code-Instance"] = randomBytes(16).toString("hex")
   if (!headers["X-DeepAI-Code-Machine"] && process.env.OPENCODE_DEEPAI_MACHINE)
     headers["X-DeepAI-Code-Machine"] = createHash("sha256").update(process.env.OPENCODE_DEEPAI_MACHINE).digest("hex")
