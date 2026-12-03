@@ -17,7 +17,7 @@ import {
   type Channel,
 } from "@/shell/notifications/custom-sound"
 import { playSoundById } from "@/shell/notifications/sound"
-import { clearBackground, getBackground, getComposerColor, getComposerOpacity, getDialogOpacity, getRainbow, getRecoveryColor, getRecoveryOpacity, getTextColor, setBackgroundFile, setBackgroundOpacity, setComposerColor, setComposerOpacity, setDialogOpacity, setRainbow, setRecoveryColor, setRecoveryOpacity, setTextColor, type RainbowTarget } from "@/shell/infinite-look"
+import { clearBackground, getBackground, getComposerBorder, getComposerColor, getComposerOpacity, getDialogOpacity, getRainbow, getRecoveryColor, getRecoveryOpacity, getTextColor, setBackgroundFile, setBackgroundOpacity, setComposerBorder, setComposerColor, setComposerOpacity, setDialogOpacity, setRainbow, setRecoveryColor, setRecoveryOpacity, setTextColor, type RainbowTarget } from "@/shell/infinite-look"
 import { createAppearanceSettingsController } from "@/settings/general/controllers"
 import { readHistory } from "@/shell/infinite-history"
 import { advancedMode, dictation, setAdvancedMode, setDictation, setVerboseStatus, verboseStatus } from "@/shell/infinite-state"
@@ -825,7 +825,7 @@ function BackgroundSection() {
         >
           Remove
         </button>
-        <span class="text-12-regular text-v2-text-text-faint">PNG, JPG or WebP; it is shrunk and kept in this app only</span>
+        <span class="text-12-regular text-v2-text-text-faint">PNG, JPG, GIF or WebP; animated GIFs keep moving</span>
       </div>
       <input
         ref={file}
@@ -894,9 +894,14 @@ function TextColorSection() {
 function ComposerBoxSection() {
   const [color, setColor] = createSignal(getComposerColor())
   const [opacity, setOpacity] = createSignal(getComposerOpacity())
+  const [border, setBorder] = createSignal(getComposerBorder())
   const pick = (value: string) => {
     setComposerColor(value)
     setColor(getComposerColor())
+  }
+  const pickBorder = (value: string) => {
+    setComposerBorder(value)
+    setBorder(getComposerBorder())
   }
   return (
     <div class="flex flex-col gap-3">
@@ -913,6 +918,21 @@ function ComposerBoxSection() {
         </button>
         <span class="text-12-regular text-v2-text-text-faint">
           {color() ? `${color()} on the composer` : "The theme's own color"}
+        </span>
+      </div>
+      <div class="flex items-center gap-3 flex-wrap">
+        <input
+          type="color"
+          aria-label="Composer outline color"
+          class="h-9 w-14 rounded-lg bg-transparent cursor-pointer"
+          value={border() || "#7c5cff"}
+          onInput={(event) => pickBorder(event.currentTarget.value)}
+        />
+        <button type="button" class={chip(false)} disabled={!border()} onClick={() => pickBorder("")}>
+          No outline
+        </button>
+        <span class="text-12-regular text-v2-text-text-faint">
+          {border() ? `${border()} outline around the composer` : "No outline"}
         </span>
       </div>
       <label class="flex items-center gap-3 text-12-regular text-v2-text-text-muted">
@@ -1217,6 +1237,7 @@ function BasicSection() {
       await infinite.setOptions({ ...options, auto: true, country: "", custom: "", fast: false })
       clearBackground()
       setTextColor("")
+      setComposerBorder("")
       setNote({ ok: true, text: "Defaults restored: free proxy list, Auto-rotate on, no background, theme colors." })
     } catch (error) {
       setNote({ ok: false, text: error instanceof Error ? error.message : String(error) })

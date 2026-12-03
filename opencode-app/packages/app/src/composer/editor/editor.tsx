@@ -267,6 +267,8 @@ export function ComposerEditor(props: ComposerEditorProps) {
         style={{
           height: historyHeight() === undefined ? undefined : `${historyHeight()}px`,
           "background-color": "var(--infinite-composer-bg, var(--v2-background-bg-base))",
+          outline: "var(--infinite-composer-outline, none)",
+          "outline-offset": "-2px",
         }}
         classList={{
           "shadow-[var(--v2-elevation-raised)]": !props.borderUnderlay,

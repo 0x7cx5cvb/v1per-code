@@ -202,6 +202,7 @@ pub struct InfiniteState {
     pub modal_h_input: TextEdit,
     pub text_color_input: TextEdit,
     pub composer_color_input: TextEdit,
+    pub composer_border_input: TextEdit,
     pub recovery_color_input: TextEdit,
     pub ui_font_input: TextEdit,
     pub code_font_input: TextEdit,
@@ -280,6 +281,7 @@ impl Default for InfiniteState {
             modal_h_input: TextEdit::new(&(look.modal_h as u32).to_string()),
             text_color_input: TextEdit::new(&look.text_color),
             composer_color_input: TextEdit::new(&look.composer_color),
+            composer_border_input: TextEdit::new(&look.composer_border),
             recovery_color_input: TextEdit::new(&look.recovery_color),
             ui_font_input: TextEdit::new(""),
             code_font_input: TextEdit::new(""),
@@ -424,6 +426,7 @@ pub fn poll(host: &mut dyn InfiniteHost, now: f64, _tx: &mut Tx) -> bool {
                 st.modal_h_input = TextEdit::new(&(look.modal_h as u32).to_string());
                 st.text_color_input = TextEdit::new(&look.text_color);
                 st.composer_color_input = TextEdit::new(&look.composer_color);
+                st.composer_border_input = TextEdit::new(&look.composer_border);
                 st.recovery_color_input = TextEdit::new(&look.recovery_color);
                 st.look = look;
                 reload_bg_image(st, waker.clone());
@@ -1118,9 +1121,11 @@ pub fn restore_defaults_now(host: &mut dyn InfiniteHost) {
     st.look.bg_path.clear();
     st.look.text_color.clear();
     st.look.composer_color.clear();
+    st.look.composer_border.clear();
     st.look.recovery_color.clear();
     st.text_color_input = TextEdit::new("");
     st.composer_color_input = TextEdit::new("");
+    st.composer_border_input = TextEdit::new("");
     st.recovery_color_input = TextEdit::new("");
     st.bg_image = None;
     st.reset_note = Some((
@@ -1199,6 +1204,15 @@ pub fn reset_modal_size(host: &mut dyn InfiniteHost) {
     st.look.modal_h = worker::DEFAULT_MODAL_H;
     st.modal_w_input = TextEdit::new(&(worker::DEFAULT_MODAL_W as u32).to_string());
     st.modal_h_input = TextEdit::new(&(worker::DEFAULT_MODAL_H as u32).to_string());
+    worker::save_look(&st.look);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn set_composer_border(host: &mut dyn InfiniteHost, c: &str) {
+    let st = host.infinite_mut();
+    let norm = if parse_hex_color(c).is_some() { c.trim().to_string() } else { String::new() };
+    st.look.composer_border = norm.clone();
+    st.composer_border_input = TextEdit::new(&norm);
     worker::save_look(&st.look);
 }
 

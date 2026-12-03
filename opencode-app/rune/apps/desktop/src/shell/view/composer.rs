@@ -108,6 +108,10 @@ pub(super) fn composer(s: &App, p: &Pal) -> El {
         .on_drop_files(crate::dropzone::drop)
         .accepts_files(session_view::images::drag::is_own)
         .on_drop_hover(crate::dropzone::hover);
+    let base = match crate::surfaces::infinite::composer_border(s) {
+        Some(c) => base.outline(2.0, 0.0, c),
+        None => base,
+    };
     match crate::surfaces::infinite::composer_fill_override(s, session_view::composer::composer_fill(p)) {
         Some(c) => base.fill(c),
         None => base,

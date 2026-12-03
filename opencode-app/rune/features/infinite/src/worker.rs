@@ -33,6 +33,8 @@ pub struct LookSettings {
     pub text_color: String,
     pub composer_color: String,
     pub composer_opacity: u8,
+    /// Outline drawn around the composer box ("#rrggbb"), or "" for none.
+    pub composer_border: String,
     pub recovery_color: String,
     pub recovery_opacity: u8,
     pub rainbow_target: String,
@@ -61,6 +63,7 @@ impl Default for LookSettings {
             text_color: String::new(),
             composer_color: String::new(),
             composer_opacity: 100,
+            composer_border: String::new(),
             recovery_color: String::new(),
             recovery_opacity: 100,
             rainbow_target: "text".into(),
@@ -117,6 +120,9 @@ pub fn load_look() -> LookSettings {
     if let Some(n) = v["composerOpacity"].as_u64() {
         s.composer_opacity = n.min(100) as u8;
     }
+    if let Some(c) = v["composerBorder"].as_str() {
+        s.composer_border = c.to_string();
+    }
     if let Some(c) = v["recoveryColor"].as_str() {
         s.recovery_color = c.to_string();
     }
@@ -152,6 +158,7 @@ pub fn save_look(s: &LookSettings) {
         "textColor": s.text_color,
         "composerColor": s.composer_color,
         "composerOpacity": s.composer_opacity,
+        "composerBorder": s.composer_border,
         "recoveryColor": s.recovery_color,
         "recoveryOpacity": s.recovery_opacity,
         "rainbowTarget": s.rainbow_target,

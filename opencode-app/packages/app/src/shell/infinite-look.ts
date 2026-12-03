@@ -27,6 +27,7 @@ const KEY_TEXT = "infinite-text-color"
 const KEY_RAINBOW = "infinite-rainbow"
 const KEY_COMPOSER_COLOR = "infinite-composer-color"
 const KEY_COMPOSER_OPACITY = "infinite-composer-opacity"
+const KEY_COMPOSER_BORDER = "infinite-composer-border"
 const KEY_RECOVERY_COLOR = "infinite-recovery-color"
 const KEY_RECOVERY_OPACITY = "infinite-recovery-opacity"
 export type RainbowTarget = "text" | "background"
@@ -76,13 +77,43 @@ function paintComposer() {
   const opacity = getComposerOpacity()
   if (!color && opacity === 100) {
     root.style.removeProperty("--infinite-composer-bg")
+    paintComposerBorder(opacity)
     return
   }
+  paintComposerBorder(opacity)
   const base = color || "var(--v2-background-bg-base)"
   root.style.setProperty(
     "--infinite-composer-bg",
     opacity === 100 ? base : `color-mix(in srgb, ${base} ${opacity}%, transparent)`,
   )
+}
+
+/** The outline picked for the composer box ("#rrggbb"), or "" for none. */
+export const getComposerBorder = () => {
+  const value = read(KEY_COMPOSER_BORDER) ?? ""
+  return /^#[0-9a-f]{6}$/i.test(value) ? value : ""
+}
+
+// The outline follows the box's opacity, but never fades below 40% so it stays visible on a see-through box.
+function paintComposerBorder(opacity: number) {
+  const root = document.documentElement
+  const color = getComposerBorder()
+  if (!color) {
+    root.style.removeProperty("--infinite-composer-outline")
+    return
+  }
+  root.style.setProperty(
+    "--infinite-composer-outline",
+    `2px solid color-mix(in srgb, ${color} ${Math.max(opacity, 40)}%, transparent)`,
+  )
+}
+
+export function setComposerBorder(color: string) {
+  try {
+    if (/^#[0-9a-f]{6}$/i.test(color)) localStorage.setItem(KEY_COMPOSER_BORDER, color)
+    else localStorage.removeItem(KEY_COMPOSER_BORDER)
+  } catch {}
+  paintComposer()
 }
 
 export function setComposerColor(color: string) {
@@ -197,9 +228,19 @@ export function applyBackground() {
   }
 }
 
-/** Saves a picked image: shrunk to 1920 px and stored as JPEG so it fits in localStorage. Returns an error text on failure. */
+/** Saves a picked image: shrunk to 1920 px and stored as JPEG so it fits in localStorage. A GIF is kept as it is so it
+ * still moves. Returns an error text on failure. */
 export async function setBackgroundFile(file: File): Promise<string | undefined> {
   if (!file.type.startsWith("image/")) return "That file is not an image."
+  if (file.type === "image/gif") {
+    try {
+      localStorage.setItem(KEY_IMAGE, await readDataUrl(file))
+    } catch {
+      return "Could not use that GIF (GIFs are kept as they are, so they must be under about 3 MB)."
+    }
+    applyBackground()
+    return
+  }
   try {
     const bitmap = await createImageBitmap(file)
     const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height))
@@ -214,6 +255,14 @@ export async function setBackgroundFile(file: File): Promise<string | undefined>
   }
   applyBackground()
 }
+
+const readDataUrl = (file: File) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(file)
+  })
 
 export function clearBackground() {
   try {
