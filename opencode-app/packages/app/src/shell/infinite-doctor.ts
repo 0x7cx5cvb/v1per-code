@@ -70,14 +70,25 @@ let running: Promise<Outcome> | undefined
  * The automatic order never uses Route64, Mullvad or Windscribe: they need administrator rights or a logged-in app.
  * One run at a time; a second call gets the result of the first.
  */
-export function fixConnection(infinite: Infinite, report: (text: string) => void, fresh = false): Promise<Outcome> {
-  running ??= attempt(infinite, report, fresh).finally(() => {
+export function fixConnection(
+  infinite: Infinite,
+  report: (text: string) => void,
+  fresh = false,
+  keepRoute = false,
+): Promise<Outcome> {
+  running ??= attempt(infinite, report, fresh, keepRoute).finally(() => {
     running = undefined
   })
   return running
 }
 
-async function attempt(infinite: Infinite, report: (text: string) => void, fresh: boolean): Promise<Outcome> {
+/** `keepRoute`: a background repair never falls back to Direct; with nothing working it leaves the chosen route set. */
+async function attempt(
+  infinite: Infinite,
+  report: (text: string) => void,
+  fresh: boolean,
+  keepRoute: boolean,
+): Promise<Outcome> {
   const current = (await infinite.getMode()) as Mode
   if (!fresh) {
     report("Checking the connection…")
@@ -93,7 +104,7 @@ async function attempt(infinite: Infinite, report: (text: string) => void, fresh
     ...(options.socks ? ["SOCKS"] : []),
     ...(options.custom ? ["PROXY"] : []),
     "TOR",
-    "NONE",
+    ...(keepRoute ? [] : ["NONE"]),
   ].filter((id, index, all): id is Mode => all.indexOf(id) === index && usable(id as Mode))
 
   const notes: { mode: Mode; message: string }[] = []
@@ -107,6 +118,7 @@ async function attempt(infinite: Infinite, report: (text: string) => void, fresh
     if (busy(applied.message)) return { ok: false, mode: current, message: busyText(applied.message) }
     notes.push({ mode, message: plain(applied.message) })
   }
+  if (keepRoute && order.length > 0 && order.at(-1) !== current) await infinite.setMode(current)
   return { ok: false, mode: current, message: summary(notes) }
 }
 

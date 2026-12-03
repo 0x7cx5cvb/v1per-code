@@ -549,6 +549,16 @@ pub(super) fn needs_warp_fallback(exhausted: bool, chosen: &str, chain: &str) ->
             .any(|m| m == "WARP")
 }
 
+/// Moves to the next route of the chain. The last route keeps the remaining attempts instead of
+/// ending the hunt early, with a short pause so a tunnel that is still coming up gets a chance.
+async fn next_stage(stage: &mut usize, len: usize) {
+    if *stage + 1 < len {
+        *stage += 1;
+    } else {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+}
+
 async fn hunt_chain(
     command: Vec<String>,
     force_probe: Option<bool>,
@@ -588,20 +598,7 @@ async fn hunt_chain(
             );
             let applied = apply_mode(mode.clone()).await?;
             if applied["ok"].as_bool() != Some(true) {
-                stage += 1;
-                if stage >= chain.len() {
-                    let _ = auto_status(
-                        format!(
-                            "auto-rotate failed: {}",
-                            applied["message"].as_str().unwrap_or("")
-                        ),
-                        Some(true),
-                        time_str,
-                    );
-                    let mut applied = applied;
-                    applied["exhausted"] = Value::Bool(true);
-                    return Ok(applied);
-                }
+                next_stage(&mut stage, chain.len()).await;
                 continue;
             }
             refill_pool_if_proxy();
@@ -622,24 +619,15 @@ async fn hunt_chain(
             if rotate_fails < 2 {
                 continue;
             }
-            stage += 1;
-            if stage >= chain.len() {
-                let _ = auto_status(
-                    format!(
-                        "auto-rotate failed: {}",
-                        net["message"].as_str().unwrap_or("")
-                    ),
-                    Some(true),
-                    time_str,
-                );
-                net["exhausted"] = Value::Bool(true);
-                return Ok(net);
-            }
+            next_stage(&mut stage, chain.len()).await;
             rotate_fails = 0;
             continue;
         }
         rotate_fails = 0;
+        // Handing WARP to the Cloudflare app is only for "Automatic": a chosen engine stays chosen.
+        let auto_engine = load_saved().warp_engine == "auto";
         if cur_mode == "WARP"
+            && auto_engine
             && let Some(ref ip) = net["ip"].as_str().map(ToOwned::to_owned)
             && before.as_deref() == Some(ip.as_str())
             && run_warp(&["status"]).await.0
@@ -690,7 +678,12 @@ async fn hunt_chain(
             return Ok(serde_json::json!({ "ok": true, "ip": net["ip"], "message": msg }));
         }
         let is_tunnel = st().lock().ok().is_some_and(|g| g.warp_tunnel);
-        if state == "limit" && cur_mode == "WARP" && is_tunnel && run_warp(&["status"]).await.0 {
+        if state == "limit"
+            && cur_mode == "WARP"
+            && auto_engine
+            && is_tunnel
+            && run_warp(&["status"]).await.0
+        {
             if let Ok(mut g) = st().lock() {
                 g.prefer_warp_client = true;
                 g.warp_tunnel = false;
@@ -705,12 +698,7 @@ async fn hunt_chain(
             2
         };
         if broken >= bmax {
-            stage += 1;
-            if stage >= chain.len() {
-                let msg = "the IP probe failed for a reason that is not a limit";
-                let _ = auto_status(format!("auto-rotate failed: {msg}"), Some(true), time_str);
-                return Ok(serde_json::json!({ "ok": false, "message": msg }));
-            }
+            next_stage(&mut stage, chain.len()).await;
             broken = 0;
         }
     }

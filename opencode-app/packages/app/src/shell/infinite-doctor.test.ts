@@ -62,6 +62,13 @@ test("a dead current mode is retried first, and the user's own lists come before
   expect(pc.tried).toEqual(["SOCKS", "WARP", "PROXY"])
 })
 
+test("a background repair never leaves the chosen route for Direct", async () => {
+  const pc = computer({ mode: "WARP", warp: true, works: ["NONE"] })
+  const outcome = await fixConnection(pc.infinite, () => undefined, false, true)
+  expect(outcome).toMatchObject({ ok: false, mode: "WARP" })
+  expect(pc.tried).toEqual(["WARP", "TOR", "WARP"])
+})
+
 test("when nothing connects, the outcome says why", async () => {
   const pc = computer({ engine: "client", works: [] })
   const outcome = await fixConnection(pc.infinite, () => undefined, true)

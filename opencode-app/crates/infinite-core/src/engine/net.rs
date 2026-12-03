@@ -336,7 +336,8 @@ fn handle_socks_client(mut client: TcpStream, local_port: u16, is_tor: bool) {
 
     loop {
         let (shost, sport, user, pass) = if is_tor {
-            ("127.0.0.1".to_string(), TOR_SOCKS, None, None)
+            // The name picks the circuit (see `tor_user`); Tor ignores the password.
+            ("127.0.0.1".to_string(), TOR_SOCKS, Some(super::tor_user()), Some("x".to_string()))
         } else {
             let cur = super::load_saved().socks_current.unwrap_or_default();
             let Ok(parsed) = super::parse_socks(cur) else {

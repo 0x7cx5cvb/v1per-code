@@ -78,10 +78,11 @@ fn tor_exe() -> String {
 }
 
 async fn tor_ip() -> Option<String> {
-    let socks = format!("127.0.0.1:{TOR_SOCKS}");
+    // Same SOCKS name as the bridge, so this reads the exit the chats use.
+    let socks = format!("socks5h://{}:x@127.0.0.1:{TOR_SOCKS}", super::tor_user());
     let (ok, out) = run_clean_async(
         "curl",
-        &["-s", "-m", "6", "--socks5-hostname", &socks, super::TRACE],
+        &["-s", "-m", "6", "-x", &socks, super::TRACE],
         8_000,
     )
     .await;
@@ -225,12 +226,19 @@ pub(super) async fn rotate_tor() -> Value {
             c.to_ascii_lowercase()
         )
     };
+    // Exits already left behind are mostly the big, busy ones that answer "limit": Tor skips them.
+    let excluded = super::tor_excluded_exits();
+    let exclude = if excluded.is_empty() {
+        "SETCONF ExcludeExitNodes".to_string()
+    } else {
+        format!("SETCONF ExcludeExitNodes={excluded}")
+    };
     let reply = tokio::task::spawn_blocking(move || {
         let mut reply = String::new();
         if let Ok(mut sock) = TcpStream::connect(("127.0.0.1", TOR_CONTROL)) {
             let _ = sock.set_read_timeout(Some(Duration::from_secs(8)));
             let _ = sock.write_all(
-                format!("AUTHENTICATE\r\n{exits}\r\nSIGNAL NEWNYM\r\nQUIT\r\n").as_bytes(),
+                format!("AUTHENTICATE\r\n{exits}\r\n{exclude}\r\nQUIT\r\n").as_bytes(),
             );
             let _ = sock.read_to_string(&mut reply);
         }
@@ -241,6 +249,8 @@ pub(super) async fn rotate_tor() -> Value {
     if reply.lines().filter(|l| l.starts_with("250 OK")).count() < 3 {
         return serde_json::json!({ "ok": false, "message": "Tor refused the new circuit request." });
     }
+    // A new SOCKS name is a new circuit straight away (no NEWNYM, which Tor holds to one per 10 s).
+    super::next_tor_circuit();
     drop_tunnels(TOR_HTTP);
     let prev = st().lock().ok().and_then(|g| g.known.get("TOR").cloned());
     let mut latest = None;

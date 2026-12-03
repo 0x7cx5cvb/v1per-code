@@ -128,7 +128,22 @@ fn main() {
             .and_then(|v| v.parse().ok())
             .unwrap_or(3);
         println!("model {MODEL} · burn attempts {burns} · cli {}", cli());
-        for mode in ["WARP", "TOR", "PROXY", "NONE"] {
+        // The route the person had is put back at the end; None cannot change the IP, so it is not tested.
+        let before = infinite_core::engine::get_mode()
+            .ok()
+            .and_then(|v| v.as_str().map(ToOwned::to_owned))
+            .unwrap_or_else(|| "NONE".into());
+        let socks = infinite_core::engine::get_options()
+            .ok()
+            .is_some_and(|o| !field(&o, "socks").trim().is_empty());
+        // LIMIT_MODES=TOR,WARP tests only those routes.
+        let only = std::env::var("LIMIT_MODES").unwrap_or_default().to_ascii_uppercase();
+        let modes: Vec<&str> = ["WARP", "TOR", "PROXY"]
+            .into_iter()
+            .chain(socks.then_some("SOCKS"))
+            .filter(|m| only.is_empty() || only.split(',').any(|o| o.trim() == *m))
+            .collect();
+        for mode in modes {
             let switched = infinite_core::engine::switch_mode(mode.into())
                 .await
                 .unwrap_or_else(|e| serde_json::json!({ "ok": false, "message": e }));
@@ -171,7 +186,7 @@ fn main() {
                 ip0,
             );
         }
-        let done = infinite_core::engine::switch_mode("NONE".into()).await;
+        let done = infinite_core::engine::switch_mode(before).await;
         println!(
             "cleanup {}",
             done.map(|v| field(&v, "message")).unwrap_or_default()
