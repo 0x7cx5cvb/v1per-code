@@ -14,7 +14,8 @@ pub const RECEIPT: &str = "install.json";
 /// (`features/updater/src/protocol.rs` `APP_NAME`, `ARTIFACT_NAME`; `feed.rs` `CHANNEL`).
 const APP: &str = "opencode";
 const ARTIFACT: &str = "desktop-rune";
-const CHANNEL: &str = "dev";
+// OpenCode Infinite publishes one channel, `latest` (`features/updater/src/feed.rs` `CHANNEL`).
+const CHANNEL: &str = "latest";
 
 /// Writes the receipt for the install at `root`.
 pub fn write_receipt(root: &Path) -> Result<(), String> {

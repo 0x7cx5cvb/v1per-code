@@ -75,6 +75,10 @@ enum Trust {
     Publisher,
     /// Anything, signed or not: a debug build's loopback feed, since local builds aren't signed.
     Anything,
+    /// OpenCode Infinite's release feed: its builds aren't Authenticode-signed, so a file is trusted
+    /// by the SHA-256 the HTTPS feed names for the archive, which the download checks before anything
+    /// is unpacked. A file that is signed must still be the publisher's.
+    Feed,
 }
 
 pub struct Windows {
@@ -98,9 +102,9 @@ pub fn platform(exe: &Path, version: &str, build_channel: &str, updates: PathBuf
         Some(url) if feed::loopback(&url) => (url, Trust::Anything),
         Some(url) => (url, Trust::Publisher),
         // OpenCode Infinite: its builds aren't Authenticode-signed, so any release build reads the
-        // fork's feed. A portable copy only gets a link to the release page; an in-place swap (a
-        // setup's install) still demands the publisher's signature on every file it stages.
-        None if build_channel != "local" => (feed::WINDOWS_SERVICE_URL.to_owned(), Trust::Publisher),
+        // fork's feed. A portable copy only gets a link to the release page; a setup's install
+        // swaps in place, trusting the files by the archive's SHA-256 from the feed (`Trust::Feed`).
+        None if build_channel != "local" => (feed::WINDOWS_SERVICE_URL.to_owned(), Trust::Feed),
         None => return None,
     };
     if !feed::allowed_update_url(&service) {
@@ -342,7 +346,7 @@ impl Windows {
                     let expected = format!("opencode-rune {expected_version} ({})", self.engine.facts.channel);
                     let matches = match self.trust {
                         Trust::Publisher => reported == expected,
-                        Trust::Anything => reported == expected || reported.starts_with(&format!("opencode-rune {expected_version} (")),
+                        Trust::Anything | Trust::Feed => reported == expected || reported.starts_with(&format!("opencode-rune {expected_version} (")),
                     };
                     if !matches {
                         return Err(format!("reconstructed binary reported '{reported}', expected '{expected}'"));
@@ -420,8 +424,9 @@ impl Windows {
                 (Ok(signer), _) if signer == EXPECTED_PUBLISHER => {}
                 (Ok(signer), Trust::Anything) => log(&format!("updater: {name} is signed by {signer}; allowed from a local feed")),
                 (Err(e), Trust::Anything) => log(&format!("updater: {name}: {e}; allowed from a local feed")),
-                (Ok(signer), Trust::Publisher) => return Err(format!("{name} is signed by {signer}, not {EXPECTED_PUBLISHER}")),
+                (Ok(signer), Trust::Publisher | Trust::Feed) => return Err(format!("{name} is signed by {signer}, not {EXPECTED_PUBLISHER}")),
                 (Err(e), Trust::Publisher) => return Err(format!("the update couldn't be verified: {name}: {e}")),
+                (Err(_), Trust::Feed) => {}
             }
         }
         log(&format!("updater: checked the signatures of {} files", files.len()));
@@ -503,7 +508,7 @@ impl Windows {
             return Err(format!("the staged update lost {}", exe.display()));
         }
         match (authenticode::signer(&exe), &self.trust) {
-            (Ok(signer), Trust::Publisher) if signer != EXPECTED_PUBLISHER => Err(format!("the staged update is signed by {signer}, not {EXPECTED_PUBLISHER}")),
+            (Ok(signer), Trust::Publisher | Trust::Feed) if signer != EXPECTED_PUBLISHER => Err(format!("the staged update is signed by {signer}, not {EXPECTED_PUBLISHER}")),
             (Err(e), Trust::Publisher) => Err(format!("the staged update couldn't be verified: {e}")),
             _ => Ok(()),
         }
