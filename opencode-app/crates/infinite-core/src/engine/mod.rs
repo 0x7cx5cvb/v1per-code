@@ -351,6 +351,29 @@ pub(self) fn proxy_key(proxy: &str) -> String {
     }
 }
 
+/// Tor gives every distinct SOCKS username its own circuit (IsolateSOCKSAuth, on by default), so a
+/// new name is a new exit at once, without NEWNYM's one-per-10-seconds limit.
+static TOR_ISOLATION: AtomicU64 = AtomicU64::new(0);
+
+pub(self) fn tor_user() -> String {
+    format!("oi{}", TOR_ISOLATION.load(Ordering::SeqCst))
+}
+
+pub(self) fn next_tor_circuit() {
+    TOR_ISOLATION.fetch_add(1, Ordering::SeqCst);
+}
+
+/// The addresses Tor must not exit from: the ones already left behind (spent or limited).
+pub(self) fn tor_excluded_exits() -> String {
+    load_saved()
+        .burned
+        .iter()
+        .filter(|ip| ip.parse::<std::net::Ipv4Addr>().is_ok())
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
 pub(self) fn is_burned(ip: &str) -> bool {
     !ip.is_empty() && load_saved().burned.iter().any(|b| b == ip)
 }

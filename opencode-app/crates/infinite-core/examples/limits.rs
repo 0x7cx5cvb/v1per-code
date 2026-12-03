@@ -136,9 +136,12 @@ fn main() {
         let socks = infinite_core::engine::get_options()
             .ok()
             .is_some_and(|o| !field(&o, "socks").trim().is_empty());
+        // LIMIT_MODES=TOR,WARP tests only those routes.
+        let only = std::env::var("LIMIT_MODES").unwrap_or_default().to_ascii_uppercase();
         let modes: Vec<&str> = ["WARP", "TOR", "PROXY"]
             .into_iter()
             .chain(socks.then_some("SOCKS"))
+            .filter(|m| only.is_empty() || only.split(',').any(|o| o.trim() == *m))
             .collect();
         for mode in modes {
             let switched = infinite_core::engine::switch_mode(mode.into())
