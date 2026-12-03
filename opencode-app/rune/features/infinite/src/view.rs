@@ -62,8 +62,8 @@ fn bar_btn(p: &Pal, key: &str, label: &str, disabled: bool) -> El {
         .key(key.to_owned())
         .role("button")
         .label(label.to_owned())
-        .h(22.0)
-        .px(8.0)
+        .h(26.0)
+        .px(10.0)
         .radius(6.0)
         .center_y()
         .focus_inset(p)
@@ -234,8 +234,8 @@ pub fn bottom_bar<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
         .role("button")
         .label("Auto-rotate")
         .help("Rotates the IP when a limit error shows up or the connection drops. Keeps your session.".to_string())
-        .h(22.0)
-        .px(8.0)
+        .h(26.0)
+        .px(10.0)
         .radius(6.0)
         .gap(6.0)
         .center_y()
@@ -255,12 +255,16 @@ pub fn bottom_bar<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
         )
         .child(text("Auto-rotate").font(SMALL).color(p.text));
 
-    let agents_md_btn = bar_btn(p, "inf-agents-md-btn", "Auto JB", false).on_press_tx(|s: &mut H, tx: &mut Tx| {
+    let agents_md_btn = bar_btn(p, "inf-agents-md-btn", "Auto JB", false)
+        .help("Auto JB: a custom project instruction set every request carries, with bundled and saved presets.".to_string())
+        .on_press_tx(|s: &mut H, tx: &mut Tx| {
         tx.instant();
         crate::open_dialog(s, DialogKind::AgentsMd);
     });
 
-    let settings_btn = bar_btn(p, "inf-settings-btn", "Settings", false).on_press_tx(|s: &mut H, tx: &mut Tx| {
+    let settings_btn = bar_btn(p, "inf-settings-btn", "Settings", false)
+        .help("Connection options, appearance and window size.".to_string())
+        .on_press_tx(|s: &mut H, tx: &mut Tx| {
         tx.instant();
         crate::open_dialog(s, DialogKind::SettingsBasic);
     });
@@ -1852,7 +1856,7 @@ fn personalization_body<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
                         .center_y()
                         .child(
                             TextInput::new(&st.modal_w_input)
-                                .placeholder("720")
+                                .placeholder("1120")
                                 .label("Width")
                                 .width(Some(96.0))
                                 .height(34.0)
@@ -1861,7 +1865,7 @@ fn personalization_body<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
                         )
                         .child(
                             TextInput::new(&st.modal_h_input)
-                                .placeholder("640")
+                                .placeholder("840")
                                 .label("Height")
                                 .width(Some(96.0))
                                 .height(34.0)

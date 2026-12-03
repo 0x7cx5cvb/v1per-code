@@ -44,13 +44,13 @@ pub struct LookSettings {
 }
 
 /// The settings window opens this big. Wide enough for every tab at once.
-pub const DEFAULT_MODAL_W: f32 = 960.0;
-pub const DEFAULT_MODAL_H: f32 = 760.0;
+pub const DEFAULT_MODAL_W: f32 = 1120.0;
+pub const DEFAULT_MODAL_H: f32 = 840.0;
 
-/// The size this window shipped with before it was made bigger. A stored value equal to it is
+/// The sizes this window shipped with before it was made bigger. A stored value equal to one is
 /// treated as untouched, so the bigger default reaches installs that never resized by hand.
-const LEGACY_MODAL_W: f32 = 720.0;
-const LEGACY_MODAL_H: f32 = 640.0;
+const LEGACY_MODAL_W: [f32; 2] = [720.0, 960.0];
+const LEGACY_MODAL_H: [f32; 2] = [640.0, 760.0];
 
 impl Default for LookSettings {
     fn default() -> Self {
@@ -95,13 +95,13 @@ pub fn load_look() -> LookSettings {
     }
     if let Some(w) = v["modalW"].as_f64() {
         let w = (w as f32).clamp(420.0, 1280.0);
-        if w != LEGACY_MODAL_W {
+        if !LEGACY_MODAL_W.contains(&w) {
             s.modal_w = w;
         }
     }
     if let Some(h) = v["modalH"].as_f64() {
         let h = (h as f32).clamp(320.0, 960.0);
-        if h != LEGACY_MODAL_H {
+        if !LEGACY_MODAL_H.contains(&h) {
             s.modal_h = h;
         }
     }
@@ -1268,7 +1268,7 @@ mod look_tests {
         let fresh = load_look();
         assert_eq!(fresh.modal_w, DEFAULT_MODAL_W);
         assert_eq!(fresh.modal_h, DEFAULT_MODAL_H);
-        assert!(DEFAULT_MODAL_W > LEGACY_MODAL_W && DEFAULT_MODAL_H > LEGACY_MODAL_H);
+        assert!(DEFAULT_MODAL_W > LEGACY_MODAL_W[1] && DEFAULT_MODAL_H > LEGACY_MODAL_H[1]);
 
         // The size this window shipped with before counts as untouched, so the bigger default wins.
         std::fs::write(root.join("infinite-look.json"), r#"{"modalW":720,"modalH":640}"#).expect("legacy file");

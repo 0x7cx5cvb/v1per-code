@@ -87,6 +87,8 @@ export function SettingsDialog() {
       setAdvancedMode(false)
     } else setAdvancedMode(true)
   }
+  // The saved size belongs to the window, not to the Personalization tab that edits it.
+  onMount(() => sizeContainer(readSize()))
   return (
     <Dialog size="wide" resizable containerClass="infinite-settings">
       <DialogHeader>
@@ -694,8 +696,10 @@ function SocksSection() {
 // The settings window keeps its size per computer: the dragged grips write the same value these boxes show, and
 // typing a number applies it at once.
 const SIZE_KEY = "opencode.infinite.settings-size"
-const SIZE_DEFAULT = { width: 720, height: 640 }
+const SIZE_DEFAULT = { width: 1120, height: 840 }
 const SIZE_MIN = { width: 420, height: 320 }
+// The size this window shipped with before it was made bigger counts as untouched.
+const SIZE_LEGACY = { width: 720, height: 640 }
 
 function readSize() {
   try {
@@ -705,10 +709,19 @@ function readSize() {
     const width = Number(parsed.width)
     const height = Number(parsed.height)
     if (!Number.isFinite(width) || !Number.isFinite(height)) return SIZE_DEFAULT
+    if (width === SIZE_LEGACY.width && height === SIZE_LEGACY.height) return SIZE_DEFAULT
     return { width, height }
   } catch {
     return SIZE_DEFAULT
   }
+}
+
+// Never bigger than the app window, so the close button and the tabs stay on screen.
+function sizeContainer(size: { width: number; height: number }) {
+  const container = document.querySelector(".infinite-settings")
+  if (!(container instanceof HTMLElement)) return
+  container.style.width = `${Math.min(size.width, window.innerWidth - 32)}px`
+  container.style.height = `${Math.min(size.height, window.innerHeight - 32)}px`
 }
 
 function WindowSizeSection() {
@@ -719,11 +732,7 @@ function WindowSizeSection() {
     const width = Math.max(SIZE_MIN.width, Math.round(next.width))
     const height = Math.max(SIZE_MIN.height, Math.round(next.height))
     setSize({ width, height })
-    const container = document.querySelector(".infinite-settings")
-    if (container instanceof HTMLElement) {
-      container.style.width = `${width}px`
-      container.style.height = `${height}px`
-    }
+    sizeContainer({ width, height })
     if (!save) return
     try {
       localStorage.setItem(SIZE_KEY, JSON.stringify({ width, height }))
@@ -731,11 +740,6 @@ function WindowSizeSection() {
       setNote("This size cannot be remembered on this computer.")
     }
   }
-
-  onMount(() => {
-    const saved = readSize()
-    if (saved !== SIZE_DEFAULT) apply(saved, false)
-  })
 
   const field =
     "w-24 rounded-lg border border-v2-border-border-muted bg-v2-background-bg-layer-02 px-3 py-2 text-13-regular text-v2-text-text-base outline-none focus:border-v2-border-border-focus"
@@ -1237,7 +1241,9 @@ function BasicSection() {
       await infinite.setOptions({ ...options, auto: true, country: "", custom: "", fast: false })
       clearBackground()
       setTextColor("")
+      setComposerColor("")
       setComposerBorder("")
+      setRecoveryColor("")
       setNote({ ok: true, text: "Defaults restored: free proxy list, Auto-rotate on, no background, theme colors." })
     } catch (error) {
       setNote({ ok: false, text: error instanceof Error ? error.message : String(error) })
