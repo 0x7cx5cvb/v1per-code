@@ -5,7 +5,9 @@
 use serde_json::Value;
 
 #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
-pub const DEFAULT_SERVICE_URL: &str = "https://anoma.ly/release";
+// OpenCode Infinite: the fork's own feed. `script/publish-rune-manifest.ts` writes
+// `release/opencode/desktop-rune/latest.json` at the repository root on every Rune release.
+pub const DEFAULT_SERVICE_URL: &str = "https://gitlab.com/jekooo/opencode-infinite/-/raw/main/release";
 pub const APP_NAME: &str = "opencode";
 pub const ARTIFACT_NAME: &str = "desktop-rune";
 pub const TARGET_MACOS_ARM64: &str = "macos-arm64";
@@ -91,6 +93,14 @@ pub enum Decision {
     NoTarget,
     RolloutDeferred { version: String },
     Install { version: String, target: Target, fallback: Option<Target> },
+}
+
+/// OpenCode Infinite: the release page of `version` (its notes, the downloads and `SHA256SUMS`).
+/// `None` for a version that isn't plain `[0-9A-Za-z.-]`, so a manifest can't steer the link.
+#[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
+pub fn release_page(version: &str) -> Option<String> {
+    let plain = !version.is_empty() && version.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-');
+    plain.then(|| format!("https://gitlab.com/jekooo/opencode-infinite/-/releases/v{version}"))
 }
 
 pub fn manifest_url(service_base: &str, channel: &str) -> String {
