@@ -130,11 +130,17 @@ fn updates_disabled_by_policy() -> bool {
         .any(|hive| hive.open(POLICY_KEY).and_then(|key| key.get_u32("DisableUpdates")).is_ok_and(|v| v != 0))
 }
 
+/// Written by the portable launcher in the folder it unpacked (its `DONE` file); it launches only a
+/// folder that has it, so an update must carry it into the new version.
+const PORTABLE_MARKER: &str = ".rune-portable-complete";
+
 /// Whether this install is the setup's: its receipt names it, or (a setup from before the
 /// receipt) an Apps & features entry of the app does, and then its receipt is written now. A
 /// debug build testing a local feed counts as one.
 fn owned(root: &Path, trust: &Trust) -> bool {
-    if matches!(trust, Trust::Anything) || win_install::has_receipt(root) {
+    // The one-file portable unpacks into a folder of this user's own, which it marks when complete
+    // (`crates/rune-portable` in opencode-app): nothing else uses it, so updating it in place is safe.
+    if matches!(trust, Trust::Anything) || win_install::has_receipt(root) || root.join(PORTABLE_MARKER).is_file() {
         return true;
     }
     if !win_install::installed_by_setup(root) {
@@ -439,6 +445,9 @@ impl Windows {
         // The swap replaces the whole folder, so the setup's receipt goes into the next version.
         if self.root.join(win_install::RECEIPT).is_file() {
             std::fs::copy(self.root.join(win_install::RECEIPT), dir.join(win_install::RECEIPT)).map_err(|e| format!("could not carry the install receipt: {e}"))?;
+        }
+        if self.root.join(PORTABLE_MARKER).is_file() {
+            std::fs::copy(self.root.join(PORTABLE_MARKER), dir.join(PORTABLE_MARKER)).map_err(|e| format!("could not carry the portable marker: {e}"))?;
         }
         rune::marks::mark("update.handoff.receipt");
         let updates = &self.engine.facts.updates;

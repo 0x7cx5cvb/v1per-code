@@ -8,6 +8,10 @@ publish = false
 # meaning without one, so it stays out of the opencode-app workspace.
 [workspace]
 
+# The exe's icon in Explorer, the taskbar and shortcuts: the app's own .ico.
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
 [profile.release]
 opt-level = "s"
 lto = true
