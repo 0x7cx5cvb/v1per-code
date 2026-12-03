@@ -128,7 +128,7 @@ export function InfiniteBar() {
         if (checked.ok || mode() === "NONE" || auto() || recovering() || Date.now() - lastHeal < 120_000) return
         lastHeal = Date.now()
         void run("Connection lost — checking the route…", async () => {
-          const outcome = await fixConnection(infinite!, (message) => setResult({ ok: true, message }))
+          const outcome = await fixConnection(infinite!, (message) => setResult({ ok: true, message }), false, true)
           setMode(outcome.mode)
           setSelected(outcome.mode)
           return { ok: outcome.ok, message: outcome.message, ip: outcome.ip }
@@ -196,11 +196,15 @@ export function InfiniteBar() {
     setBusy(true)
     setResult({ ok: true, message: "Checking the connection (Auto)…" })
     try {
-      const applied = await infinite!.setMode("WARP")
-      addHistory({ mode: "WARP", ok: applied.ok, ip: applied.ip })
-      if (applied.ok) {
-        setMode("WARP")
-        return setResult({ ok: true, message: `Auto: connected through WARP. ${applied.message}`, ip: applied.ip })
+      // A WARP that is still coming up often fails its first connect; Direct is only the answer after three.
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        const applied = await infinite!.setMode("WARP")
+        addHistory({ mode: "WARP", ok: applied.ok, ip: applied.ip })
+        if (applied.ok) {
+          setMode("WARP")
+          return setResult({ ok: true, message: `Auto: connected through WARP. ${applied.message}`, ip: applied.ip })
+        }
+        if (attempt < 3) setResult({ ok: true, message: `WARP did not connect, trying again (${attempt + 1}/3)…` })
       }
     } catch (error) {
       setResult({ ok: false, message: error instanceof Error ? error.message : String(error) })

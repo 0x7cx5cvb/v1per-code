@@ -538,7 +538,15 @@ pub fn spawn_boot(
 pub fn spawn_set_mode(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>, choice: String) {
     infinite_core::watch::runtime().spawn(async move {
         if choice == "AUTO" {
-            let warp = infinite_core::engine::switch_mode("WARP".into()).await.unwrap_or(Value::Null);
+            // A WARP that is still coming up often fails its first connect; Direct is only the
+            // answer after three (packages/app/src/shell/infinite-bar.tsx autoConnect).
+            let mut warp = Value::Null;
+            for _ in 0..3 {
+                warp = infinite_core::engine::switch_mode("WARP".into()).await.unwrap_or(Value::Null);
+                if warp["ok"].as_bool() == Some(true) {
+                    break;
+                }
+            }
             if warp["ok"].as_bool() == Some(true) {
                 let ip = warp["ip"].as_str().unwrap_or("").to_string();
                 let message = warp["message"].as_str().unwrap_or("Auto: connected through WARP.").to_string();

@@ -202,13 +202,27 @@ pub(self) fn load_saved() -> Saved {
         Ok(g) => g,
         Err(p) => p.into_inner(),
     };
-    if let Some(s) = &guard.saved {
+    // Both apps and their services share this file: a copy another process changed is read again,
+    // so a stale copy here never writes an old mode (such as NONE) back over the one just chosen.
+    let stamp = settings_stamp();
+    let mut seen = SAVED_STAMP.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some(s) = &guard.saved
+        && *seen == stamp
+    {
         return s.clone();
     }
-    let mut s = match std::fs::read_to_string(settings_file())
+    let raw = std::fs::read_to_string(settings_file())
         .ok()
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok());
+    // A file caught half-written is not a reset to defaults: keep what this process already had.
+    if raw.is_none()
+        && stamp.is_some()
+        && let Some(s) = &guard.saved
     {
+        return s.clone();
+    }
+    *seen = stamp;
+    let mut s = match raw {
         Some(raw) => Saved {
             mode: raw["mode"]
                 .as_str()
@@ -294,7 +308,23 @@ pub(self) fn save_saved(s: &Saved) {
         "chain": s.chain,
         "warpEngine": s.warp_engine,
     });
-    let _ = std::fs::write(path, serde_json::to_string(&obj).unwrap_or_default());
+    // Written beside the file and renamed over it, so a reader never sees it half-written.
+    // Windows refuses the rename while another process reads the file; then it is written in place.
+    let text = serde_json::to_string(&obj).unwrap_or_default();
+    let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
+    if std::fs::write(&tmp, &text).is_err() || std::fs::rename(&tmp, &path).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        let _ = std::fs::write(&path, &text);
+    }
+    *SAVED_STAMP.lock().unwrap_or_else(|p| p.into_inner()) = settings_stamp();
+}
+
+static SAVED_STAMP: Mutex<Option<(std::time::SystemTime, u64)>> = Mutex::new(None);
+
+/// When and how big the settings file last was, to notice a write from another process.
+fn settings_stamp() -> Option<(std::time::SystemTime, u64)> {
+    let meta = std::fs::metadata(settings_file()).ok()?;
+    Some((meta.modified().ok()?, meta.len()))
 }
 
 fn normalize_chain(value: &str, cur_mode: &str) -> String {
@@ -1264,9 +1294,6 @@ pub async fn rotate_only() -> Result<Value, String> {
     Ok(remember_result(res))
 }
 
-/// How many addresses a button press tries before it reports the route as still spent. A press
-/// answers in seconds; the watcher keeps the full `attempts` budget for the background path.
-const MANUAL_TRIES: i64 = 4;
 
 /// The CLI the desktop already runs, when it can be found next to the app or on PATH.
 pub fn cli_command() -> Option<Vec<String>> {
@@ -1321,26 +1348,27 @@ pub(crate) async fn rotate_until_answer(max_tries: i64) -> Result<Value, String>
     // as an address answering "limit". A probe that merely failed to run is neither.
     let mut rotation_failed = !rotated;
     let mut warp_failed = false;
-    while state == "limit" && tries < budget {
+    // Every attempt the person set is used: a rotation that fails or an address that cannot be
+    // tested is one spent attempt, not the end of the search.
+    while state != "ok" && tries < budget {
         let current = load_saved().mode;
         if current.is_empty() || current == "NONE" {
             break;
         }
         spent_route = current.clone();
-        let again = match rotate(current).await {
-            Ok(v) => remember_result(v),
-            Err(_) => {
-                rotation_failed = true;
-                break;
-            }
-        };
+        tries += 1;
+        let again = rotate(current).await.map(remember_result).unwrap_or(Value::Null);
         if again["ok"].as_bool() != Some(true) {
             rotation_failed = true;
-            break;
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            continue;
         }
+        rotation_failed = false;
         net = again;
-        tries += 1;
         state = probe_state(command.clone()).await;
+        if state == "failed" {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
     }
     // Every address the route had is spent. The built-in tunnel usually still has one, so the press
     // ends on a working route instead of on "limit" again; the message says which route changed.
@@ -1401,7 +1429,8 @@ pub(crate) async fn rotate_until_answer(max_tries: i64) -> Result<Value, String>
 /// use, tests the new address, and keeps rotating while the free model still answers "limit", so
 /// the button reports a working address or says plainly that the route has none left.
 pub async fn new_ip() -> Result<Value, String> {
-    let mut out = rotate_until_answer(MANUAL_TRIES).await?;
+    // A press honours the attempts set in Settings, like the background path.
+    let mut out = rotate_until_answer(load_saved().attempts).await?;
     if out["ok"].as_bool() == Some(true)
         && let Ok(checked) = check_ip().await
         && checked["ok"].as_bool() == Some(true)
@@ -1418,7 +1447,7 @@ pub async fn new_ip() -> Result<Value, String> {
 /// file back. The new address is tested the same way "New IP" tests it.
 pub async fn reset_limit() -> Result<Value, String> {
     let archived = archive_auth().await?.as_bool().unwrap_or(false);
-    let net = rotate_until_answer(MANUAL_TRIES).await?;
+    let net = rotate_until_answer(load_saved().attempts).await?;
     Ok(with_reset_note(archived, net))
 }
 
