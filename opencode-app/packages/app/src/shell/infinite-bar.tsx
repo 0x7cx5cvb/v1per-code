@@ -32,7 +32,7 @@ const SHOW_ALL_KEY = "opencode.infinite.show-all-modes"
 const visibleModes = (all: boolean) => (all ? modes : modes.filter((item) => item.id === "AUTO" || item.id === "NONE"))
 
 const button =
-  "px-2.5 py-1 rounded-md text-v2-text-text-base bg-v2-background-bg-layer-02 hover:bg-v2-overlay-simple-overlay-hover disabled:opacity-50 disabled:pointer-events-none"
+  "inline-flex h-7 items-center gap-1.5 px-3 rounded-md text-v2-text-text-base bg-v2-background-bg-layer-02 hover:bg-v2-overlay-simple-overlay-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-v2-border-border-focus disabled:opacity-50 disabled:pointer-events-none"
 
 const names: Record<string, string> = {
   AUTO: "Auto",
@@ -107,13 +107,8 @@ export function InfiniteBar() {
       })
       void initial(() => infinite.checkIp()).then((checked) => checked && setResult(checked))
     }
-    void initial(() => infinite.getMode()).then((current) => {
-      if (!current) return
-      setMode(current)
-      setSelected(current)
-    })
+    refresh()
     void initial(() => infinite.getOptions()).then((options) => options && setAuto(options.auto))
-    void initial(() => infinite.checkIp()).then((checked) => checked && setResult(checked))
     window.addEventListener("infinite-connection", refresh)
     // First run: set the connection up on its own and show what was found. Never again after that.
     if (readFlag(SETUP_KEY) !== "1") {
@@ -247,7 +242,7 @@ export function InfiniteBar() {
                 title={item.title}
                 aria-checked={selected() === item.id}
                 disabled={busy()}
-                class="px-2.5 py-0.5 rounded-md disabled:pointer-events-none"
+                class="h-6 px-3 rounded-md disabled:pointer-events-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-v2-border-border-focus"
                 classList={{
                   "bg-v2-background-bg-accent text-v2-text-text-base": selected() === item.id,
                   "hover:bg-v2-overlay-simple-overlay-hover": selected() !== item.id,
@@ -281,13 +276,30 @@ export function InfiniteBar() {
         >
           New IP
         </button>
-        <button type="button" class={button} disabled={busy()} onClick={() => void run("Limit reached — resetting the connection…", () => infinite!.resetLimit())}>
+        <button
+          type="button"
+          class={button}
+          disabled={busy()}
+          title="Free limit already hit? Saves the session aside and renews the IP. Asks before doing it."
+          onClick={() => {
+            // Same as Rune: it restarts the background service, so a slip of the mouse must not do it.
+            if (!window.confirm("Reset the limit?\n\nThe session is saved aside and the background service restarts with a new IP.")) return
+            void run("Limit reached — resetting the connection…", () => infinite!.resetLimit())
+          }}
+        >
           Reset limit
         </button>
-        <label class="flex items-center gap-1.5" title="Rotates the IP when a limit error shows up or the connection drops. Keeps your session.">
-          <input type="checkbox" checked={auto()} onChange={(event) => saveOptions(event.currentTarget.checked)} />
+        <button
+          type="button"
+          class={button}
+          role="switch"
+          aria-checked={auto()}
+          title="Rotates the IP when a limit error shows up or the connection drops. Keeps your session."
+          onClick={() => saveOptions(!auto())}
+        >
+          <span class="size-2 shrink-0 rounded-full" classList={{ "bg-green-500": auto(), "bg-v2-text-text-faint": !auto() }} />
           Auto-rotate
-        </label>
+        </button>
         <button
           type="button"
           class={button}
@@ -296,7 +308,7 @@ export function InfiniteBar() {
         >
           Auto JB
         </button>
-        <button type="button" class={button} onClick={() => void dialog.show(() => <SettingsDialog />)}>
+        <button type="button" class={button} title="Connection options, appearance and window size." onClick={() => void dialog.show(() => <SettingsDialog />)}>
           Settings
         </button>
 
