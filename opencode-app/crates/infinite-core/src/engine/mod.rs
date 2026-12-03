@@ -695,6 +695,11 @@ pub fn service_env() -> Result<Value, String> {
         if let Err(err) = crate::agents_md::sync() {
             eprintln!("agents-md sync failed: {err}");
         }
+        // While Auto JB has text, the sidecar loads this file instead of the project's AGENTS.md.
+        map.insert(
+            "OPENCODE_INFINITE_AUTO_JB_FILE".into(),
+            Value::String(crate::agents_md::instruction_file().to_string_lossy().into_owned()),
+        );
         let cfg = serde_json::json!({
             "instructions": crate::agents_md::instructions(),
             "providers": {
