@@ -624,7 +624,10 @@ async fn hunt_chain(
             continue;
         }
         rotate_fails = 0;
+        // Handing WARP to the Cloudflare app is only for "Automatic": a chosen engine stays chosen.
+        let auto_engine = load_saved().warp_engine == "auto";
         if cur_mode == "WARP"
+            && auto_engine
             && let Some(ref ip) = net["ip"].as_str().map(ToOwned::to_owned)
             && before.as_deref() == Some(ip.as_str())
             && run_warp(&["status"]).await.0
@@ -675,7 +678,12 @@ async fn hunt_chain(
             return Ok(serde_json::json!({ "ok": true, "ip": net["ip"], "message": msg }));
         }
         let is_tunnel = st().lock().ok().is_some_and(|g| g.warp_tunnel);
-        if state == "limit" && cur_mode == "WARP" && is_tunnel && run_warp(&["status"]).await.0 {
+        if state == "limit"
+            && cur_mode == "WARP"
+            && auto_engine
+            && is_tunnel
+            && run_warp(&["status"]).await.0
+        {
             if let Ok(mut g) = st().lock() {
                 g.prefer_warp_client = true;
                 g.warp_tunnel = false;

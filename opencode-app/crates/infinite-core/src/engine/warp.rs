@@ -338,31 +338,64 @@ pub(super) async fn warp_direct_start(port: u16, force_new: bool) -> Result<(), 
     ))
 }
 
-async fn should_warp_direct() -> bool {
-    if st().lock().ok().is_some_and(|g| g.prefer_warp_client) {
-        return false;
+fn warp_engine() -> String {
+    if std::env::var("OPENCODE_INFINITE_WARP").ok().as_deref() == Some("direct") {
+        return "builtin".into();
     }
-    let engine = if std::env::var("OPENCODE_INFINITE_WARP").ok().as_deref() == Some("direct") {
-        "builtin".to_string()
-    } else {
-        load_saved().warp_engine
-    };
+    load_saved().warp_engine
+}
+
+/// The engine the person picked is the one used. "Built in" is always the bundled tunnel, even with
+/// the Cloudflare app installed and connected; only "Automatic" lets the app (or a rotation that
+/// asked for it) take over.
+async fn should_warp_direct() -> bool {
+    let engine = warp_engine();
     if engine == "builtin" {
-        let (ok, out) = run_warp(&["status"]).await;
-        if ok
-            && out
-                .to_ascii_lowercase()
-                .contains("status update: connected")
-            && super::net::reachable(&format!("http://127.0.0.1:{WARP_PORT}")).await
-        {
-            return false;
-        }
         return warp_tunnel_path().exists();
+    }
+    if engine == "auto" && st().lock().ok().is_some_and(|g| g.prefer_warp_client) {
+        return false;
     }
     if run_warp(&["status"]).await.0 {
         return false;
     }
     warp_tunnel_path().exists()
+}
+
+/// Starts the bundled tunnel and waits for its first answer.
+async fn connect_builtin(force_new: bool) -> (Value, Option<String>) {
+    if force_new {
+        drop_gate_tunnels();
+    }
+    if let Err(e) = warp_direct_start(WARP_DIRECT_PORT, force_new).await {
+        return (serde_json::json!({ "ok": false, "message": e }), None);
+    }
+    if let Ok(mut g) = st().lock() {
+        g.warp_tunnel = true;
+    }
+    match wait_warp_proxy().await {
+        Some((ip, loc)) => (
+            serde_json::json!({ "ok": true, "ip": ip, "message": "WARP active (built in)" }),
+            loc,
+        ),
+        None => (
+            serde_json::json!({ "ok": false, "message": "The built-in WARP tunnel started but does not answer." }),
+            None,
+        ),
+    }
+}
+
+/// The Cloudflare app failed (no registration, it will not run as a proxy on 40000, or it does not
+/// answer). Under "Automatic" the bundled tunnel takes over instead of WARP failing outright.
+async fn client_failed(res: Value) -> (Value, Option<String>) {
+    if warp_engine() == "client" || !warp_tunnel_path().exists() {
+        return (res, None);
+    }
+    if let Ok(mut g) = st().lock() {
+        g.prefer_warp_client = false;
+    }
+    run_warp(&["disconnect"]).await;
+    connect_builtin(false).await
 }
 
 pub(super) async fn trace_warp() -> Option<(String, Option<String>)> {
@@ -388,24 +421,12 @@ async fn wait_warp_proxy() -> Option<(String, Option<String>)> {
 
 pub(super) async fn connect_warp() -> (Value, Option<String>) {
     if should_warp_direct().await {
-        match warp_direct_start(WARP_DIRECT_PORT, false).await {
-            Ok(()) => {
-                if let Ok(mut g) = st().lock() {
-                    g.warp_tunnel = true;
-                }
-            }
-            Err(e) => return (serde_json::json!({ "ok": false, "message": e }), None),
-        }
-        return match wait_warp_proxy().await {
-            Some((ip, loc)) => (
-                serde_json::json!({ "ok": true, "ip": ip, "message": "WARP active (built in)" }),
-                loc,
-            ),
-            None => (
-                serde_json::json!({ "ok": false, "message": "The built-in WARP tunnel started but does not answer." }),
-                None,
-            ),
-        };
+        return connect_builtin(false).await;
+    }
+    // The bundled tunnel is put down so the app's proxy on 40000 is what answers.
+    warp_direct_stop().await;
+    if let Ok(mut g) = st().lock() {
+        g.warp_tunnel = false;
     }
     if !run_warp(&["status"]).await.0 {
         return (
@@ -426,51 +447,28 @@ pub(super) async fn connect_warp() -> (Value, Option<String>) {
         }
     }
     if !reg_ok {
-        return (
-            serde_json::json!({ "ok": false, "message": "Could not create a WARP registration (Cloudflare is refusing new ones for now)." }),
-            None,
-        );
+        return client_failed(serde_json::json!({ "ok": false, "message": "Could not create a WARP registration (Cloudflare is refusing new ones for now)." })).await;
     }
     run_warp(&["mode", "proxy"]).await;
     let port_s = WARP_PORT.to_string();
     run_warp(&["proxy", "port", &port_s]).await;
     if !run_warp(&["connect"]).await.0 {
-        return (
-            serde_json::json!({ "ok": false, "message": "warp-cli connect failed." }),
-            None,
-        );
+        return client_failed(serde_json::json!({ "ok": false, "message": "warp-cli connect failed." })).await;
     }
     match wait_warp_proxy().await {
         Some((ip, loc)) => (
             serde_json::json!({ "ok": true, "ip": ip, "message": "WARP active" }),
             loc,
         ),
-        None => (
-            serde_json::json!({ "ok": false, "message": "WARP does not answer on 127.0.0.1:40000." }),
-            None,
-        ),
+        None => {
+            client_failed(serde_json::json!({ "ok": false, "message": "WARP does not answer on 127.0.0.1:40000." })).await
+        }
     }
 }
 
 pub(super) async fn new_warp_registration() -> (Value, Option<String>) {
     if should_warp_direct().await {
-        drop_gate_tunnels();
-        if let Err(e) = warp_direct_start(WARP_DIRECT_PORT, true).await {
-            return (serde_json::json!({ "ok": false, "message": e }), None);
-        }
-        if let Ok(mut g) = st().lock() {
-            g.warp_tunnel = true;
-        }
-        return match wait_warp_proxy().await {
-            Some((ip, loc)) => (
-                serde_json::json!({ "ok": true, "ip": ip, "message": "WARP active (built in)" }),
-                loc,
-            ),
-            None => (
-                serde_json::json!({ "ok": false, "message": "The built-in WARP tunnel does not answer after rotating." }),
-                None,
-            ),
-        };
+        return connect_builtin(true).await;
     }
     warp_direct_stop().await;
     if let Ok(mut g) = st().lock() {
