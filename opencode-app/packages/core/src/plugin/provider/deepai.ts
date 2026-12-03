@@ -22,13 +22,43 @@ const integrationID = Integration.ID.make("deepai")
 const methodID = Integration.MethodID.make("browser")
 const API_ORIGIN = "https://api.deepai.org"
 const MODEL_BASE = `${API_ORIGIN}/deepai_code`
-// The lane the signed-in app is served on. 6 was the fork's lane and the origin now answers it with HTTP 426
-// ("This version of DeepAI Code is no longer supported") on the fast path; 7 is what the official client sends.
-const LANE = "7"
+// The lane the signed-in app is served on. DeepAI enforces an exact integer lane on `X-DeepAI-Code-Theos`
+// and answers older or unrecognised values with HTTP 426 ("This version of DeepAI Code is no longer supported").
+// We seed with the latest known lane, persist any discovered lane in storage, and auto-probe on HTTP 426.
+const DEFAULT_LANE = "8"
+const laneStorageKey = "deepai-theos-lane"
+const MAX_LANE_PROBE_AHEAD = 32
+const MAX_LANE_PROBE_FALLBACK = 64
+const LANE_PROBE_CONCURRENCY = 4
+const FAILED_PROBE_COOLDOWN_MS = 10_000
 const instance = Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("hex")
 const catalogKey = "deepai-model-catalog"
 const maxExpiry = 8_640_000_000_000_000
 const LEVELS = ["none", "low", "medium", "high", "max"] as const
+
+const isNumericLane = (value: unknown): value is string => typeof value === "string" && /^\d+$/.test(value)
+
+const extractLaneHint = (headers: Headers | Record<string, string | undefined>, bodyText: string): string | undefined => {
+  const readHeader = (name: string) =>
+    headers instanceof Headers ? headers.get(name) : headers[name] ?? headers[name.toLowerCase()]
+  for (const headerName of ["x-deepai-code-theos", "x-min-lane", "x-lane-version", "x-expected-lane"]) {
+    const val = readHeader(headerName)?.trim()
+    if (isNumericLane(val)) return val
+  }
+  if (!bodyText) return undefined
+  try {
+    const parsed = JSON.parse(bodyText) as Record<string, unknown>
+    const err = (parsed.error && typeof parsed.error === "object" ? parsed.error : parsed) as Record<string, unknown>
+    for (const key of ["expected_lane", "min_lane", "current_lane", "supported_lane", "lane"]) {
+      const v = err[key]
+      if (typeof v === "number" && Number.isInteger(v) && v > 0) return String(v)
+      if (isNumericLane(v)) return v
+    }
+  } catch {
+    // non-JSON 426 body
+  }
+  return undefined
+}
 
 const CatalogModel = Schema.Struct({
   id: Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9_.-]{1,128}$/)),
@@ -59,8 +89,8 @@ const CheckIn = Schema.Struct({
  * the client it recognises from the fast pool and queues everything else, which is exactly why the official app feels
  * instant with the same guide and this build did not.
  */
-const laneHeaders = () => ({
-  "X-DeepAI-Code-Theos": LANE,
+const laneHeaders = (lane: string) => ({
+  "X-DeepAI-Code-Theos": lane,
   "X-DeepAI-Code-Instance": instance,
   "User-Agent": "node",
 })
@@ -71,21 +101,119 @@ export const DeepAIPlugin = define({
     const http = yield* HttpClient.HttpClient
     const saved = Schema.decodeUnknownOption(Catalog)(yield* ctx.storage.get(catalogKey))
     const catalog = { current: Option.getOrElse(saved, (): Catalog => ({ models: [] })) }
+    const savedLane = yield* ctx.storage.get(laneStorageKey)
+    const initialLane =
+      isNumericLane(savedLane) && Number(savedLane) >= Number(DEFAULT_LANE) ? savedLane : DEFAULT_LANE
+    const lane = { current: initialLane }
     const machine = yield* Effect.promise(machineHeaders)
     const account = yield* credentialSettings(ctx, integrationID, (value) => ({
       apiKey: value.type === "oauth" ? value.access : "",
     }))
 
+    const currentApiKey = Effect.fnUntraced(function* () {
+      const { connection, credential } = yield* activeCredential(ctx, integrationID)
+      if (connection && credential?.type === "oauth" && credential.methodID === methodID) return credential.access
+      return typeof account.settings.apiKey === "string" ? account.settings.apiKey : ""
+    })
+
+    // Probe `GET /models` because DeepAI validates `X-DeepAI-Code-Theos` before auth:
+    // wrong lane -> HTTP 426, accepted lane -> HTTP 200 (with key) or 401 (without key).
+    let probing: Deferred.Deferred<string | undefined> | undefined
+    let lastFailedProbeAt = 0
+
+    const probeCandidate = Effect.fnUntraced(function* (candidate: string, apiKey: string) {
+      const response = yield* http
+        .execute(
+          HttpClientRequest.get(`${MODEL_BASE}/models`).pipe(
+            HttpClientRequest.acceptJson,
+            HttpClientRequest.setHeaders({
+              ...laneHeaders(candidate),
+              ...(apiKey ? { "api-key": apiKey } : {}),
+            }),
+          ),
+        )
+        .pipe(Effect.orElseSucceed(() => undefined))
+      if (!response) return false
+      return response.status !== 426 && response.status < 500 && response.status !== 404 && response.status !== 400
+    })
+
+    const buildProbeOrder = (baseLane: number, rejectedLane?: string, hint?: string) => {
+      const seen = new Set<string>(rejectedLane ? [rejectedLane] : [])
+      const push = (list: string[], value: string) => {
+        if (!seen.has(value)) {
+          seen.add(value)
+          list.push(value)
+        }
+      }
+      const primary: string[] = []
+      if (hint && isNumericLane(hint)) push(primary, hint)
+      for (let step = 1; step <= MAX_LANE_PROBE_AHEAD; step++) push(primary, String(baseLane + step))
+      const fallback: string[] = []
+      for (let prev = baseLane - 1; prev >= 1; prev--) push(fallback, String(prev))
+      for (let step = MAX_LANE_PROBE_AHEAD + 1; step <= MAX_LANE_PROBE_FALLBACK; step++)
+        push(fallback, String(baseLane + step))
+      return [...primary, ...fallback]
+    }
+
+    const discoverLane = Effect.fn("DeepAIPlugin.discoverLane")(function* (rejectedLane?: string, hint?: string) {
+      if (probing) return yield* Deferred.await(probing)
+      if (rejectedLane && lane.current !== rejectedLane) return lane.current
+      if (Date.now() - lastFailedProbeAt < FAILED_PROBE_COOLDOWN_MS) return undefined
+
+      const gate = yield* Deferred.make<string | undefined>()
+      probing = gate
+      return yield* Effect.gen(function* () {
+        const apiKey = yield* currentApiKey()
+        const base = Number(rejectedLane ?? lane.current) || Number(DEFAULT_LANE)
+        const candidates = buildProbeOrder(base, rejectedLane, hint)
+        for (let i = 0; i < candidates.length; i += LANE_PROBE_CONCURRENCY) {
+          const batch = candidates.slice(i, i + LANE_PROBE_CONCURRENCY)
+          const results = yield* Effect.forEach(
+            batch,
+            (candidate) => probeCandidate(candidate, apiKey).pipe(Effect.map((ok) => (ok ? candidate : undefined))),
+            { concurrency: LANE_PROBE_CONCURRENCY },
+          )
+          const winner = results.find((item): item is string => item !== undefined)
+          if (winner) {
+            lane.current = winner
+            yield* ctx.storage.set(laneStorageKey, winner).pipe(Effect.ignore)
+            yield* ctx.provider.reload().pipe(Effect.ignore)
+            yield* Deferred.succeed(gate, winner)
+            return winner
+          }
+        }
+        lastFailedProbeAt = Date.now()
+        yield* Deferred.succeed(gate, undefined)
+        return undefined
+      }).pipe(
+        Effect.onInterrupt(() => Deferred.succeed(gate, undefined).pipe(Effect.ignore)),
+        Effect.ensuring(
+          Effect.sync(() => {
+            if (probing === gate) probing = undefined
+          }),
+        ),
+      )
+    })
+
     // The catalog follows the signed-in account: fetched at startup and again whenever that account switches.
     const refresh = Effect.fn("DeepAIPlugin.refresh")(function* () {
       const { connection, credential } = yield* activeCredential(ctx, integrationID)
       if (!connection || credential?.type !== "oauth" || credential.methodID !== methodID) return
-      const response = yield* http.execute(
-        HttpClientRequest.get(`${MODEL_BASE}/models`).pipe(
-          HttpClientRequest.acceptJson,
-          HttpClientRequest.setHeaders({ ...laneHeaders(), "api-key": credential.access }),
-        ),
-      )
+      const fetchModels = () =>
+        http.execute(
+          HttpClientRequest.get(`${MODEL_BASE}/models`).pipe(
+            HttpClientRequest.acceptJson,
+            HttpClientRequest.setHeaders({ ...laneHeaders(lane.current), "api-key": credential.access }),
+          ),
+        )
+      const sentLane = lane.current
+      let response = yield* fetchModels()
+      if (response.status === 426) {
+        const bodyText = yield* response.text.pipe(Effect.orElseSucceed(() => ""))
+        const recovered = yield* discoverLane(sentLane, extractLaneHint(response.headers, bodyText))
+        if (!recovered) return
+        response = yield* fetchModels()
+      }
       if (response.status !== 200) return
       const body = yield* HttpClientResponse.schemaBodyJson(Catalog)(response)
       if (body.models.length === 0 || Equal.equals(body, catalog.current)) return
@@ -100,14 +228,23 @@ export const DeepAIPlugin = define({
     // request (see the http.request hook). Best-effort — a failed /theos just means no header, exactly as before.
     const checkIn: { nonce?: string; seconds: number; at: number } = { seconds: 600, at: 0 }
     const refreshCheckIn = Effect.fn("DeepAIPlugin.checkIn")(function* () {
-      const { credential } = yield* activeCredential(ctx, integrationID)
-      if (credential?.type !== "oauth") return
-      const response = yield* http.execute(
-        HttpClientRequest.get(`${MODEL_BASE}/theos`).pipe(
-          HttpClientRequest.acceptJson,
-          HttpClientRequest.setHeaders({ ...laneHeaders(), ...machine, "api-key": credential.access }),
-        ),
-      )
+      const apiKey = yield* currentApiKey()
+      if (!apiKey) return
+      const fetchCheckIn = () =>
+        http.execute(
+          HttpClientRequest.get(`${MODEL_BASE}/theos`).pipe(
+            HttpClientRequest.acceptJson,
+            HttpClientRequest.setHeaders({ ...laneHeaders(lane.current), ...machine, "api-key": apiKey }),
+          ),
+        )
+      const sentLane = lane.current
+      let response = yield* fetchCheckIn()
+      if (response.status === 426) {
+        const bodyText = yield* response.text.pipe(Effect.orElseSucceed(() => ""))
+        const recovered = yield* discoverLane(sentLane, extractLaneHint(response.headers, bodyText))
+        if (!recovered) return
+        response = yield* fetchCheckIn()
+      }
       if (response.status !== 200) return
       const value = (yield* HttpClientResponse.schemaBodyJson(CheckIn)(response)).check_in
       if (value && /^[0-9a-f]{32}$/.test(value.nonce) && value.seconds > 0) {
@@ -160,7 +297,7 @@ export const DeepAIPlugin = define({
             ...account.settings,
           },
           headers: {
-            ...laneHeaders(),
+            ...laneHeaders(lane.current),
             ...machine,
             ...(typeof account.settings.apiKey === "string" && account.settings.apiKey
               ? { "api-key": account.settings.apiKey }
@@ -202,7 +339,7 @@ export const DeepAIPlugin = define({
         // Resolved per request: the stored key changes with the account and a retry must carry the current one.
         const { credential } = yield* activeCredential(ctx, integrationID)
         if (credential?.type === "oauth") event.request.headers.set("api-key", credential.access)
-        for (const [name, value] of Object.entries({ ...laneHeaders(), ...(yield* Effect.promise(machineHeaders)) }))
+        for (const [name, value] of Object.entries({ ...laneHeaders(lane.current), ...(yield* Effect.promise(machineHeaders)) }))
           event.request.headers.set(name, value)
         // The check-in the background loop keeps fresh; sent only while still inside the lifetime DeepAI gave it.
         if (checkIn.nonce && Date.now() - checkIn.at < checkIn.seconds * 1000)
@@ -214,10 +351,22 @@ export const DeepAIPlugin = define({
     // mapping derives from a `FreeUsageLimitError` body, so a refusal is relabelled into that shape. A busy lane
     // (HTTP 409 session_busy) is not a refusal: DeepAI Code waits its retry-after and tries admission again, so the same
     // 409 is relabelled to a 429 that carries the delay, which the retry policy then waits out and resends — a fresh slot
-    // instead of a silent stall.
+    // instead of a silent stall. Similarly, HTTP 426 (lane_version_unsupported) triggers live lane auto-discovery and
+    // relabels the response to a 1s 429 so the retry loop immediately re-sends with the newly discovered lane.
     yield* ctx.session.hook(
       "http.response",
       Effect.fn(function* (event) {
+        if (event.response.status === 426) {
+          const body = yield* Effect.promise(() => event.response.clone().text().catch(() => ""))
+          const sentLane = event.request.headers.get("X-DeepAI-Code-Theos") ?? lane.current
+          const recovered = yield* discoverLane(sentLane, extractLaneHint(event.response.headers, body))
+          if (!recovered) return
+          event.response = new Response(body, {
+            status: 429,
+            headers: { "retry-after": "1", "content-type": "application/json" },
+          })
+          return
+        }
         if (event.response.status === 409) {
           const body = yield* Effect.promise(() => event.response.clone().text().catch(() => ""))
           if (!/session_busy/i.test(body)) return

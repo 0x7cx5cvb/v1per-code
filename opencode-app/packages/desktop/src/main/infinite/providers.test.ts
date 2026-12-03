@@ -14,7 +14,7 @@ writeFileSync(
       deepai: {
         name: "DeepAI",
         settings: { baseURL: "https://api.deepai.org/deepai_code" },
-        headers: { "X-DeepAI-Code-Theos": "7" },
+        headers: { "X-DeepAI-Code-Theos": "8" },
         models: { one: { name: "One" } },
       },
       omniroute: { name: "OmniRoute", settings: { baseURL: "https://old.example/v1" }, models: { two: { name: "Two" } } },

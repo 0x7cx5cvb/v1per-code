@@ -125,8 +125,8 @@ it.live("signs in over loopback, loads the catalog and attributes every model ca
     const call = test.requests.at(-1)!
     expect(call.url).toBe("https://api.deepai.org/deepai_code/chat/completions")
     expect(call.headers.get("api-key")).toBe("deep-key")
-    // Lane 7 is what the current origin serves; lane 6 answers HTTP 426 on the fast path.
-    expect(call.headers.get("x-deepai-code-theos")).toBe("7")
+    // Lane 8 is the initial seeded lane.
+    expect(call.headers.get("x-deepai-code-theos")).toBe("8")
     // The origin routes by user agent: Bun's default takes 14–27 s where `node` takes 15–1091 ms on the same body.
     expect(call.headers.get("user-agent")).toBe("node")
     expect(call.headers.get("x-deepai-code-instance")).toHaveLength(32)
@@ -187,5 +187,116 @@ it.effect("leaves a DeepAI rate limit alone when the body names no allowance", (
     })
     expect(event.response.status).toBe(429)
     expect(yield* Effect.promise(() => event.response.json())).toEqual({ error: { code: "slow_down" } })
+  }),
+)
+
+it.live("auto-discovers a newer lane when DeepAI rejects the seeded lane with 426", () =>
+  Effect.gen(function* () {
+    const requests: Request[] = []
+    const http = HttpClient.make((request) =>
+      Effect.gen(function* () {
+        const web = yield* HttpClientRequest.toWeb(request).pipe(Effect.orDie)
+        requests.push(web)
+        const url = new URL(web.url)
+        if (url.pathname.endsWith("/desktop_auth/exchange/")) {
+          return HttpClientResponse.fromWeb(request, Response.json({ api_key: "deep-key", username: "tester" }))
+        }
+        if (web.headers.get("x-deepai-code-theos") !== "10") {
+          return HttpClientResponse.fromWeb(
+            request,
+            Response.json(
+              { error: { message: "This version of DeepAI Code is no longer supported.", code: "lane_version_unsupported" } },
+              { status: 426 },
+            ),
+          )
+        }
+        return HttpClientResponse.fromWeb(
+          request,
+          url.pathname.endsWith("/models")
+            ? Response.json(catalog)
+            : new Response(
+                'data: {"choices":[{"index":0,"delta":{"content":"Recovered"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+                { headers: { "Content-Type": "text/event-stream" } },
+              ),
+        )
+      }),
+    )
+    const integrations = yield* Integration.Service
+    const providers = yield* Provider.Service
+    const plugin = yield* Plugin.Service
+    const host = yield* PluginHost.make(plugin, "test")
+    yield* DeepAIPlugin.effect(host).pipe(Effect.provideService(HttpClient.HttpClient, http))
+
+    const attempt = yield* integrations.oauth.connect({ integrationID, methodID, label: "DeepAI browser" })
+    const url = new URL(attempt.url)
+    const callback = new URL(`http://127.0.0.1:${url.searchParams.get("port")}/auth-callback`)
+    callback.searchParams.set("state", url.searchParams.get("state") ?? "")
+    callback.searchParams.set("code", "auth-code")
+    yield* Effect.promise(() => fetch(callback, { headers: { Connection: "close" } }))
+
+    const wait = <A>(effect: Effect.Effect<A>) =>
+      effect.pipe(Effect.repeat({ until: (value: A) => Boolean(value), schedule: Schedule.spaced("10 millis"), times: 200 }))
+    const info = yield* wait(providers.get(providerID))
+    expect(info?.headers?.["X-DeepAI-Code-Theos"]).toBe("10")
+
+    const hooks = yield* PluginHooks.Service
+    const req = new Request("https://api.deepai.org/deepai_code/chat/completions")
+    const before = yield* hooks.trigger("session", "http.request", {
+      sessionID: Session.ID.make("ses_test"),
+      agent: Agent.ID.make("build"),
+      model: Model.Ref.make({ providerID, id: modelID }),
+      kind: "primary",
+      request: req,
+      response: undefined,
+    })
+    expect(before.request.headers.get("x-deepai-code-theos")).toBe("10")
+  }),
+)
+
+it.effect("recovers from runtime HTTP 426 by probing the live lane and asking retry to resend", () =>
+  Effect.gen(function* () {
+    let activeLane = "8"
+    const http = HttpClient.make((request) =>
+      Effect.gen(function* () {
+        const web = yield* HttpClientRequest.toWeb(request).pipe(Effect.orDie)
+        if (web.headers.get("x-deepai-code-theos") !== activeLane) {
+          return HttpClientResponse.fromWeb(
+            request,
+            Response.json({ error: { code: "lane_version_unsupported" } }, { status: 426 }),
+          )
+        }
+        return HttpClientResponse.fromWeb(request, Response.json(catalog))
+      }),
+    )
+    const plugin = yield* Plugin.Service
+    const host = yield* PluginHost.make(plugin, "test")
+    yield* DeepAIPlugin.effect(host).pipe(Effect.provideService(HttpClient.HttpClient, http))
+
+    activeLane = "11"
+    const hooks = yield* PluginHooks.Service
+    const initialReq = new Request("https://api.deepai.org/deepai_code/chat/completions", {
+      headers: { "X-DeepAI-Code-Theos": "8" },
+    })
+    const event = yield* hooks.trigger("session", "http.response", {
+      sessionID: Session.ID.make("ses_test"),
+      agent: Agent.ID.make("build"),
+      model: Model.Ref.make({ providerID, id: modelID }),
+      kind: "primary",
+      request: initialReq,
+      response: Response.json({ error: { code: "lane_version_unsupported" } }, { status: 426 }),
+    })
+    expect(event.response.status).toBe(429)
+    expect(event.response.headers.get("retry-after")).toBe("1")
+
+    const retryReq = new Request("https://api.deepai.org/deepai_code/chat/completions")
+    const before = yield* hooks.trigger("session", "http.request", {
+      sessionID: Session.ID.make("ses_test"),
+      agent: Agent.ID.make("build"),
+      model: Model.Ref.make({ providerID, id: modelID }),
+      kind: "primary",
+      request: retryReq,
+      response: undefined,
+    })
+    expect(before.request.headers.get("x-deepai-code-theos")).toBe("11")
   }),
 )
