@@ -39,6 +39,14 @@ fn run() -> Result<(), String> {
 
 // shortcut: older versions' folders are left in place, add a sweep if disk use becomes a complaint.
 fn unpack(base: &Path, dir: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(base).map_err(|e| format!("Could not create {}: {e}", base.display()))?;
+    // One start unpacks at a time: a second click (or a start while Windows Defender still scans the
+    // first copy) used to delete the folder the first one had just finished, then fail on its rename
+    // with "the directory is not empty" (os error 145).
+    let _lock = Lock::take(&base.join(format!("{VERSION}.lock")));
+    if dir.join(DONE).is_file() {
+        return Ok(());
+    }
     let tmp = base.join(format!("{VERSION}.unpacking-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp).map_err(|e| format!("Could not create {}: {e}", tmp.display()))?;
@@ -47,17 +55,61 @@ fn unpack(base: &Path, dir: &Path) -> Result<(), String> {
             return Err(format!("The embedded bundle has no {missing}."));
         }
         std::fs::write(tmp.join(DONE), VERSION).map_err(|e| format!("Could not finish unpacking: {e}"))?;
-        // A folder without the marker is an interrupted unpack: replace it.
-        let _ = std::fs::remove_dir_all(dir);
-        match std::fs::rename(&tmp, dir) {
-            Ok(()) => Ok(()),
-            // Another start unpacked the same version at the same moment: use its copy.
-            Err(_) if dir.join(DONE).is_file() => Ok(()),
-            Err(e) => Err(format!("Could not move the app into {}: {e}", dir.display())),
-        }
+        replace(dir, &tmp)
     });
     let _ = std::fs::remove_dir_all(&tmp);
     result
+}
+
+// A folder without the marker is an interrupted unpack: replace it. Windows can hold its files for
+// a moment (a scan, a sidecar still exiting), so deleting it is retried, and a folder that still
+// won't go is renamed aside instead, which leaves the name free for the new copy.
+fn replace(dir: &Path, tmp: &Path) -> Result<(), String> {
+    let mut last = String::new();
+    for attempt in 0..10 {
+        if dir.join(DONE).is_file() {
+            return Ok(());
+        }
+        if dir.exists() && std::fs::remove_dir_all(dir).is_err() {
+            let aside = PathBuf::from(format!("{}.stale-{}-{attempt}", dir.display(), std::process::id()));
+            let _ = std::fs::rename(dir, &aside);
+        }
+        match std::fs::rename(tmp, dir) {
+            Ok(()) => return Ok(()),
+            Err(e) => last = e.to_string(),
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+    Err(format!("Could not move the app into {}: {last}. Close OpenCode Rune and try again.", dir.display()))
+}
+
+/// A lock file held while unpacking. A lock older than five minutes was left by a start that died.
+struct Lock(Option<PathBuf>);
+
+impl Lock {
+    fn take(path: &Path) -> Lock {
+        for _ in 0..600 {
+            if std::fs::OpenOptions::new().write(true).create_new(true).open(path).is_ok() {
+                return Lock(Some(path.to_path_buf()));
+            }
+            let stale = std::fs::metadata(path).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age.as_secs() > 300);
+            if stale {
+                let _ = std::fs::remove_file(path);
+                continue;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+        // Two minutes waiting on another start: unpack anyway rather than never open.
+        Lock(None)
+    }
+}
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        if let Some(path) = &self.0 {
+            let _ = std::fs::remove_file(path);
+        }
+    }
 }
 
 fn extract(into: &Path) -> Result<(), String> {
