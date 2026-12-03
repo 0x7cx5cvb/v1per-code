@@ -352,6 +352,7 @@ async fn collect_diagnostics(opts: &Value) -> Vec<RouteDiagnostic> {
         .ok()
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
+    let psiphon_ok = infinite_core::engine::psiphon_installed();
 
     vec![
         RouteDiagnostic {
@@ -410,6 +411,17 @@ async fn collect_diagnostics(opts: &Value) -> Vec<RouteDiagnostic> {
                 "Windscribe app not detected.".into()
             },
             ready: windscribe_ok,
+            advanced: true,
+        },
+        RouteDiagnostic {
+            id: "PSIPHON".into(),
+            label: "Psiphon".into(),
+            detail: if psiphon_ok {
+                "Psiphon tunnel core detected.".into()
+            } else {
+                "Psiphon tunnel core not found beside the app.".into()
+            },
+            ready: psiphon_ok,
             advanced: true,
         },
         RouteDiagnostic {

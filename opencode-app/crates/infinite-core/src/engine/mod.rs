@@ -5,10 +5,13 @@
 mod net;
 pub mod pinned;
 mod probe;
+mod psiphon;
 mod tor_proxy;
 mod warp;
 
 pub(crate) use warp::kill_lingering;
+
+pub use psiphon::installed as psiphon_installed;
 
 use crate::js_shim as js;
 use net::{
@@ -20,6 +23,7 @@ use probe::{
     cleanup_probe_sessions_impl, hunt_ip_impl, probe_ip_impl, resume_session_impl,
     session_model_impl,
 };
+use psiphon::{rotate_psiphon, start_psiphon, stop_psiphon};
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::net::TcpStream;
@@ -41,6 +45,7 @@ const TOR_CONTROL: u16 = 19051;
 const TOR_HTTP: u16 = 18118;
 const SOCKS_HTTP: u16 = 18119;
 const GATE_PORT: u16 = 18120;
+const PSIPHON_HTTP: u16 = 18121;
 const KEEP_BACKUPS: usize = 5;
 const BURNED_MAX: usize = 200;
 const BURNED_FORGET_MS: f64 = 24.0 * 60.0 * 60.0 * 1000.0;
@@ -51,13 +56,14 @@ const LIMIT_ERROR: &str = "provider.free-limit";
 const LIMIT_FRESH_MS: f64 = 60_000.0;
 const RENDERER_QUIET_MS: f64 = 5_000.0;
 const AUTO_RESUME_TEXT: &str = "The free usage limit was hit. The IP has been changed and the limit is gone. Continue the previous request from where it stopped, without repeating completed work.";
-const MODES: [&str; 6] = [
+const MODES: [&str; 7] = [
     "WARP",
     "TOR",
     "PROXY",
     "SOCKS",
     "MULLVAD",
     "WINDSCRIBE",
+    "PSIPHON",
 ];
 const LISTS: [&str; 3] = [
     "https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=protocolipport&format=text",
@@ -106,6 +112,7 @@ pub(self) struct State {
     pool: HashMap<String, f64>,
     last_vpn: HashMap<String, String>,
     tor_child: Option<Child>,
+    psiphon_child: Option<Child>,
     sidecar_url: Option<String>,
     sidecar_password: Option<String>,
 }
@@ -502,6 +509,7 @@ pub(self) fn upstream_url() -> Option<String> {
         "TOR" => Some(format!("http://127.0.0.1:{TOR_HTTP}")),
         "PROXY" => s.proxy,
         "SOCKS" => Some(format!("http://127.0.0.1:{SOCKS_HTTP}")),
+        "PSIPHON" => Some(format!("http://127.0.0.1:{PSIPHON_HTTP}")),
         _ => None,
     }
 }
@@ -847,6 +855,24 @@ pub async fn prepare_mode() -> Result<Value, String> {
         });
         return Ok(js::undefined());
     }
+    if mode == "PSIPHON" {
+        let _ = auto_status("starting Psiphon…".into(), None, None);
+        tokio::spawn(async {
+            let region = load_saved().country;
+            let res = remember_result(start_psiphon(&region).await);
+            let ok = res["ok"].as_bool() == Some(true);
+            let msg = if ok {
+                "Psiphon active".to_string()
+            } else {
+                res["message"]
+                    .as_str()
+                    .unwrap_or("Psiphon failed")
+                    .to_string()
+            };
+            let _ = auto_status(msg, Some(true), None);
+        });
+        return Ok(js::undefined());
+    }
     if mode == "PROXY" {
         tokio::spawn(refill_pool());
     }
@@ -921,6 +947,7 @@ pub async fn rotate(m: String) -> Result<Value, String> {
         "PROXY" => Ok(rotate_proxy().await),
         "SOCKS" => Ok(rotate_socks().await),
         "MULLVAD" | "WINDSCRIBE" => rotate_vpn(&m).await,
+        "PSIPHON" => Ok(rotate_psiphon().await),
         _ => Ok(serde_json::json!({ "ok": true, "message": "No proxy (NONE)." })),
     }
 }
@@ -957,6 +984,10 @@ pub async fn apply_mode(next: String) -> Result<Value, String> {
             }
         }
         "MULLVAD" | "WINDSCRIBE" => remember_result(rotate_vpn(&next).await?),
+        "PSIPHON" => {
+            let region = load_saved().country;
+            remember_result(start_psiphon(&region).await)
+        }
         "NONE" => {
             disconnect_tunnels().await;
             serde_json::json!({ "ok": true, "message": "No proxy (NONE)." })
@@ -969,9 +1000,13 @@ pub async fn apply_mode(next: String) -> Result<Value, String> {
 /// Is anything the engine starts still holding a port? Used to decide whether a click on NONE
 /// really has nothing to do, and to find tunnels a crashed run left behind.
 async fn tunnels_listening() -> bool {
-    tokio::task::spawn_blocking(|| local_listening(TOR_SOCKS) || local_listening(WARP_DIRECT_PORT))
-        .await
-        .unwrap_or(false)
+    tokio::task::spawn_blocking(|| {
+        local_listening(TOR_SOCKS)
+            || local_listening(WARP_DIRECT_PORT)
+            || local_listening(PSIPHON_HTTP)
+    })
+    .await
+    .unwrap_or(false)
 }
 
 /// Disconnecting means all of it: the Tor daemon kept warm for fast switching, the WARP tunnel, and
@@ -986,6 +1021,9 @@ async fn disconnect_tunnels() {
             g.warp_tunnel = false;
         }
         warp_direct_stop().await;
+    }
+    if local_listening(PSIPHON_HTTP) || st().lock().is_ok_and(|g| g.psiphon_child.is_some()) {
+        stop_psiphon().await;
     }
     stop_socks_bridge(TOR_HTTP);
     stop_socks_bridge(SOCKS_HTTP);
@@ -1024,6 +1062,7 @@ pub(self) fn mode_port(mode: &str) -> Option<u16> {
         "WARP" => Some(WARP_DIRECT_PORT),
         "TOR" => Some(TOR_SOCKS),
         "SOCKS" => Some(SOCKS_HTTP),
+        "PSIPHON" => Some(PSIPHON_HTTP),
         _ => None,
     }
 }
@@ -1159,18 +1198,24 @@ pub async fn leave_mode(previous: String, next: String) -> Result<Value, String>
         if Path::new(exe).exists() {
             let _ = run_clean_async(exe, &["disconnect"], 60_000).await;
         }
+    } else if previous == "PSIPHON" {
+        stop_psiphon().await;
     }
     Ok(js::undefined())
 }
 
 /// Shuts down background child processes (`tor.exe`, `wireproxy.exe`) on desktop exit.
 pub fn shutdown_children() -> Result<Value, String> {
-    let (tor, warp) = if let Ok(mut g) = st().lock() {
-        (g.tor_child.take(), g.warp_child.take())
+    let (tor, warp, psiphon) = if let Ok(mut g) = st().lock() {
+        (
+            g.tor_child.take(),
+            g.warp_child.take(),
+            g.psiphon_child.take(),
+        )
     } else {
-        (None, None)
+        (None, None, None)
     };
-    for mut c in [tor, warp].into_iter().flatten() {
+    for mut c in [tor, warp, psiphon].into_iter().flatten() {
         if c.try_wait().ok().flatten().is_none() {
             let _ = c.kill();
             let _ = c.wait();
@@ -1184,6 +1229,10 @@ pub async fn check_ip() -> Result<Value, String> {
     let mode = load_saved().mode;
     if mode == "TOR" {
         let _ = start_tor().await;
+    }
+    // Only a core that is down gets started: a running one that missed a single check keeps its tunnel.
+    if mode == "PSIPHON" && !local_listening(PSIPHON_HTTP) {
+        let _ = start_psiphon(&load_saved().country).await;
     }
     if mode == "SOCKS" {
         spawn_socks_bridge(SOCKS_HTTP, false);

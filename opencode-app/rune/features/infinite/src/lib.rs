@@ -30,6 +30,7 @@ pub const MODES: &[(&str, &str, &str)] = &[
     ("SOCKS", "SOCKS5", "Your SOCKS5 servers through a local bridge."),
     ("MULLVAD", "Mullvad", "Mullvad app server switcher."),
     ("WINDSCRIBE", "Windscribe", "Windscribe app server switcher."),
+    ("PSIPHON", "Psiphon", "Psiphon network. Changes exit country on rotation."),
     ("NONE", "None", "Direct connection, no proxy."),
 ];
 
@@ -42,6 +43,7 @@ pub fn mode_label(mode: &str) -> &str {
         "SOCKS" => "SOCKS5",
         "MULLVAD" => "Mullvad",
         "WINDSCRIBE" => "Windscribe",
+        "PSIPHON" => "Psiphon",
         "NONE" => "None",
         other => other,
     }

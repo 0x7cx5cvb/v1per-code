@@ -1,7 +1,7 @@
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
 
-const Mode = Schema.Literals(["WARP", "TOR", "PROXY", "SOCKS", "MULLVAD", "WINDSCRIBE", "NONE"])
+const Mode = Schema.Literals(["WARP", "TOR", "PROXY", "SOCKS", "MULLVAD", "WINDSCRIBE", "PSIPHON", "NONE"])
 
 const Result = Schema.Struct({
   ok: Schema.Boolean,

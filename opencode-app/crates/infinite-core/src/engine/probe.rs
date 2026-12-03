@@ -37,6 +37,7 @@ pub(super) fn mode_label(m: &str) -> &str {
         "SOCKS" => "SOCKS5",
         "MULLVAD" => "Mullvad",
         "WINDSCRIBE" => "Windscribe",
+        "PSIPHON" => "Psiphon",
         _ => m,
     }
 }

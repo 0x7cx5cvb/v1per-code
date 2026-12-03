@@ -149,7 +149,7 @@ test("shared packaging defaults", async () => {
     { from: "resources/", to: "", filter: ["opencode-cli", "opencode-cli.exe", "opencode-cli.version"] },
     { from: "resources/native", to: "native" },
     { from: "resources/tor", to: "tor" },
-    { from: "resources/bin", to: "bin", filter: ["wireproxy.exe"] },
+    { from: "resources/bin", to: "bin", filter: ["wireproxy.exe", "psiphon-tunnel-core.exe"] },
   ])
 })
 
