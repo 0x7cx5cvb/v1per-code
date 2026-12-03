@@ -1,7 +1,7 @@
 use opencode_kit::client::PathAttachment;
 use opencode_kit::model::Attachment;
 use rune::{KeyEvent, TextEdit, Transition};
-pub use session_view::composer::{ComposerHost, shows_whole_prompt};
+pub use session_view::composer::ComposerHost;
 
 use super::narrow::{self, Agent};
 use super::*;
@@ -568,8 +568,7 @@ fn quick_compact_button(s: &App, p: &Pal, has_model: bool) -> El {
             .preserve_focus_on_press(true)
             .on_press_tx(|s: &mut App, tx: &mut Tx| {
                 tx.instant();
-                let Some(id) = s.open_root_session() else { return };
-                s.write(opencode_kit::client::Write::Compact(id));
+                crate::shell::commands::compact(s, tx);
             })
     }
 }

@@ -235,9 +235,17 @@ fn reload(s: &mut App, _: &mut Tx) {
     s.write(Write::Reload);
 }
 
-fn compact(s: &mut App, _: &mut Tx) {
-    let Some(id) = s.open_root_session() else { return };
-    s.write(Write::Compact(id));
+pub(crate) fn compact(s: &mut App, _: &mut Tx) {
+    let Some(session) = s.open_root_session() else { return };
+    // `packages/app/src/session/commands/use-session-commands.tsx:256-261`,
+    // `packages/client/src/solid/data.ts:1948-1972`: switch to the composer's selected model
+    // before compacting, and mint a client message id for the request.
+    let (_, model) = crate::pickers::PickerHost::picked_choice(s);
+    if let Some(m) = model.clone() {
+        s.composer_ext.pickers.note_switched(&session, m);
+    }
+    let id = opencode_kit::client::message_id();
+    s.write(Write::Compact { session, id, model });
 }
 
 fn toggle_sidebar(s: &mut App, tx: &mut Tx) {
