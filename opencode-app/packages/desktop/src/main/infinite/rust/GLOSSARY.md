@@ -2,7 +2,7 @@
 
 | Original TS Term | Meaning | Rust Name |
 |---|---|---|
-| `Mode` | Active egress mode (`WARP`, `TOR`, `PROXY`, `SOCKS`, `ROUTE64`, `MULLVAD`, `WINDSCRIBE`, `NONE`) | `Mode` enum / string |
+| `Mode` | Active egress mode (`WARP`, `TOR`, `PROXY`, `SOCKS`, `MULLVAD`, `WINDSCRIBE`, `NONE`) | `Mode` enum / string |
 | `Result` | Standard `{ ok, message, ip? }` action response | `ActionResult` struct |
 | `WireGuardConf` | Parsed `[Interface]` and `[Peer]` sections from a `.conf` file | `WireGuardConf` |
 | `Profile` (`warp-direct`) | Registered Cloudflare WARP WireGuard profile (`privateKey`, `address`, `address6`, `peerKey`, `endpoint`) | `WarpProfile` |

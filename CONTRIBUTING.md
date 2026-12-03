@@ -3,7 +3,7 @@
 This is a fork: `opencode-app/` vendors the official [OpenCode](https://github.com/anomalyco/opencode)
 and `opencode-app/rune/` vendors [OpenCode (Rune)](https://github.com/anomalyco/opencode-rune), both
 with this project's own changes on top (the `infinite-core` recovery engine, the WARP/Tor/SOCKS5/
-Route64/VPN modes, reset limit, and the Rune/Electron branding). See [VENDOR.md](VENDOR.md) for where
+VPN modes, reset limit, and the Rune/Electron branding). See [VENDOR.md](VENDOR.md) for where
 each vendored tree came from and how to re-sync it.
 
 Two files inside `opencode-app/` are the *upstream* projects' own contributing and release docs

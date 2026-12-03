@@ -128,15 +128,6 @@ fn main() {
             .unwrap_or_else(|e| json!({ "ok": false, "message": e }));
         check("dead list is honest", fetched["ok"].as_bool() == Some(false), field(&fetched, "ok"));
 
-        let bad64 = infinite_core::route64::import_route64("not a config".into())
-            .await
-            .unwrap_or_else(|e| json!({ "ok": false, "message": e }));
-        check("bad route64 rejected", bad64["ok"].as_bool() != Some(true), field(&bad64, "message"));
-        let r64 = infinite_core::route64::route64_status()
-            .await
-            .unwrap_or_else(|e| json!({ "error": e }));
-        check("route64 status", r64["imported"].as_bool() == Some(false), field(&r64, "imported"));
-
         let _ = infinite_core::engine::set_mode("NONE".into()).await;
         println!("settings probe done");
     });

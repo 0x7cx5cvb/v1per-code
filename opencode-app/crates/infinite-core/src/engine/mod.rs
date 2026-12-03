@@ -51,12 +51,11 @@ const LIMIT_ERROR: &str = "provider.free-limit";
 const LIMIT_FRESH_MS: f64 = 60_000.0;
 const RENDERER_QUIET_MS: f64 = 5_000.0;
 const AUTO_RESUME_TEXT: &str = "The free usage limit was hit. The IP has been changed and the limit is gone. Continue the previous request from where it stopped, without repeating completed work.";
-const MODES: [&str; 7] = [
+const MODES: [&str; 6] = [
     "WARP",
     "TOR",
     "PROXY",
     "SOCKS",
-    "ROUTE64",
     "MULLVAD",
     "WINDSCRIBE",
 ];
@@ -922,9 +921,6 @@ pub async fn rotate(m: String) -> Result<Value, String> {
         "PROXY" => Ok(rotate_proxy().await),
         "SOCKS" => Ok(rotate_socks().await),
         "MULLVAD" | "WINDSCRIBE" => rotate_vpn(&m).await,
-        "ROUTE64" => Ok(
-            serde_json::json!({ "ok": false, "message": "route64 has a fixed IP: pick another mode to get a new one." }),
-        ),
         _ => Ok(serde_json::json!({ "ok": true, "message": "No proxy (NONE)." })),
     }
 }
@@ -958,25 +954,6 @@ pub async fn apply_mode(next: String) -> Result<Value, String> {
                 }))
             } else {
                 remember_result(pick_proxy().await)
-            }
-        }
-        "ROUTE64" => {
-            let conf = state_dir().join("route64").join("route64.conf");
-            if !conf.exists() {
-                serde_json::json!({ "ok": false, "message": "Import a route64 .conf in Settings first." })
-            } else {
-                let (ok, out) =
-                    run_clean_async("sc", &["query", "WireGuardTunnel$route64"], 10_000).await;
-                if !(ok && out.contains("RUNNING")) {
-                    let fstr = conf.to_string_lossy().into_owned();
-                    let ps = format!(
-                        "Start-Process -FilePath 'C:\\Program Files\\WireGuard\\wireguard.exe' -ArgumentList '/installtunnelservice','{fstr}' -Verb RunAs -Wait"
-                    );
-                    let _ =
-                        run_clean_async("powershell", &["-NoProfile", "-Command", &ps], 120_000)
-                            .await;
-                }
-                remember_result(check_ip().await?)
             }
         }
         "MULLVAD" | "WINDSCRIBE" => remember_result(rotate_vpn(&next).await?),
@@ -1173,9 +1150,6 @@ pub async fn leave_mode(previous: String, next: String) -> Result<Value, String>
         if next == "NONE" {
             stop_tor().await;
         }
-    } else if previous == "ROUTE64" {
-        let ps = "Start-Process -FilePath 'C:\\Program Files\\WireGuard\\wireguard.exe' -ArgumentList '/uninstalltunnelservice','route64' -Verb RunAs -Wait";
-        let _ = run_clean_async("powershell", &["-NoProfile", "-Command", ps], 120_000).await;
     } else if previous == "MULLVAD" || previous == "WINDSCRIBE" {
         let exe = if previous == "MULLVAD" {
             r"C:\Program Files\Mullvad VPN\resources\mullvad.exe"

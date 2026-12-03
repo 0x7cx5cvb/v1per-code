@@ -792,7 +792,7 @@ fn status_body<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
         .child(routes_col);
     if !st.show_all_modes {
         out = out.child(
-            text("More options (your own proxies, SOCKS5, Route64, Mullvad, Windscribe) show with Settings, Advanced mode.")
+            text("More options (your own proxies, SOCKS5, Mullvad, Windscribe) show with Settings, Advanced mode.")
                 .font(SMALL)
                 .color(p.faint)
                 .w_full()
@@ -984,7 +984,7 @@ fn basic_settings_body<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
                 p,
                 "inf-t-all",
                 "Show every connection",
-                "Adds WARP, Tor, Proxy, SOCKS5, Route64, Mullvad and Windscribe, plus the Advanced tab.",
+                "Adds WARP, Tor, Proxy, SOCKS5, Mullvad and Windscribe, plus the Advanced tab.",
                 st.show_all_modes,
                 |s, tx| {
                     tx.instant();
@@ -1089,9 +1089,6 @@ fn basic_settings_body<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
 fn advanced_settings_body<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
     let st = s.infinite();
     let busy = st.busy;
-    let r64_imported = st.route64_status["imported"].as_bool() == Some(true);
-    let r64_connected = st.route64_status["connected"].as_bool() == Some(true);
-    let r64_endpoint = st.route64_status["endpoint"].as_str().unwrap_or("").to_string();
 
     let mut warp_col = col().key("inf-warp-engine-col").w_full().gap(10.0);
     for (val, title, hint) in [
@@ -1240,41 +1237,6 @@ fn advanced_settings_body<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
         vpn_actions = vpn_actions.child(text(msg.clone()).font(SMALL).color(p.faint));
     }
 
-    let r64_pick_btn = button(
-        if r64_imported { "Replace .conf…" } else { "Import .conf…" },
-        ButtonVariant::Ghost,
-    )
-    .disabled(busy)
-    .on_press_tx(|_s: &mut H, tx: &mut Tx| {
-        let options = FileDialogOptions {
-            title: "Select Route64 WireGuard .conf".into(),
-            ..Default::default()
-        }
-        .filter("WireGuard config", &["conf"]);
-        tx.open_file(options, |s: &mut H, result, _| {
-            if let Ok(Some(path)) = result {
-                crate::load_route64_file(s, &path);
-            }
-        });
-    })
-    .build(kit(p));
-    let r64_rm_btn = button("Remove", ButtonVariant::Ghost)
-        .disabled(busy || !r64_imported)
-        .on_press_tx(|s: &mut H, tx: &mut Tx| {
-            tx.instant();
-            crate::route64_remove(s);
-        })
-        .build(kit(p));
-    let r64_status_text = if r64_imported {
-        format!(
-            "Config saved. Endpoint {}{}",
-            if r64_endpoint.is_empty() { "configured" } else { &r64_endpoint },
-            if r64_connected { " · tunnel up" } else { " · tunnel down" }
-        )
-    } else {
-        "No config yet. Download the .conf from manager.route64.org.".to_string()
-    };
-
     col()
         .key("inf-advanced-body")
         .w_full()
@@ -1379,17 +1341,6 @@ fn advanced_settings_body<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
                 )
                 .child(chain_actions)
                 .child(text("A rotation never hands out an IP this run already used. Short lists start over on their own once every entry was used; forget them here to allow a known good one right away.").font(SMALL).color(p.muted).w_full().wrap()),
-        ))
-        .child(card_box(
-            p,
-            "inf-card-r64",
-            "route64 tunnel",
-            "Import the .conf from manager.route64.org. Choose Route64 in the bottom bar to connect.",
-            col()
-                .w_full()
-                .gap(10.0)
-                .child(row().gap(10.0).wrap().child(r64_pick_btn).child(r64_rm_btn))
-                .child(text(r64_status_text).font(SMALL).color(p.muted).w_full().wrap()),
         ))
         .child(card_box(
             p,

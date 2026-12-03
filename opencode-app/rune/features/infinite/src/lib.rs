@@ -28,7 +28,6 @@ pub const MODES: &[(&str, &str, &str)] = &[
     ("TOR", "Tor", "Tor network. Changes exit node on rotation."),
     ("PROXY", "Proxy", "Your proxy list, or the free list when empty."),
     ("SOCKS", "SOCKS5", "Your SOCKS5 servers through a local bridge."),
-    ("ROUTE64", "Route64", "Route64 WireGuard tunnel."),
     ("MULLVAD", "Mullvad", "Mullvad app server switcher."),
     ("WINDSCRIBE", "Windscribe", "Windscribe app server switcher."),
     ("NONE", "None", "Direct connection, no proxy."),
@@ -41,7 +40,6 @@ pub fn mode_label(mode: &str) -> &str {
         "TOR" => "Tor",
         "PROXY" => "Proxy",
         "SOCKS" => "SOCKS5",
-        "ROUTE64" => "Route64",
         "MULLVAD" => "Mullvad",
         "WINDSCRIBE" => "Windscribe",
         "NONE" => "None",
@@ -171,7 +169,6 @@ pub struct InfiniteState {
     pub token_stats: infinite_core::watch::TokenStats,
     pub dialog: DialogKind,
     pub provider_status: Value,
-    pub route64_status: Value,
     pub deepai_manual_key: bool,
     pub providers_busy: bool,
     pub providers_note: Option<(bool, String)>,
@@ -185,7 +182,6 @@ pub struct InfiniteState {
     pub socks_note: Option<String>,
     pub chain_note: Option<String>,
     pub vpn_note: Option<String>,
-    pub r64_note: Option<String>,
     pub bg_image: Option<rune::Image>,
     /// A looping, muted movie behind the window, when the background is an mp4/mov file.
     pub bg_video: Option<rune::Player>,
@@ -198,7 +194,6 @@ pub struct InfiniteState {
     pub socks_input: TextEdit,
     pub chain_input: TextEdit,
     pub vpn_locations_input: TextEdit,
-    pub route64_input: TextEdit,
     pub deepai_key_input: TextEdit,
     pub omniroute_url_input: TextEdit,
     pub omniroute_key_input: TextEdit,
@@ -255,7 +250,6 @@ impl Default for InfiniteState {
             token_stats: infinite_core::watch::TokenStats::default(),
             dialog: DialogKind::Closed,
             provider_status: Value::Null,
-            route64_status: Value::Null,
             deepai_manual_key: false,
             providers_busy: false,
             providers_note: None,
@@ -268,7 +262,6 @@ impl Default for InfiniteState {
             socks_note: None,
             chain_note: None,
             vpn_note: None,
-            r64_note: None,
             bg_image: None,
             bg_video: None,
             bg_cache: None,
@@ -280,7 +273,6 @@ impl Default for InfiniteState {
             socks_input: TextEdit::new(""),
             chain_input: TextEdit::new(""),
             vpn_locations_input: TextEdit::new(""),
-            route64_input: TextEdit::new(""),
             deepai_key_input: TextEdit::new(""),
             omniroute_url_input: TextEdit::new("https://omniroute.jekooo.dpdns.org/v1"),
             omniroute_key_input: TextEdit::new(""),
@@ -430,7 +422,6 @@ pub fn poll(host: &mut dyn InfiniteHost, now: f64, _tx: &mut Tx) -> bool {
                 message,
                 ip,
                 provider_status,
-                route64_status,
                 routes,
                 token_stats,
                 look,
@@ -457,7 +448,6 @@ pub fn poll(host: &mut dyn InfiniteHost, now: f64, _tx: &mut Tx) -> bool {
                     st.omniroute_url_input = TextEdit::new(u);
                 }
                 st.provider_status = provider_status;
-                st.route64_status = route64_status;
                 st.routes = routes;
                 st.token_stats = token_stats;
                 st.history = history;
@@ -536,7 +526,6 @@ pub fn poll(host: &mut dyn InfiniteHost, now: f64, _tx: &mut Tx) -> bool {
             }
             worker::WorkerMsg::StatusRefreshed {
                 provider_status,
-                route64_status,
                 routes,
                 burned,
                 message,
@@ -549,7 +538,6 @@ pub fn poll(host: &mut dyn InfiniteHost, now: f64, _tx: &mut Tx) -> bool {
                     st.omniroute_url_input = TextEdit::new(u);
                 }
                 st.provider_status = provider_status;
-                st.route64_status = route64_status;
                 st.routes = routes;
                 st.burned_count = burned;
                 st.status_ok = Some(ok);
@@ -897,45 +885,6 @@ pub fn restore_session_now(host: &mut dyn InfiniteHost) {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub fn route64_import_up(host: &mut dyn InfiniteHost) {
-    let waker = host.waker();
-    let st = host.infinite_mut();
-    if st.busy {
-        return;
-    }
-    let conf = st.route64_input.text.clone();
-    if conf.trim().is_empty() {
-        st.status_ok = Some(false);
-        st.status_message = "Paste a Route64 .conf first".into();
-        return;
-    }
-    st.busy = true;
-    worker::spawn_route64(st.tx.clone(), waker, worker::Route64Action::ImportAndUp(conf));
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-pub fn route64_down(host: &mut dyn InfiniteHost) {
-    let waker = host.waker();
-    let st = host.infinite_mut();
-    if st.busy {
-        return;
-    }
-    st.busy = true;
-    worker::spawn_route64(st.tx.clone(), waker, worker::Route64Action::Down);
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-pub fn route64_remove(host: &mut dyn InfiniteHost) {
-    let waker = host.waker();
-    let st = host.infinite_mut();
-    if st.busy {
-        return;
-    }
-    st.busy = true;
-    worker::spawn_route64(st.tx.clone(), waker, worker::Route64Action::Remove);
-}
-
-#[cfg(not(target_arch = "wasm32"))]
 pub fn refresh_tokens_now(host: &mut dyn InfiniteHost) {
     let waker = host.waker();
     let tx = host.infinite().tx.clone();
@@ -1041,24 +990,6 @@ pub fn use_free_proxy_list(host: &mut dyn InfiniteHost) {
     worker::spawn_use_free_list(st.tx.clone(), waker);
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-pub fn load_route64_file(host: &mut dyn InfiniteHost, path: &std::path::Path) {
-    let waker = host.waker();
-    let st = host.infinite_mut();
-    match std::fs::read_to_string(path) {
-        Ok(conf) => {
-            st.route64_input = TextEdit::new(&conf);
-            st.busy = true;
-            st.status_ok = Some(true);
-            st.status_message = "Importing Route64 .conf…".into();
-            worker::spawn_route64(st.tx.clone(), waker, worker::Route64Action::ImportAndUp(conf));
-        }
-        Err(e) => {
-            st.status_ok = Some(false);
-            st.status_message = format!("Failed reading .conf: {e}");
-        }
-    }
-}
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn providers_login_deepai(host: &mut dyn InfiniteHost) {

@@ -71,7 +71,7 @@ function ToggleRow(props: { title: string; hint?: string; checked: boolean; onCh
   )
 }
 
-// Basic: what most people need. Advanced: proxies and the route64 tunnel. Themes: colors, mode and the background picture.
+// Basic: what most people need. Advanced: proxies and VPN locations. Themes: colors, mode and the background picture.
 export function SettingsDialog() {
   const [tab, setTab] = createSignal<Tab>("basic")
   let content: HTMLDivElement | undefined
@@ -124,7 +124,7 @@ export function SettingsDialog() {
                 <Card title="Advanced mode" hint="Off: only Auto and None show in the bottom bar.">
                   <ToggleRow
                     title="Show every connection"
-                    hint="Adds WARP, Tor, Proxy, SOCKS5, Route64, Mullvad and Windscribe, plus the Advanced tab."
+                    hint="Adds WARP, Tor, Proxy, SOCKS5, Mullvad and Windscribe, plus the Advanced tab."
                     checked={advancedMode()}
                     onChange={() => toggleAdvanced()}
                   />
@@ -173,9 +173,6 @@ export function SettingsDialog() {
                   hint="Modes Auto-rotate falls back to, in order, when the chosen one cannot get a fresh IP, for example TOR,PROXY. Empty keeps it on the chosen mode."
                 >
                   <ChainSection />
-                </Card>
-                <Card title="route64 tunnel" hint="Import the .conf from manager.route64.org. Choose Route64 in the bottom bar to connect.">
-                  <Route64Section />
                 </Card>
                 <Card title="VPN locations" hint="Mullvad or Windscribe locations to switch between, separated by commas. Empty means the defaults.">
                   <VpnLocationsSection />
@@ -1132,7 +1129,6 @@ function RecoveryBoxSection() {
   )
 }
 
-/** route64: import the .conf the manager gives you, then connect. Desktop only; the bridge is missing elsewhere. */
 // Optional URL that changes the IP when opened; Proxy mode calls it before each rotation.
 function ChangeIpSection() {
   const infinite = usePlatform().infinite
@@ -1219,55 +1215,6 @@ function VpnLocationsSection() {
             <span class="text-12-regular text-v2-text-text-faint">{note()}</span>
           </Show>
         </div>
-      </div>
-    </Show>
-  )
-}
-
-function Route64Section() {
-  const infinite = usePlatform().infinite
-  const [status, setStatus] = createSignal<{ imported: boolean; endpoint?: string; up: boolean }>()
-  const [note, setNote] = createSignal<string>()
-  let file: HTMLInputElement | undefined
-  const refresh = () => void infinite?.route64Status().then(setStatus)
-  onMount(refresh)
-
-  const load = async (input: HTMLInputElement) => {
-    const picked = input.files?.[0]
-    input.value = ""
-    if (!picked) return
-    const result = await infinite?.route64Import(await picked.text())
-    setNote(result?.message)
-    refresh()
-  }
-
-  const act = async (run: () => Promise<{ message: string } | undefined> | undefined) => {
-    const result = await run()
-    setNote(result?.message)
-    refresh()
-  }
-
-  // Connecting is the Route64 choice in the bottom bar: it installs WireGuard if needed and brings the tunnel up.
-  return (
-    <Show when={infinite}>
-      <div class="flex flex-col gap-3">
-        <div class="flex items-center gap-3 flex-wrap">
-          <button type="button" class={chip(false)} onClick={() => file?.click()}>
-            {status()?.imported ? "Replace .conf…" : "Import .conf…"}
-          </button>
-          <button type="button" class={chip(false)} disabled={!status()?.imported} onClick={() => void act(() => infinite?.route64Remove())}>
-            Remove
-          </button>
-        </div>
-        <span class="text-12-regular text-v2-text-text-muted">
-          {status()?.imported
-            ? `Config saved. Endpoint ${status()?.endpoint}${status()?.up ? " · tunnel up" : " · tunnel down"}`
-            : "No config yet. Download the .conf from manager.route64.org."}
-        </span>
-        <Show when={note()}>
-          <span class="text-12-regular text-v2-text-text-base">{note()}</span>
-        </Show>
-        <input ref={file} type="file" accept=".conf" class="hidden" onChange={(event) => void load(event.currentTarget)} />
       </div>
     </Show>
   )

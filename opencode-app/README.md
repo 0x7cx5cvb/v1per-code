@@ -102,12 +102,10 @@ are listed.
 | **Tor**        | nothing; Tor ships with the app                            | New circuit (`SIGNAL NEWNYM`)          |
 | **Proxy**      | your HTTP proxy list, or the built-in free list            | Next working proxy of the list         |
 | **SOCKS5**     | your SOCKS5 server list                                    | Next server that answers               |
-| **Route64**    | a route64 `.conf` and WireGuard, both confirmed by you     | Fixed IP; rotate with another mode     |
 | **Mullvad**    | Mullvad installed and logged in                            | Next country of your location list     |
 | **Windscribe** | Windscribe installed and logged in                         | Next location of your location list    |
 
-Only the OpenCode background service is routed, never the whole machine; Route64 is the exception, whose tunnel
-takes over the system route by nature.
+Only the OpenCode background service is routed, never the whole machine.
 
 #### Free proxies
 
@@ -157,12 +155,6 @@ allowance is reported as a free limit, so auto-rotate treats it like the OpenCod
 
 Models whose per-request cost is 0 are free; the others spend Theos from the account. Reasoning models expose the
 thinking levels DeepAI itself names.
-
-#### Route64
-
-Import the `.conf` from `manager.route64.org` under Settings → Advanced. The file contains your private key, so it is
-saved with permissions for your user only. Bringing the tunnel up, and taking it down when you leave the mode, needs
-WireGuard installed and a UAC confirmation.
 
 #### Troubleshooting
 
