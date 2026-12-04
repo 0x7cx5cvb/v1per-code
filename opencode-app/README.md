@@ -96,7 +96,7 @@ are listed.
 
 | Mode           | Needs                                                      | Rotation                               |
 | -------------- | ---------------------------------------------------------- | -------------------------------------- |
-| **Auto**       | nothing (WARP if it is there)                              | –                                      |
+| **Auto**       | nothing                                                    | WARP, then Psiphon, then Lantern       |
 | **None**       | nothing                                                    | –                                      |
 | **WARP**       | Cloudflare WARP; the app offers to install it              | New WARP registration, so a new exit   |
 | **Tor**        | nothing; Tor ships with the app                            | New circuit (`SIGNAL NEWNYM`)          |
@@ -121,7 +121,7 @@ Files with one entry per line can be loaded too.
 Entries that answer are kept warm in the background, so a rotation is instant instead of a fresh scan; the pool keeps
 one entry per address and refills itself after every use. A rotation never hands out an IP that was already used in
 this run. That memory holds the last 200 addresses of the current list and is forgotten after 24 hours; a list that
-is used up also starts over by itself, and Settings → Advanced → Failover chain has a button to forget it at once.
+is used up also starts over by itself, and Settings → Advanced → Used IPs has a button to forget it at once.
 
 #### SOCKS5
 
@@ -141,12 +141,9 @@ the IP) changes the network and resumes every chat that was waiting. The guard r
   mode** skips that proof and uses the new IP immediately, which is quicker but may need another rotation,
 - with Proxy mode a dead proxy is expected and retried up to 10 times; elsewhere two failed probes in a row stop the
   hunt,
-- **Failover chain** (`TOR,PROXY`) moves to the next mode when the current one cannot produce a fresh IP instead of
-  giving up. Empty keeps the hunt on the chosen mode.
-
-**Reset limit** moves `auth.json` to a private folder (five newest kept) so the next start is a fresh session;
-**Restore session** puts the newest one back. The backup holds API keys in plain text and lives under
-`%LOCALAPPDATA%\opencode-infinite\backup\auth`.
+- a mode picked by name stays on that mode. Only **Auto** moves between routes: WARP, then Psiphon, then Lantern.
+  Tor, URnetwork and the free proxy list change the IP but did not reset the free limit in testing, so Auto skips
+  them.
 
 #### DeepAI models
 

@@ -2,8 +2,8 @@
 
 The Rune desktop is the native shell: the window, the tabs, the menus and the Infinite bar are drawn by Rust (`rune`), and the OpenCode engine runs beside it as a bundled CLI sidecar on the loopback interface. There is no Chromium and no Electron runtime.
 
-- Current: **2.62.2**.
-- Windows: `opencode-rune-win-x64.exe` (224 MB, portable; about 500 MB once unpacked).
+- Current: **2.62.6**.
+- Windows: `OpenCode-Infinite-Rune-Setup.exe` (installer with in-app updates; about 500 MB installed).
 - Linux: `opencode-rune-linux-x64` (177 MB, portable).
 - macOS: not built; it needs a Mac to compile.
 - Unpacked it is roughly one third of the Electron build, with the same engine and the same connection modes.
@@ -13,13 +13,13 @@ Looking for the Electron app instead? See [Electron](electron.md).
 ## Install
 
 1. Download the file for your system from the [latest release](https://gitlab.com/jekooo/opencode-infinite/-/releases/permalink/latest).
-2. Run it: `opencode-rune-win-x64.exe` on Windows; on Linux `chmod +x opencode-rune-linux-x64` and then `./opencode-rune-linux-x64`.
+2. Run it: on Windows `OpenCode-Infinite-Rune-Setup.exe` installs the app per user into `%LOCALAPPDATA%\Programs\OpenCode Rune` with Start menu and desktop shortcuts; on Linux `chmod +x opencode-rune-linux-x64` and then `./opencode-rune-linux-x64`.
 
-That one file carries the whole app: the window, the CLI sidecar, Tor and the WARP tunnel. The first start unpacks them into `%LOCALAPPDATA%\rune-opencode-portable\<version>` (Windows) or `~/.local/share/rune-opencode-portable/<version>` (Linux), which takes a few seconds; every start after that opens the app straight away. Nothing is installed system-wide and no administrator rights are needed. The app then copies the CLI into its data folder and starts it; that sidecar is what answers on the loopback interface.
+The Linux file carries the whole app: the window, the CLI sidecar, Tor and the WARP tunnel. The first start unpacks them into `~/.local/share/rune-opencode-portable/<version>`, which takes a few seconds; every start after that opens the app straight away. Nothing is installed system-wide and no administrator rights are needed. The app then copies the CLI into its data folder and starts it; that sidecar is what answers on the loopback interface.
 
-Updates: the app checks `release/opencode/desktop-rune/latest.json` on `main` of this repository (ten seconds after launch, then every ten minutes, and from **About â€º Check for updates**). When it names a newer version, the update button opens that version's release page, where you download the new executable and can check it against `SHA256SUMS`. The app does not replace itself: the portable build unpacks each version into its own folder, so the new file simply starts next to the old one. `latest-rune.yml` is the same information in readable form. The builds are not code-signed, so the updater does not require a signature; it only trusts this repository over HTTPS.
+Updates: the app checks `release/opencode/desktop-rune/latest.json` on `main` of this repository (ten seconds after launch, then every ten minutes, and from **About › Check for updates**). When it names a newer version, the update button opens that version's release page, where you download the new executable and can check it against `SHA256SUMS`. The app does not replace itself: the portable build unpacks each version into its own folder, so the new file simply starts next to the old one. `latest-rune.yml` is the same information in readable form. The builds are not code-signed, so the updater does not require a signature; it only trusts this repository over HTTPS.
 
-The Windows build is not code-signed, so SmartScreen may warn on the first run. Check the SHA-256 in `SHA256SUMS` before choosing **More info â€º Run anyway**.
+The Windows build is not code-signed, so SmartScreen may warn on the first run. Check the SHA-256 in `SHA256SUMS` before choosing **More info › Run anyway**.
 
 ## The bottom bar
 
@@ -53,33 +53,33 @@ A mode picked by name is never swapped for another one behind your back. **Auto*
 
 ## Settings
 
-The settings window opens at **960 Ã— 760** and remembers whatever size you drag it to. It is not tied to the size of the main window, so it stays readable on a large display.
+The settings window opens at **960 × 760** and remembers whatever size you drag it to. It is not tied to the size of the main window, so it stays readable on a large display.
 
-- **Basic** â€” auto-rotate, attempts, full detail.
-- **Advanced** â€” WARP engine (`client`, `builtin`, `auto`), custom proxies, rotate URL, SOCKS5 list, used IPs, VPN locations by country code.
-- **Personalization** â€” color scheme, theme, zoom, background image and opacity, reduced motion, dialog size.
-- **About** â€” version, update check.
+- **Basic** — auto-rotate, attempts, full detail.
+- **Advanced** — WARP engine (`client`, `builtin`, `auto`), custom proxies, rotate URL, SOCKS5 list, used IPs, VPN locations by country code.
+- **Personalization** — color scheme, theme, zoom, background image and opacity, reduced motion, dialog size.
+- **About** — version, update check.
 
-Values are normalized when saved: a country code is two letters or empty, a proxy is trimmed and deduplicated, a rotate URL must be `http(s)`, a SOCKS entry becomes `socks5://host:port`, and attempts are clamped to 15â€“50. What the engine reads back is what the window showed.
+Values are normalized when saved: a country code is two letters or empty, a proxy is trimmed and deduplicated, a rotate URL must be `http(s)`, a SOCKS entry becomes `socks5://host:port`, and attempts are clamped to 15–50. What the engine reads back is what the window showed.
 
 ## Prompt presets
 
-`/preset` opens a picker of saved prompt text â€” jailbreak text, tone rules, standing instructions. The active preset is sent ahead of every message and stays out of the transcript, so it behaves like a per-message system prompt on any provider. Entries are stored locally and can be added, edited or removed from the picker.
+`/preset` opens a picker of saved prompt text — jailbreak text, tone rules, standing instructions. The active preset is sent ahead of every message and stays out of the transcript, so it behaves like a per-message system prompt on any provider. Entries are stored locally and can be added, edited or removed from the picker.
 
 ## Auto JB (custom AGENTS.md profile)
 
 **Auto JB** in the bottom bar is a different, separate mechanism from prompt presets above: a
 toggle for an extra set of *project* instructions, apart from the workspace's own AGENTS.md. No
-jailbreak text ships with it â€” only the mechanism (a toggle, an editor, presets) â€” and three
+jailbreak text ships with it — only the mechanism (a toggle, an editor, presets) — and three
 things can feed it:
 
 - **Default** sends nothing, unless this checkout has `agents/default.md` at the repository root
-  â€” when it does, that file's content is what "Default" sends.
+  — when it does, that file's content is what "Default" sends.
 - **Bundled presets** are every other `.md` file under that same repository `agents/` folder,
   shared by both desktops (Rune and Electron read the same files). Add, rename or remove one and
   rebuild to change the list; they cannot be deleted from the dialog.
 - **Your own presets** come from two places: type instructions into the dialog and click **Save
-  preset**, or drop a `.md` file into `<data>/agents-md/custom/` on this machine â€” shown in the
+  preset**, or drop a `.md` file into `<data>/agents-md/custom/` on this machine — shown in the
   dialog, never shared, never committed to this repository.
 
 Turning it off clears the file the sidecar reads, so nothing is sent even though the setting stays
@@ -107,11 +107,11 @@ configured; turning it back on needs no restart.
 
 **The window looks wrong after a restart.** Resize it once; the layout is rebuilt from the window's own size. The dialog size is independent and stored separately.
 
-**The portable executable shows "Unpacking failed".** Free some disk space in the data folder above and run it again; a half-unpacked folder is replaced on the next start.
+**The Linux executable shows "Unpacking failed".** Free some disk space in the data folder above and run it again; a half-unpacked folder is replaced on the next start.
 
 **WARP drops when both apps are open.** The Rune and Electron apps share the WARP tunnel port (40001) and the local gate (18120), so a WARP rotation in one restarts the other's tunnel. Run one app at a time, or put one of them on a mode other than WARP.
 
-**Nothing starts.** Check `%APPDATA%\rune-opencode\cli\` â€” the sidecar is unpacked there on first run. A stale `opencode-cli.exe` can be deleted; it is re-extracted on the next launch.
+**Nothing starts.** Check `%APPDATA%\rune-opencode\cli\` — the sidecar is unpacked there on first run. A stale `opencode-cli.exe` can be deleted; it is re-extracted on the next launch.
 
 ## Build
 
