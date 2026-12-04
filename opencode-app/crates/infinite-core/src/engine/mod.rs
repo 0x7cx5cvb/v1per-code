@@ -702,7 +702,8 @@ pub async fn set_mode(next: String) -> Result<Value, String> {
 /// Port of `proxyEnv` (`infinite.ts:448`).
 pub fn proxy_env() -> Result<Value, String> {
     let mode = load_saved().mode;
-    let gated = mode == "WARP" || mode == "PROXY";
+    // Psiphon restarts its core on every rotation; the gate holds requests through that gap, as it does for WARP.
+    let gated = matches!(mode.as_str(), "WARP" | "PROXY" | "PSIPHON");
     if gated {
         spawn_proxy_gate(GATE_PORT);
     }
@@ -1808,6 +1809,14 @@ mod tests {
         // WARP was already tried, as the route itself or in the chain.
         assert!(!needs_warp_fallback(true, "WARP", "TOR"));
         assert!(!needs_warp_fallback(true, "TOR", "proxy, warp"));
+    }
+
+    #[test]
+    fn a_taken_warp_port_is_recognised() {
+        use super::warp::port_taken;
+        assert!(port_taken("listen tcp 127.0.0.1:40001: bind: address already in use"));
+        assert!(port_taken("bind: Only one usage of each socket address (protocol/network address/port) is normally permitted."));
+        assert!(!port_taken("Handshake did not complete after 5 seconds"));
     }
 
     #[test]

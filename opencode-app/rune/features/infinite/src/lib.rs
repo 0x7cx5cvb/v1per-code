@@ -1179,14 +1179,26 @@ pub fn reset_look(host: &mut dyn InfiniteHost) {
     st.look_note = Some((true, "Look reset to the defaults.".into()));
 }
 
-/// Writes the look settings to a file the user picked, to keep or to share.
+/// Writes the look settings to a file the user picked, to keep or to share. The background file's
+/// path stays out: it names a folder on this computer and means nothing on another one (the
+/// Electron app's export leaves it out too, `packages/app/src/shell/infinite-look.ts`).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn export_look(host: &mut dyn InfiniteHost, path: &std::path::Path) {
     let st = host.infinite_mut();
     worker::save_look(&st.look);
-    st.look_note = Some(match std::fs::copy(worker::look_file(), path) {
-        Ok(_) => (true, format!("Look saved to {}.", path.display())),
-        Err(e) => (false, format!("Could not save the look: {e}")),
+    let shared = std::fs::read_to_string(worker::look_file())
+        .ok()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .map(|mut v| {
+            if let Some(o) = v.as_object_mut() {
+                o.remove("bgPath");
+            }
+            serde_json::to_string_pretty(&v).unwrap_or_default()
+        });
+    st.look_note = Some(match shared.map(|text| std::fs::write(path, text)) {
+        Some(Ok(())) => (true, format!("Look saved to {}.", path.display())),
+        Some(Err(e)) => (false, format!("Could not save the look: {e}")),
+        None => (false, "Could not read the current look.".into()),
     });
 }
 
@@ -1197,11 +1209,16 @@ pub fn import_look(host: &mut dyn InfiniteHost, path: &std::path::Path) {
     let st = host.infinite_mut();
     let valid = std::fs::read_to_string(path)
         .ok()
-        .filter(|raw| serde_json::from_str::<serde_json::Value>(raw).is_ok_and(|v| v.is_object()));
-    let Some(raw) = valid else {
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .filter(serde_json::Value::is_object);
+    let Some(mut look) = valid else {
         st.look_note = Some((false, "That file is not a saved look.".into()));
         return;
     };
+    // The background is this computer's own file: an imported look keeps it, whatever path the
+    // file carries (older exports included one).
+    look["bgPath"] = serde_json::Value::String(st.look.bg_path.clone());
+    let raw = look.to_string();
     if let Err(e) = std::fs::write(worker::look_file(), raw) {
         st.look_note = Some((false, format!("Could not apply the look: {e}")));
         return;

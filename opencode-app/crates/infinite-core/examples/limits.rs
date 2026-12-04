@@ -51,10 +51,17 @@ async fn say(prompt: String) -> String {
     if exe.is_empty() {
         return "no-cli".into();
     }
-    let env_map = match infinite_core::engine::proxy_env() {
+    let mut env_map = match infinite_core::engine::proxy_env() {
         Ok(serde_json::Value::Object(m)) => m,
         _ => serde_json::Map::new(),
     };
+    // LIMIT_PROXY=http://127.0.0.1:18121 skips the shared gate port: with the app open, that port is
+    // the app's own gate and would carry the probe over the app's route instead of this run's.
+    if let Ok(p) = std::env::var("LIMIT_PROXY") {
+        for k in ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"] {
+            env_map.insert(k.into(), serde_json::Value::String(p.clone()));
+        }
+    }
     let res = tokio::task::spawn_blocking(move || {
         let mut cmd = Command::new(exe);
         cmd.args(["run", "--standalone", "--archived", "-m", MODEL, &prompt])
@@ -138,7 +145,12 @@ fn main() {
             .is_some_and(|o| !field(&o, "socks").trim().is_empty());
         // LIMIT_MODES=TOR,WARP tests only those routes.
         let only = std::env::var("LIMIT_MODES").unwrap_or_default().to_ascii_uppercase();
-        let modes: Vec<&str> = ["WARP", "TOR", "PROXY"]
+        let modes: Vec<&str> = [
+            "WARP",
+            "TOR",
+            "PROXY",
+            "PSIPHON",
+        ]
             .into_iter()
             .chain(socks.then_some("SOCKS"))
             .filter(|m| only.is_empty() || only.split(',').any(|o| o.trim() == *m))
@@ -151,6 +163,22 @@ fn main() {
                 .await
                 .map(|v| field(&v, "ip"))
                 .unwrap_or_default();
+            // LIMIT_EVERY=N: press New IP before each of N heavy requests, and log every exit IP and result.
+            if let Some(n) = std::env::var("LIMIT_EVERY").ok().and_then(|v| v.parse::<usize>().ok()) {
+                let mut seen = std::collections::HashSet::new();
+                let mut good = 0;
+                for i in 1..=n {
+                    let res = infinite_core::engine::new_ip()
+                        .await
+                        .unwrap_or_else(|e| serde_json::json!({ "ok": false, "message": e }));
+                    let ip = field(&res, "ip");
+                    let state = say(long_prompt()).await;
+                    good += usize::from(state == "ok");
+                    println!("        req {i}: rotate={} ip={ip} new={} probe={state}", field(&res, "ok"), seen.insert(ip.clone()));
+                }
+                println!("{mode:<7} every: {good}/{n} ok, {} distinct IPs (start {ip0})", seen.len());
+                continue;
+            }
             let mut state = say("Reply with exactly the word: pong".into()).await;
             let mut burnt = 0;
             while state == "ok" && burnt < burns {
@@ -186,10 +214,16 @@ fn main() {
                 ip0,
             );
         }
-        let done = infinite_core::engine::switch_mode(before).await;
-        println!(
-            "cleanup {}",
-            done.map(|v| field(&v, "message")).unwrap_or_default()
-        );
+        // Only this run's own tunnels are put down. Reconnecting the saved route here started a second
+        // wireproxy on the app's port while the app was using it.
+        let _ = infinite_core::engine::leave_mode(
+            infinite_core::engine::get_mode()
+                .ok()
+                .and_then(|v| v.as_str().map(ToOwned::to_owned))
+                .unwrap_or_default(),
+"NONE".into()).await;
+        let _ = infinite_core::engine::shutdown_children();
+        let _ = infinite_core::engine::set_mode(before).await;
+        println!("cleanup done");
     });
 }
