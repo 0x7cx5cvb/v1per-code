@@ -3,22 +3,22 @@
   "app": "opencode",
   "artifact": "desktop-rune",
   "channel": "latest",
-  "sequence": 26206,
+  "sequence": 26207,
   "release": {
-    "version": "2.62.6",
-    "notes_url": "https://gitlab.com/jekooo/opencode-infinite/-/releases/v2.62.6",
+    "version": "2.62.7",
+    "notes_url": "https://gitlab.com/jekooo/opencode-infinite/-/releases/v2.62.7",
     "rollout_percent": 100,
     "required": false,
     "targets": {
       "windows-x64": {
-        "url": "https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.62.6/opencode-rune-win-x64.zip",
-        "size": 360407327,
-        "sha256": "15617c42bffe53dac0414cd1857f4a28dab2f6498b11d121b2ba810f3de4ab9c"
+        "url": "https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.62.7/opencode-rune-win-x64.zip",
+        "size": 360459374,
+        "sha256": "eda026449740d76e15db5fe52209102b1e9394cabcbf57537709fb3073d84425"
       },
       "linux-x64": {
-        "url": "https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.62.6/opencode-rune-linux-x64.tar.gz",
-        "size": 214171499,
-        "sha256": "442b525215de84b2874cb0c3aada1e36111d624e914c7e8d3c891e2417039153"
+        "url": "https://gitlab.com/api/v4/projects/88367491/packages/generic/opencode-infinite/2.62.7/opencode-rune-linux-x64.tar.gz",
+        "size": 214173047,
+        "sha256": "057b0091c9e95f538054663f7cb34ddd7a434fd9a7ec804712e6a2a8b541338f"
       }
     }
   }
