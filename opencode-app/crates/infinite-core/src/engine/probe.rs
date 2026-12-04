@@ -38,6 +38,7 @@ pub(super) fn mode_label(m: &str) -> &str {
         "MULLVAD" => "Mullvad",
         "WINDSCRIBE" => "Windscribe",
         "PSIPHON" => "Psiphon",
+        "LANTERN" => "Lantern",
         _ => m,
     }
 }
@@ -550,7 +551,7 @@ async fn hunt_chain(
             .map(ToOwned::to_owned),
     );
     if chain.len() == 1 && start_mode == "NONE" {
-        let msg = "pick WARP, Psiphon, Tor, Proxy or SOCKS5 first (None cannot change the IP)";
+        let msg = "pick WARP, Psiphon, Lantern, Tor, Proxy or SOCKS5 first (None cannot change the IP)";
         let _ = auto_status(format!("auto-rotate failed: {msg}"), Some(true), time_str);
         return Ok(serde_json::json!({ "ok": false, "message": msg }));
     }

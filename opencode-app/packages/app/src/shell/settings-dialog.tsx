@@ -124,7 +124,7 @@ export function SettingsDialog() {
                 <Card title="Advanced mode" hint="Off: only Auto and None show in the bottom bar.">
                   <ToggleRow
                     title="Show every connection"
-                    hint="Adds WARP, Tor, Proxy, SOCKS5, Psiphon, Mullvad and Windscribe, plus the Advanced tab."
+                    hint="Adds WARP, Tor, Proxy, SOCKS5, Psiphon, Lantern, Mullvad and Windscribe, plus the Advanced tab."
                     checked={advancedMode()}
                     onChange={() => toggleAdvanced()}
                   />

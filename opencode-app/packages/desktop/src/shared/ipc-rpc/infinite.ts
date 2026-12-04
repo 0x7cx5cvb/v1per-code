@@ -1,9 +1,9 @@
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
 
-const Mode = Schema.Literals(["WARP", "TOR", "PROXY", "SOCKS", "MULLVAD", "WINDSCRIBE", "PSIPHON", "NONE"])
+const Mode = Schema.Literals(["WARP", "TOR", "PROXY", "SOCKS", "MULLVAD", "WINDSCRIBE", "PSIPHON", "LANTERN", "NONE"])
 // A pick in the bar: a mode by name, or Auto (the engine's ordered search).
-const Pick = Schema.Literals(["AUTO", "WARP", "TOR", "PROXY", "SOCKS", "MULLVAD", "WINDSCRIBE", "PSIPHON", "NONE"])
+const Pick = Schema.Literals(["AUTO", "WARP", "TOR", "PROXY", "SOCKS", "MULLVAD", "WINDSCRIBE", "PSIPHON", "LANTERN", "NONE"])
 
 const Result = Schema.Struct({
   ok: Schema.Boolean,

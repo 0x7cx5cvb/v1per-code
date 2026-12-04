@@ -23,7 +23,7 @@ The CLI embeds `packages/app/dist`, so a UI change needs this build before eithe
 
 ## Rune desktop
 
-`build-rune.ts` stages a CLI that is already built and the Tor, WARP and Psiphon helpers from `packages/desktop/resources` (`tor/Tor/tor.exe`, `bin/wireproxy.exe` and `bin/psiphon-tunnel-core.exe` on Windows, `bin/wireproxy-linux-x64` on Linux; they are not in git). Build the web UI and the CLI first:
+`build-rune.ts` stages a CLI that is already built and the Tor, WARP, Psiphon and Lantern helpers from `packages/desktop/resources` (`tor/Tor/tor.exe`, `bin/wireproxy.exe`, `bin/psiphon-tunnel-core.exe` and `bin/lantern-radiance.exe` on Windows, `bin/wireproxy-linux-x64` on Linux; they are not in git). Build the web UI and the CLI first:
 
 ```bash
 export OPENCODE_CHANNEL=latest OPENCODE_VERSION=2.62.2

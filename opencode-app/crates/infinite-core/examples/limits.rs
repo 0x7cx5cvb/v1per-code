@@ -150,6 +150,7 @@ fn main() {
             "TOR",
             "PROXY",
             "PSIPHON",
+            "LANTERN",
         ]
             .into_iter()
             .chain(socks.then_some("SOCKS"))

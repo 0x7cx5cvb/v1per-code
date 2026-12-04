@@ -21,6 +21,7 @@ describe("runeToolPlan", () => {
     await touch(path.join(resources, "tor", "Tor", "tor.exe"))
     await touch(path.join(resources, "bin", "wireproxy.exe"))
     await touch(path.join(resources, "bin", "psiphon-tunnel-core.exe"))
+    await touch(path.join(resources, "bin", "lantern-radiance.exe"))
 
     const plan = runeToolPlan("win32", resources, "x64")
 
@@ -42,6 +43,7 @@ describe("runeToolPlan", () => {
       path.join(resources, "tor", "Tor", "tor.exe"),
       path.join(resources, "bin", "wireproxy.exe"),
       path.join(resources, "bin", "psiphon-tunnel-core.exe"),
+      path.join(resources, "bin", "lantern-radiance.exe"),
     ])
     await rm(resources, { recursive: true, force: true })
   })
@@ -65,6 +67,7 @@ describe("stageRuneTools", () => {
     await touch(path.join(resources, "tor", "Tor", "tor.exe"))
     await touch(path.join(resources, "bin", "wireproxy.exe"))
     await touch(path.join(resources, "bin", "psiphon-tunnel-core.exe"))
+    await touch(path.join(resources, "bin", "lantern-radiance.exe"))
 
     await stageRuneTools({ outDir, resources, platform: "win32", arch: "x64", requireTools: true })
 

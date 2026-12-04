@@ -355,6 +355,7 @@ async fn collect_diagnostics(opts: &Value) -> Vec<RouteDiagnostic> {
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
     let psiphon_ok = infinite_core::engine::psiphon_installed();
+    let lantern_ok = infinite_core::engine::lantern_installed();
 
     vec![
         RouteDiagnostic {
@@ -424,6 +425,17 @@ async fn collect_diagnostics(opts: &Value) -> Vec<RouteDiagnostic> {
                 "Psiphon tunnel core not found beside the app.".into()
             },
             ready: psiphon_ok,
+            advanced: true,
+        },
+        RouteDiagnostic {
+            id: "LANTERN".into(),
+            label: "Lantern".into(),
+            detail: if lantern_ok {
+                "Lantern engine detected.".into()
+            } else {
+                "Lantern engine not found beside the app.".into()
+            },
+            ready: lantern_ok,
             advanced: true,
         },
         RouteDiagnostic {
@@ -531,7 +543,7 @@ pub fn spawn_boot(
 pub fn spawn_set_mode(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>, choice: String) {
     infinite_core::watch::runtime().spawn(async move {
         if choice == "AUTO" {
-            // Auto lives in the engine, shared with the Electron app: WARP, Psiphon, Tor, Proxy, in
+            // Auto lives in the engine, shared with the Electron app: WARP, Psiphon, Lantern, Tor, Proxy, in
             // that order, and Direct when none connects.
             let v = infinite_core::engine::auto_connect().await.unwrap_or(Value::Null);
             let mode = v["mode"].as_str().unwrap_or("NONE").to_string();

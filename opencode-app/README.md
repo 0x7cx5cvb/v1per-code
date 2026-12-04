@@ -105,6 +105,7 @@ are listed.
 | **Mullvad**    | Mullvad installed and logged in                            | Next country of your location list     |
 | **Windscribe** | Windscribe installed and logged in                         | Next location of your location list    |
 | **Psiphon**    | nothing; ships with the app                                | New Psiphon server in the region       |
+| **Lantern**    | nothing; ships with the app                                | New Lantern server                     |
 
 Only the OpenCode background service is routed, never the whole machine.
 

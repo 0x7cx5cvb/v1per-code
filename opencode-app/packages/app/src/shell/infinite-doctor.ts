@@ -5,7 +5,7 @@ import { addHistory } from "@/shell/infinite-history"
 // bottom bar uses. Everything here is a decision about order; the network work stays in the main process.
 
 type Infinite = NonNullable<Platform["infinite"]>
-export type Mode = "WARP" | "TOR" | "PROXY" | "SOCKS" | "MULLVAD" | "WINDSCRIBE" | "PSIPHON" | "NONE"
+export type Mode = "WARP" | "TOR" | "PROXY" | "SOCKS" | "MULLVAD" | "WINDSCRIBE" | "PSIPHON" | "LANTERN" | "NONE"
 /** ready: can be used now. install: a program is missing and can be installed. setup: needs something from the user. */
 export type RowState = "ready" | "install" | "setup"
 export type Row = { id: Mode; label: string; state: RowState; detail: string; advanced: boolean }
@@ -19,6 +19,7 @@ const LABELS: Record<Mode, string> = {
   MULLVAD: "Mullvad",
   WINDSCRIBE: "Windscribe",
   PSIPHON: "Psiphon",
+  LANTERN: "Lantern",
   NONE: "Direct",
 }
 export const modeName = (mode: Mode) => LABELS[mode]
@@ -44,6 +45,7 @@ export async function diagnose(infinite: Infinite): Promise<Row[]> {
     warpRow,
     { id: "TOR", label: LABELS.TOR, state: "ready", detail: "Included in the app. Slower, a good fallback.", advanced: false },
     { id: "PSIPHON", label: LABELS.PSIPHON, state: "ready", detail: "Included in the app. Changes exit country on rotation.", advanced: false },
+    { id: "LANTERN", label: LABELS.LANTERN, state: "ready", detail: "Included in the app. Changes server on rotation.", advanced: false },
     { id: "NONE", label: LABELS.NONE, state: "ready", detail: "Your own connection, no proxy.", advanced: false },
     options.custom
       ? { id: "PROXY", label: LABELS.PROXY, state: "ready", detail: "Uses your proxy list.", advanced: true }
@@ -60,7 +62,7 @@ let running: Promise<Outcome> | undefined
 
 /**
  * Puts a working connection in place. Without `fresh` a connection that already answers is left alone.
- * A repair from the dialog runs Auto, the engine's ordered search shared with Rune (WARP, Psiphon, Tor, Proxy, then
+ * A repair from the dialog runs Auto, the engine's ordered search shared with Rune (WARP, Psiphon, Lantern, Tor, Proxy, then
  * Direct). A background repair (`keepRoute`) only reconnects the route in use: a mode picked by name is never
  * swapped for another one, and under Auto the search itself picks.
  * One run at a time; a second call gets the result of the first.
