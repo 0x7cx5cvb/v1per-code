@@ -132,8 +132,7 @@ export function InfiniteBar() {
         lastHeal = Date.now()
         void run("Connection lost — checking the route…", async () => {
           const outcome = await fixConnection(infinite!, (message) => setResult({ ok: true, message }), false, true)
-          setMode(outcome.mode)
-          setSelected(outcome.mode)
+          setMode(outcome.mode) // the highlight stays: the repair keeps the named mode, or Auto
           return { ok: outcome.ok, message: outcome.message, ip: outcome.ip }
         })
       })

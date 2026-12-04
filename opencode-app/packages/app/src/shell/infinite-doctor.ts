@@ -61,9 +61,10 @@ export async function diagnose(infinite: Infinite): Promise<Row[]> {
 let running: Promise<Outcome> | undefined
 
 /**
- * Puts a working connection in place. Without `fresh` a connection that already answers is left alone; with it the
- * order is chosen from scratch. Order: the current mode, WARP, the user's own SOCKS5 and proxy lists, Tor, Psiphon,
- * Lantern, direct. The automatic order never uses Mullvad or Windscribe: they need a logged-in app.
+ * Puts a working connection in place. Without `fresh` a connection that already answers is left alone.
+ * A repair from the dialog runs Auto, the engine's ordered search shared with Rune (WARP, Psiphon, Lantern, Tor, Proxy, then
+ * Direct). A background repair (`keepRoute`) only reconnects the route in use: a mode picked by name is never
+ * swapped for another one, and under Auto the search itself picks.
  * One run at a time; a second call gets the result of the first.
  */
 export function fixConnection(
@@ -78,7 +79,6 @@ export function fixConnection(
   return running
 }
 
-/** `keepRoute`: a background repair never falls back to Direct; with nothing working it leaves the chosen route set. */
 async function attempt(
   infinite: Infinite,
   report: (text: string) => void,
@@ -91,33 +91,13 @@ async function attempt(
     const checked = await infinite.checkIp()
     if (checked.ok && checked.ip) return { ok: true, mode: current, ip: checked.ip, message: `${modeName(current)} works` }
   }
-  const rows = await diagnose(infinite)
-  const usable = (id: Mode) => rows.find((row) => row.id === id)?.state === "ready"
-  const options = await infinite.getOptions()
-  const order = [
-    ...(fresh || current === "NONE" || !["WARP", "TOR", "PROXY", "SOCKS", "PSIPHON", "LANTERN"].includes(current) ? [] : [current]),
-    "WARP",
-    ...(options.socks ? ["SOCKS"] : []),
-    ...(options.custom ? ["PROXY"] : []),
-    "TOR",
-    "PSIPHON",
-    "LANTERN",
-    ...(keepRoute ? [] : ["NONE"]),
-  ].filter((id, index, all): id is Mode => all.indexOf(id) === index && usable(id as Mode))
-
-  const notes: { mode: Mode; message: string }[] = []
-  for (const mode of order) {
-    report(`Testing ${modeName(mode)}…`)
-    const applied = await infinite.setMode(mode)
-    addHistory({ mode, ok: applied.ok, ip: applied.ip })
-    if (applied.ok) return { ok: true, mode, ip: applied.ip, message: `${modeName(mode)} works` }
-
-    // A busy app is not this mode failing: every other mode would answer the same, so stop and say so once.
-    if (busy(applied.message)) return { ok: false, mode: current, message: busyText(applied.message) }
-    notes.push({ mode, message: plain(applied.message) })
-  }
-  if (keepRoute && order.length > 0 && order.at(-1) !== current) await infinite.setMode(current)
-  return { ok: false, mode: current, message: summary(notes) }
+  const auto = !keepRoute || (await infinite.getOptions()).autoRoute === true
+  report(auto ? "Auto: looking for a route that works…" : `Reconnecting ${modeName(current)}…`)
+  const applied = await infinite.setMode(auto ? "AUTO" : current)
+  const mode = auto ? ((await infinite.getMode()) as Mode) : current
+  addHistory({ mode, ok: applied.ok, ip: applied.ip })
+  if (busy(applied.message)) return { ok: false, mode: current, message: busyText(applied.message) }
+  return { ok: applied.ok, mode, ip: applied.ip, message: applied.ok ? `${modeName(mode)} works` : plain(applied.message) }
 }
 
 /** The shell runs one network action at a time; the answer names what holds it. */
@@ -141,15 +121,4 @@ function plain(message: string) {
   if (/tor/i.test(text) && /not|fail|missing/i.test(text)) return "Tor could not start"
   if (/proxy/i.test(text) && /empty|list/i.test(text)) return "no proxy is configured"
   return text.charAt(0).toLowerCase() + text.slice(1)
-}
-
-/** One sentence when there is one reason, a short list when there are several. */
-function summary(notes: { mode: Mode; message: string }[]) {
-  if (notes.length === 0) return "Nothing could be connected."
-  if (notes.length === 1) return `${modeName(notes[0]!.mode)} could not connect: ${notes[0]!.message}.`
-  const first = notes[0]!
-  return `${modeName(first.mode)} could not connect: ${first.message}. The other modes were tried too (${notes
-    .slice(1)
-    .map((note) => modeName(note.mode))
-    .join(", ")}).`
 }
