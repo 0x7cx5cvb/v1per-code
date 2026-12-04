@@ -52,10 +52,13 @@ that falls back to whatever `opencode` is on `PATH`.
 
 Rune also stages the two binaries its network modes run from beside the app: the portable Tor from
 step 3, the WARP tunnel (`packages\desktop\resources\bin\wireproxy.exe`, a static Go binary), the
-Psiphon core (`packages\desktop\resources\bin\psiphon-tunnel-core.exe`, the Windows build from
-`github.com/Psiphon-Labs/psiphon-tunnel-core-binaries`, GPLv3) and the Lantern engine
+Psiphon core (`packages\desktop\resources\bin\psiphon-tunnel-core.exe`, GPLv3) and the Lantern engine
 (`packages\desktop\resources\bin\lantern-radiance.exe`, a third-party static Windows build of
 Lantern's Radiance engine; Lantern is GPL-3.0, and this build's source is not verified yet).
+The official Psiphon binaries repo only ships a 32-bit Windows build, so the Psiphon core is an amd64
+`ConsoleClient` built from an unmodified checkout of `github.com/Psiphon-Labs/psiphon-tunnel-core` at
+`c4a09096ab40` (2026-10-05) with Go 1.26.10, `CGO_ENABLED=0 -trimpath`, as its own build info records.
+SHA-256 `57ccbeacc6daf762c6a03176b664e5c2f3566c1ba0f2be01a092cb1ca2e65323`. It is not code-signed.
 They land in `resources\tor` and `resources\bin` next to the executable, which is where the engine
 looks. URnetwork needs no binary: it is a hosted proxy, and its free account is created by the API on
 first use. A release build fails when the helper binaries are missing, because a package without them
