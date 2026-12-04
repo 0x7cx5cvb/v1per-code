@@ -19,7 +19,7 @@ if (!process.env.OPENCODE_NATIVE_DIR) {
 
 const nativeFetch = globalThis.fetch
 
-export type Mode = "WARP" | "TOR" | "PROXY" | "SOCKS" | "MULLVAD" | "WINDSCRIBE" | "PSIPHON" | "LANTERN" | "NONE"
+export type Mode = "WARP" | "TOR" | "PROXY" | "SOCKS" | "MULLVAD" | "WINDSCRIBE" | "PSIPHON" | "LANTERN" | "URNETWORK" | "NONE"
 export type Result = { ok: boolean; message: string; ip?: string }
 export type Options = {
   auto: boolean

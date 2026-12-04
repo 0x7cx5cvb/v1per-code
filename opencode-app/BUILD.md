@@ -60,7 +60,8 @@ The official Psiphon binaries repo only ships a 32-bit Windows build, so the Psi
 `c4a09096ab40` (2026-10-05) with Go 1.26.10, `CGO_ENABLED=0 -trimpath`, as its own build info records.
 SHA-256 `57ccbeacc6daf762c6a03176b664e5c2f3566c1ba0f2be01a092cb1ca2e65323`. It is not code-signed.
 They land in `resources\tor` and `resources\bin` next to the executable, which is where the engine
-looks. A release build fails when the helper binaries are missing, because a package without them
+looks. URnetwork needs no binary: it is a hosted proxy, and its free account is created by the API on
+first use. A release build fails when the helper binaries are missing, because a package without them
 still renders the Tor and WARP buttons and every connect then fails with "missing from this build";
 `--fast` only warns.
 
@@ -112,6 +113,6 @@ The installer is `dist\desktop\opencode-desktop-win-x64.exe`. Release it as `Ope
 
 ## Notes
 
-- WARP mode needs [Cloudflare WARP](https://one.one.one.one) installed; Tor, Proxy and None need nothing else.
+- WARP mode needs [Cloudflare WARP](https://one.one.one.one) installed; Tor, Proxy, URnetwork and None need nothing else.
 - Close OpenCode before you install over it.
 - `bun run typecheck` and `bun test` run from `packages/desktop` and `packages/app`, never from the repository root.

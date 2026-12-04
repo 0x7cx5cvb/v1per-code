@@ -124,7 +124,7 @@ export function SettingsDialog() {
                 <Card title="Advanced mode" hint="Off: only Auto and None show in the bottom bar.">
                   <ToggleRow
                     title="Show every connection"
-                    hint="Adds WARP, Tor, Proxy, SOCKS5, Psiphon, Lantern, Mullvad and Windscribe, plus the Advanced tab."
+                    hint="Adds WARP, Tor, Proxy, SOCKS5, Psiphon, Lantern, URnetwork, Mullvad and Windscribe, plus the Advanced tab."
                     checked={advancedMode()}
                     onChange={() => toggleAdvanced()}
                   />
@@ -168,11 +168,8 @@ export function SettingsDialog() {
                 >
                   <SocksSection />
                 </Card>
-                <Card
-                  title="Failover chain"
-                  hint="Modes Auto-rotate falls back to, in order, when the chosen one cannot get a fresh IP, for example TOR,PROXY. Empty keeps it on the chosen mode."
-                >
-                  <ChainSection />
+                <Card title="Used IPs" hint="Moving to another route when this one runs out of clean IPs is what Auto does.">
+                  <UsedIpsSection />
                 </Card>
                 <Card title="VPN locations" hint="Mullvad or Windscribe locations to switch between, separated by commas. Empty means the defaults.">
                   <VpnLocationsSection />
@@ -603,28 +600,11 @@ function WarpEngineSection() {
   )
 }
 
-function ChainSection() {
+function UsedIpsSection() {
   const infinite = usePlatform().infinite
-  const [chain, setChain] = createSignal("")
   const [burned, setBurned] = createSignal(0)
   const [note, setNote] = createSignal<string>()
-  onMount(() =>
-    void infinite?.getOptions().then((options) => {
-      setChain(options.chain)
-      setBurned(options.burned)
-    }),
-  )
-
-  const save = async () => {
-    if (!infinite) return
-    try {
-      const saved = await infinite.setOptions({ ...(await infinite.getOptions()), chain: chain() })
-      setChain(saved.chain)
-      setNote(saved.chain ? `Saved: ${saved.chain}.` : "Cleared; only the chosen mode is used.")
-    } catch (error) {
-      setNote(error instanceof Error ? error.message : String(error))
-    }
-  }
+  onMount(() => void infinite?.getOptions().then((options) => setBurned(options.burned)))
 
   const forget = async () => {
     if (!infinite) return
@@ -635,18 +615,7 @@ function ChainSection() {
 
   return (
     <section class="flex flex-col gap-3">
-      <input
-        class={`${field} font-mono`}
-        placeholder="TOR,PROXY"
-        spellcheck={false}
-        autocomplete="off"
-        value={chain()}
-        onInput={(event) => setChain(event.currentTarget.value)}
-      />
       <div class="flex items-center gap-3">
-        <button type="button" class={chip(true)} onClick={() => void save()}>
-          Save
-        </button>
         <button type="button" class={chip(false)} onClick={() => void forget()}>
           Forget {burned()} used {burned() === 1 ? "IP" : "IPs"}
         </button>

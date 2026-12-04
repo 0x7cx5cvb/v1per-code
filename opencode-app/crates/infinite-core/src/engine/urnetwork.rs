@@ -1,0 +1,262 @@
+#![forbid(unsafe_code)]
+
+//! URnetwork as an egress mode.
+//!
+//! URnetwork hands out hosted proxies: an ordinary HTTP proxy whose traffic leaves through a
+//! member's home connection, so sites see a residential address. The network itself is created by
+//! the API with no email, password or card (`POST /auth/network-create`), and a proxy is created
+//! with `POST /network/auth-client`. The engine keeps the network credential and the proxy URL and
+//! uses the proxy as an ordinary upstream — no binary, no driver, no system change.
+//!
+//! The free plan holds one proxy at a time, so rotation removes the current one and creates another.
+//! The location is always the network's pick: a proxy pinned to a country is accepted by the API and
+//! then never answers on the free plan.
+
+use super::{TRACE, load_saved, run_clean_async, save_saved, user_data_dir};
+use serde_json::{Value, json};
+use std::path::PathBuf;
+use std::time::Duration;
+
+const API: &str = "https://api.bringyour.com";
+const TIMEOUT_SECS: u64 = 45;
+
+#[derive(Clone)]
+struct Account {
+    jwt: String,
+    seedphrase: String,
+}
+
+fn account_path() -> PathBuf {
+    user_data_dir().join("urnetwork.json")
+}
+
+fn http() -> Result<reqwest::blocking::Client, String> {
+    reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(TIMEOUT_SECS))
+        .build()
+        .map_err(|e| format!("URnetwork client: {e}"))
+}
+
+/// Every refusal from the API arrives as HTTP 200 with an `error` object, so the status code alone
+/// says nothing about whether the call worked.
+fn checked(value: Value) -> Result<Value, String> {
+    match value.get("error") {
+        Some(err) => Err(err["message"]
+            .as_str()
+            .unwrap_or("URnetwork refused the request.")
+            .to_string()),
+        None => Ok(value),
+    }
+}
+
+fn post(
+    client: &reqwest::blocking::Client,
+    path: &str,
+    jwt: Option<&str>,
+    body: Value,
+) -> Result<Value, String> {
+    let mut req = client.post(format!("{API}{path}")).json(&body);
+    if let Some(jwt) = jwt {
+        req = req.bearer_auth(jwt);
+    }
+    let value: Value = req
+        .send()
+        .and_then(|r| r.json())
+        .map_err(|e| format!("URnetwork: {e}"))?;
+    checked(value)
+}
+
+fn get(client: &reqwest::blocking::Client, path: &str, jwt: &str) -> Result<Value, String> {
+    let value: Value = client
+        .get(format!("{API}{path}"))
+        .bearer_auth(jwt)
+        .send()
+        .and_then(|r| r.json())
+        .map_err(|e| format!("URnetwork: {e}"))?;
+    checked(value)
+}
+
+fn read_account() -> Option<Account> {
+    let text = std::fs::read_to_string(account_path()).ok()?;
+    let value: Value = serde_json::from_str(&text).ok()?;
+    let jwt = value["jwt"].as_str()?.to_string();
+    if jwt.is_empty() {
+        return None;
+    }
+    Some(Account {
+        jwt,
+        seedphrase: value["seedphrase"].as_str().unwrap_or_default().to_string(),
+    })
+}
+
+fn save_account(account: &Account) -> Result<(), String> {
+    if let Some(dir) = account_path().parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("URnetwork data directory: {e}"))?;
+    }
+    let text = json!({ "jwt": account.jwt, "seedphrase": account.seedphrase }).to_string();
+    std::fs::write(account_path(), text).map_err(|e| format!("URnetwork credential: {e}"))
+}
+
+/// The network credential, created once. `network-create` takes the terms flag and answers with a
+/// JWT plus the seedphrase that restores the same network on another machine.
+fn ensure_account() -> Result<Account, String> {
+    if let Some(account) = read_account() {
+        return Ok(account);
+    }
+    let client = http()?;
+    let value = post(
+        &client,
+        "/auth/network-create",
+        None,
+        json!({ "terms": true, "product_updates": false }),
+    )?;
+    let jwt = value["network"]["by_jwt"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .ok_or("URnetwork: the API returned no credential.")?
+        .to_string();
+    let account = Account {
+        jwt,
+        seedphrase: value["seedphrase"].as_str().unwrap_or_default().to_string(),
+    };
+    save_account(&account)?;
+    Ok(account)
+}
+
+fn clients(account: &Account) -> Vec<String> {
+    let Ok(client) = http() else {
+        return Vec::new();
+    };
+    let Ok(value) = get(&client, "/network/proxies", &account.jwt) else {
+        return Vec::new();
+    };
+    value["clients"]
+        .as_array()
+        .map(|rows| {
+            rows.iter()
+                .filter_map(|row| row["client_id"].as_str().map(ToOwned::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn remove_client(account: &Account, client_id: &str) {
+    if client_id.is_empty() {
+        return;
+    }
+    if let Ok(client) = http() {
+        let _ = post(
+            &client,
+            "/network/remove-client",
+            Some(&account.jwt),
+            json!({ "client_id": client_id }),
+        );
+    }
+}
+
+/// Creates a hosted proxy and returns its URL with the token in the userinfo, plus its client id.
+///
+/// The location is always the network's own pick: on the free plan a proxy created with a
+/// `country_code` is accepted by the API and then never answers, so there is nothing to pin.
+fn create_proxy(account: &Account) -> Result<(String, String), String> {
+    let body = json!({
+        "description": "OpenCode Infinite",
+        "device_spec": "opencode",
+        "proxy_config": {
+            "initial_device_state": {
+                "location": { "connect_location_id": { "best_available": true } }
+            }
+        }
+    });
+    let client = http()?;
+    let value = post(&client, "/network/auth-client", Some(&account.jwt), body)?;
+    let result = &value["proxy_config_result"];
+    let raw = result["http_proxy_url"].as_str().unwrap_or_default();
+    let token = result["auth_token"].as_str().unwrap_or_default();
+    if raw.is_empty() || token.is_empty() {
+        return Err("URnetwork returned no proxy.".into());
+    }
+    let mut url = url::Url::parse(raw).map_err(|e| format!("URnetwork proxy URL: {e}"))?;
+    let _ = url.set_username(token);
+    let _ = url.set_password(Some("x"));
+    let client_id = value["client_id"].as_str().unwrap_or_default().to_string();
+    Ok((url.to_string().trim_end_matches('/').to_string(), client_id))
+}
+
+async fn exit_ip(proxy: &str) -> Option<String> {
+    let (_, out) = run_clean_async("curl", &["-s", "-m", "12", "-x", proxy, TRACE], 16_000).await;
+    super::parse_trace_field(&out, "ip")
+}
+
+/// Replaces every proxy on the network with a new one. The free plan holds a single proxy, so the
+/// old one has to go before the new one is accepted.
+fn provision() -> Result<(String, String), String> {
+    let account = ensure_account()?;
+    let old = load_saved();
+    let mut stale = clients(&account);
+    if !old.urn_client.is_empty() && !stale.contains(&old.urn_client) {
+        stale.push(old.urn_client.clone());
+    }
+    for client_id in stale {
+        remove_client(&account, &client_id);
+    }
+    create_proxy(&account)
+}
+
+pub(super) async fn start_urnetwork() -> Value {
+    connect_urnetwork(true).await
+}
+
+/// `reuse`: an existing proxy that still answers is kept. Rotation passes `false`, because the whole
+/// point of a rotation is a different exit and that needs a new proxy.
+async fn connect_urnetwork(reuse: bool) -> Value {
+    let saved = load_saved();
+    if reuse
+        && !saved.urn_proxy.is_empty()
+        && let Some(ip) = exit_ip(&saved.urn_proxy).await
+    {
+        return json!({ "ok": true, "ip": ip, "message": "URnetwork already active" });
+    }
+
+    let created = tokio::task::spawn_blocking(provision)
+        .await
+        .unwrap_or_else(|e| Err(format!("URnetwork: {e}")));
+    let (proxy, client_id) = match created {
+        Ok(pair) => pair,
+        Err(message) => return json!({ "ok": false, "message": message }),
+    };
+
+    // The proxy answers as soon as the edge has the client; a couple of tries covers the handoff.
+    let mut ip = None;
+    for _ in 0..6 {
+        ip = exit_ip(&proxy).await;
+        if ip.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+    }
+    let Some(ip) = ip else {
+        tokio::task::spawn_blocking(move || {
+            if let Some(account) = read_account() {
+                remove_client(&account, &client_id);
+            }
+        })
+        .await
+        .ok();
+        return json!({ "ok": false, "message": "URnetwork proxy did not answer." });
+    };
+
+    let mut next = load_saved();
+    next.urn_proxy = proxy;
+    next.urn_client = client_id;
+    save_saved(&next);
+    json!({ "ok": true, "ip": ip, "message": "URnetwork connected" })
+}
+
+/// Leaving the mode keeps the account and the proxy: coming back is instant and costs no API call.
+pub(super) async fn stop_urnetwork() {}
+
+/// A new proxy is a new residential exit.
+pub(super) async fn rotate_urnetwork() -> Value {
+    connect_urnetwork(false).await
+}

@@ -106,6 +106,7 @@ are listed.
 | **Windscribe** | Windscribe installed and logged in                         | Next location of your location list    |
 | **Psiphon**    | nothing; ships with the app                                | New Psiphon server in the region       |
 | **Lantern**    | nothing; ships with the app                                | New Lantern server                     |
+| **URnetwork**  | nothing; a free account is created on first use            | New hosted proxy, so a new home exit   |
 
 Only the OpenCode background service is routed, never the whole machine.
 

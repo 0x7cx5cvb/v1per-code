@@ -174,8 +174,8 @@ type PlatformBase = {
 
   /** OpenCode Infinite: proxy mode and limit reset controls (desktop only) */
   infinite?: {
-    getMode(): Promise<"WARP" | "TOR" | "PROXY" | "SOCKS" | "MULLVAD" | "WINDSCRIBE" | "PSIPHON" | "LANTERN" | "NONE">
-    setMode(mode: "AUTO" | "WARP" | "TOR" | "PROXY" | "SOCKS" | "MULLVAD" | "WINDSCRIBE" | "PSIPHON" | "LANTERN" | "NONE"): Promise<{ ok: boolean; message: string; ip?: string }>
+    getMode(): Promise<"WARP" | "TOR" | "PROXY" | "SOCKS" | "MULLVAD" | "WINDSCRIBE" | "PSIPHON" | "LANTERN" | "URNETWORK" | "NONE">
+    setMode(mode: "AUTO" | "WARP" | "TOR" | "PROXY" | "SOCKS" | "MULLVAD" | "WINDSCRIBE" | "PSIPHON" | "LANTERN" | "URNETWORK" | "NONE"): Promise<{ ok: boolean; message: string; ip?: string }>
     /** Rotates the route in use and reports the new address. Optional so older desktop builds still type-check. */
     newIp(): Promise<{ ok: boolean; message: string; ip?: string }>
     /** Cancels the action holding the connection lock, so another connection can be chosen at once. */
