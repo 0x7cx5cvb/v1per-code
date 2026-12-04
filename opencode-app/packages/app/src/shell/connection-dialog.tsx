@@ -142,7 +142,7 @@ export function ConnectionDialog(props: { autostart?: boolean }) {
             </div>
             <Show when={!advancedMode()}>
               <p class="text-12-regular text-v2-text-text-faint">
-                More options (your own proxies, SOCKS5, Psiphon, Lantern, Mullvad, Windscribe) show with Settings, Advanced mode.
+                More options (your own proxies, SOCKS5, Psiphon, Lantern, URnetwork, Mullvad, Windscribe) show with Settings, Advanced mode.
               </p>
             </Show>
           </div>

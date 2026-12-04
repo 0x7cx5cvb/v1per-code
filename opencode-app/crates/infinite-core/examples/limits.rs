@@ -151,6 +151,7 @@ fn main() {
             "PROXY",
             "PSIPHON",
             "LANTERN",
+            "URNETWORK",
         ]
             .into_iter()
             .chain(socks.then_some("SOCKS"))

@@ -57,7 +57,8 @@ Psiphon core (`packages\desktop\resources\bin\psiphon-tunnel-core.exe`, the Wind
 (`packages\desktop\resources\bin\lantern-radiance.exe`, a third-party static Windows build of
 Lantern's Radiance engine; Lantern is GPL-3.0, and this build's source is not verified yet).
 They land in `resources\tor` and `resources\bin` next to the executable, which is where the engine
-looks. A release build fails when the helper binaries are missing, because a package without them
+looks. URnetwork needs no binary: it is a hosted proxy, and its free account is created by the API on
+first use. A release build fails when the helper binaries are missing, because a package without them
 still renders the Tor and WARP buttons and every connect then fails with "missing from this build";
 `--fast` only warns.
 
@@ -109,6 +110,6 @@ The installer is `dist\desktop\opencode-desktop-win-x64.exe`. Release it as `Ope
 
 ## Notes
 
-- WARP mode needs [Cloudflare WARP](https://one.one.one.one) installed; Tor, Proxy and None need nothing else.
+- WARP mode needs [Cloudflare WARP](https://one.one.one.one) installed; Tor, Proxy, URnetwork and None need nothing else.
 - Close OpenCode before you install over it.
 - `bun run typecheck` and `bun test` run from `packages/desktop` and `packages/app`, never from the repository root.

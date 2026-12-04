@@ -5,7 +5,7 @@ import { addHistory } from "@/shell/infinite-history"
 // bottom bar uses. Everything here is a decision about order; the network work stays in the main process.
 
 type Infinite = NonNullable<Platform["infinite"]>
-export type Mode = "WARP" | "TOR" | "PROXY" | "SOCKS" | "MULLVAD" | "WINDSCRIBE" | "PSIPHON" | "LANTERN" | "NONE"
+export type Mode = "WARP" | "TOR" | "PROXY" | "SOCKS" | "MULLVAD" | "WINDSCRIBE" | "PSIPHON" | "LANTERN" | "URNETWORK" | "NONE"
 /** ready: can be used now. install: a program is missing and can be installed. setup: needs something from the user. */
 export type RowState = "ready" | "install" | "setup"
 export type Row = { id: Mode; label: string; state: RowState; detail: string; advanced: boolean }
@@ -20,6 +20,7 @@ const LABELS: Record<Mode, string> = {
   WINDSCRIBE: "Windscribe",
   PSIPHON: "Psiphon",
   LANTERN: "Lantern",
+  URNETWORK: "URnetwork",
   NONE: "Direct",
 }
 export const modeName = (mode: Mode) => LABELS[mode]
@@ -46,6 +47,7 @@ export async function diagnose(infinite: Infinite): Promise<Row[]> {
     { id: "TOR", label: LABELS.TOR, state: "ready", detail: "Included in the app. Slower, a good fallback.", advanced: false },
     { id: "PSIPHON", label: LABELS.PSIPHON, state: "ready", detail: "Included in the app. Changes exit country on rotation.", advanced: false },
     { id: "LANTERN", label: LABELS.LANTERN, state: "ready", detail: "Included in the app. Changes server on rotation.", advanced: false },
+    { id: "URNETWORK", label: LABELS.URNETWORK, state: "ready", detail: "Free account, created on first use. Residential exit addresses.", advanced: false },
     { id: "NONE", label: LABELS.NONE, state: "ready", detail: "Your own connection, no proxy.", advanced: false },
     options.custom
       ? { id: "PROXY", label: LABELS.PROXY, state: "ready", detail: "Uses your proxy list.", advanced: true }
@@ -63,7 +65,7 @@ let running: Promise<Outcome> | undefined
 /**
  * Puts a working connection in place. Without `fresh` a connection that already answers is left alone; with it the
  * order is chosen from scratch. Order: the current mode, WARP, the user's own SOCKS5 and proxy lists, Tor, Psiphon,
- * Lantern, direct. The automatic order never uses Mullvad or Windscribe: they need a logged-in app.
+ * Lantern, URnetwork, direct. The automatic order never uses Mullvad or Windscribe: they need a logged-in app.
  * One run at a time; a second call gets the result of the first.
  */
 export function fixConnection(
@@ -95,13 +97,14 @@ async function attempt(
   const usable = (id: Mode) => rows.find((row) => row.id === id)?.state === "ready"
   const options = await infinite.getOptions()
   const order = [
-    ...(fresh || current === "NONE" || !["WARP", "TOR", "PROXY", "SOCKS", "PSIPHON", "LANTERN"].includes(current) ? [] : [current]),
+    ...(fresh || current === "NONE" || !["WARP", "TOR", "PROXY", "SOCKS", "PSIPHON", "LANTERN", "URNETWORK"].includes(current) ? [] : [current]),
     "WARP",
     ...(options.socks ? ["SOCKS"] : []),
     ...(options.custom ? ["PROXY"] : []),
     "TOR",
     "PSIPHON",
     "LANTERN",
+    "URNETWORK",
     ...(keepRoute ? [] : ["NONE"]),
   ].filter((id, index, all): id is Mode => all.indexOf(id) === index && usable(id as Mode))
 

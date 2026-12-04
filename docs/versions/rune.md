@@ -27,13 +27,14 @@ The bar under the prompt is the whole network control. Every button reports what
 
 | Button | What it does |
 |---|---|
-| **Auto** | Tries WARP, Psiphon, Lantern, Tor and Proxy in that order and uses the first that connects; Direct when none does. While Auto is picked, a route that runs out of clean IPs hands over to the next one. The bar keeps showing **Auto**. |
+| **Auto** | Tries WARP, Psiphon, Lantern, URnetwork, Tor and Proxy in that order and uses the first that connects; Direct when none does. While Auto is picked, a route that runs out of clean IPs hands over to the next one. The bar keeps showing **Auto**. |
 | **WARP** | Built-in WARP tunnel: new registration, new exit IP, no driver and no admin rights. |
 | **Tor** | Starts the bundled Tor on the loopback SOCKS/HTTP ports and routes OpenCode through it. |
 | **Proxy** | Free HTTP proxy list, or your own `host:port` entries. Dead entries are skipped. |
 | **SOCKS5** | Your SOCKS5 servers, exposed to OpenCode through a local HTTP bridge. |
 | **Psiphon** | Starts the bundled Psiphon core; a rotation is a new core on another region. Requests wait at a local gate while it restarts. |
 | **Lantern** | Starts the bundled Lantern engine; a rotation is a fresh engine on another server. Requests wait at a local gate while it restarts. |
+| **URnetwork** | A hosted proxy that exits through a member's home connection; the free account is created on first use and a rotation replaces the proxy. Requests wait at a local gate while it changes. |
 | **Mullvad** / **Windscribe** | Rotates locations through the installed client. |
 | **None** | Direct connection; stops every tunnel the app started. |
 | **Fewer** | Collapses the mode row to one line. |
@@ -48,7 +49,7 @@ Clicking a different mode while one is connecting is safe: the newest click wins
 
 **Change IP** finishes by testing the new address on a temporary chat with the free model. An address that still answers "limit" is spent, so the next one is tried, up to **Attempts** (15 by default, 15 to 50 in Settings). Used IPs are remembered and are not handed back immediately.
 
-A mode picked by name is never swapped for another one behind your back. **Auto** is the only choice that moves between routes, in the order WARP, Psiphon, Lantern, Tor, Proxy.
+A mode picked by name is never swapped for another one behind your back. **Auto** is the only choice that moves between routes, in the order WARP, Psiphon, Lantern, URnetwork, Tor, Proxy.
 
 ## Settings
 

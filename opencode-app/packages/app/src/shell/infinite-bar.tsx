@@ -9,18 +9,19 @@ import { ConnectionDialog } from "@/shell/connection-dialog"
 import { AgentsMdDialog } from "@/shell/agents-md-dialog"
 import { fixConnection } from "@/shell/infinite-doctor"
 
-type Mode = "WARP" | "TOR" | "PROXY" | "SOCKS" | "MULLVAD" | "WINDSCRIBE" | "PSIPHON" | "LANTERN" | "NONE"
-// Auto is not a mode of its own: the engine tries WARP, Psiphon, Lantern, Tor and Proxy in that order,
+type Mode = "WARP" | "TOR" | "PROXY" | "SOCKS" | "MULLVAD" | "WINDSCRIBE" | "PSIPHON" | "LANTERN" | "URNETWORK" | "NONE"
+// Auto is not a mode of its own: the engine tries WARP, Psiphon, Lantern, URnetwork, Tor and Proxy in that order,
 // keeps the first that works, and the bar keeps showing Auto while that choice stands.
 type Choice = Mode | "AUTO"
 type Result = { ok: boolean; message: string; ip?: string }
 
 const modes: { id: Choice; label: string; title: string }[] = [
-  { id: "AUTO", label: "Auto", title: "Tries WARP, Psiphon, Lantern, Tor and Proxy in that order and uses the first that works. When a route runs out of clean IPs, moves to the next one." },
+  { id: "AUTO", label: "Auto", title: "Tries WARP, Psiphon, Lantern, URnetwork, Tor and Proxy in that order and uses the first that works. When a route runs out of clean IPs, moves to the next one." },
   { id: "WARP", label: "WARP", title: "Cloudflare WARP, built into OpenCode. Nothing to install." },
   { id: "TOR", label: "Tor", title: "Tor network. Changes exit node on rotation." },
   { id: "PSIPHON", label: "Psiphon", title: "Psiphon network. Changes exit country on rotation. Ships with the app." },
   { id: "LANTERN", label: "Lantern", title: "Lantern network. Changes server on rotation. Ships with the app." },
+  { id: "URNETWORK", label: "URnetwork", title: "URnetwork. Residential exit addresses. Free account created on first use." },
   { id: "PROXY", label: "Proxy", title: "Your proxy list, or the free list when it is empty." },
   { id: "SOCKS", label: "SOCKS5", title: "Your SOCKS5 servers, reached through a local bridge. Needs a list in Settings." },
   { id: "MULLVAD", label: "Mullvad", title: "Mullvad app: switches server. Needs Mullvad installed and logged in." },
@@ -46,6 +47,7 @@ const names: Record<string, string> = {
   WINDSCRIBE: "Windscribe",
   PSIPHON: "Psiphon",
   LANTERN: "Lantern",
+  URNETWORK: "URnetwork",
   NONE: "None",
 }
 const modeLabel = (mode: string) => names[mode] ?? mode

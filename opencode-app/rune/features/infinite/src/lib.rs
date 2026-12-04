@@ -23,7 +23,7 @@ use rune::{Color, El, Key, KeyEvent, TextEdit, Tx};
 pub const OVERLAY_ID: &str = "dialog.infinite";
 
 pub const MODES: &[(&str, &str, &str)] = &[
-    ("AUTO", "Auto", "Tries WARP, Psiphon, Lantern, Tor and Proxy in that order and uses the first that works. When a route runs out of clean IPs, moves to the next one."),
+    ("AUTO", "Auto", "Tries WARP, Psiphon, Lantern, URnetwork, Tor and Proxy in that order and uses the first that works. When a route runs out of clean IPs, moves to the next one."),
     ("WARP", "WARP", "Cloudflare WARP tunnel, built into OpenCode."),
     ("TOR", "Tor", "Tor network. Changes exit node on rotation."),
     ("PROXY", "Proxy", "Your proxy list, or the free list when empty."),
@@ -32,6 +32,7 @@ pub const MODES: &[(&str, &str, &str)] = &[
     ("WINDSCRIBE", "Windscribe", "Windscribe app server switcher."),
     ("PSIPHON", "Psiphon", "Psiphon network. Changes exit country on rotation."),
     ("LANTERN", "Lantern", "Lantern network. Changes server on rotation."),
+    ("URNETWORK", "URnetwork", "URnetwork. Residential exits. Free account created on first use."),
     ("NONE", "None", "Direct connection, no proxy."),
 ];
 
@@ -46,6 +47,7 @@ pub fn mode_label(mode: &str) -> &str {
         "WINDSCRIBE" => "Windscribe",
         "PSIPHON" => "Psiphon",
         "LANTERN" => "Lantern",
+        "URNETWORK" => "URnetwork",
         "NONE" => "None",
         other => other,
     }

@@ -8,6 +8,7 @@ pub mod pinned;
 mod probe;
 mod psiphon;
 mod tor_proxy;
+mod urnetwork;
 mod warp;
 
 pub(crate) use warp::kill_lingering;
@@ -27,6 +28,7 @@ use probe::{
 };
 use lantern::{rotate_lantern, start_lantern, stop_lantern};
 use psiphon::{rotate_psiphon, start_psiphon, stop_psiphon};
+use urnetwork::{rotate_urnetwork, start_urnetwork, stop_urnetwork};
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::net::TcpStream;
@@ -61,7 +63,7 @@ const LIMIT_ERROR: &str = "provider.free-limit";
 const LIMIT_FRESH_MS: f64 = 60_000.0;
 const RENDERER_QUIET_MS: f64 = 5_000.0;
 const AUTO_RESUME_TEXT: &str = "The free usage limit was hit. The IP has been changed and the limit is gone. Continue the previous request from where it stopped, without repeating completed work.";
-const MODES: [&str; 8] = [
+const MODES: [&str; 9] = [
     "WARP",
     "TOR",
     "PROXY",
@@ -70,6 +72,7 @@ const MODES: [&str; 8] = [
     "WINDSCRIBE",
     "PSIPHON",
     "LANTERN",
+    "URNETWORK",
 ];
 const LISTS: [&str; 3] = [
     "https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=protocolipport&format=text",
@@ -94,7 +97,10 @@ pub(self) struct Saved {
     burned_at: f64,
     chain: String,
     warp_engine: String,
+    /// The hosted proxy the URnetwork mode is using, with its token in the userinfo, and the client
     /// id the API knows it by. Kept between runs so coming back needs no API call.
+    urn_proxy: String,
+    urn_client: String,
     /// The person picked Auto: the route is the first of `AUTO_ORDER` that works, and a spent route may
     /// move on to the next one. Off after any explicit mode pick.
     auto_route: bool,
@@ -284,6 +290,8 @@ pub(self) fn load_saved() -> Saved {
                 Some("builtin") => "builtin".into(),
                 _ => "auto".into(),
             },
+            urn_proxy: raw["urnProxy"].as_str().unwrap_or("").to_string(),
+            urn_client: raw["urnClient"].as_str().unwrap_or("").to_string(),
         },
         None => Saved {
             mode: "NONE".into(),
@@ -327,6 +335,8 @@ pub(self) fn save_saved(s: &Saved) {
         "chain": s.chain,
         "warpEngine": s.warp_engine,
         "autoRoute": s.auto_route,
+        "urnProxy": s.urn_proxy,
+        "urnClient": s.urn_client,
     });
     // Written beside the file and renamed over it, so a reader never sees it half-written.
     // Windows refuses the rename while another process reads the file; then it is written in place.
@@ -525,6 +535,7 @@ pub(self) fn upstream_url() -> Option<String> {
         "SOCKS" => Some(format!("http://127.0.0.1:{SOCKS_HTTP}")),
         "PSIPHON" => Some(format!("http://127.0.0.1:{PSIPHON_HTTP}")),
         "LANTERN" => Some(format!("http://127.0.0.1:{LANTERN_HTTP}")),
+        "URNETWORK" => Some(s.urn_proxy).filter(|u| !u.is_empty()),
         _ => None,
     }
 }
@@ -720,7 +731,7 @@ pub fn proxy_env() -> Result<Value, String> {
     let mode = load_saved().mode;
     // Psiphon and Lantern restart their engine on every rotation; the gate holds requests through
     // that gap, as it does for WARP.
-    let gated = matches!(mode.as_str(), "WARP" | "PROXY" | "PSIPHON" | "LANTERN");
+    let gated = matches!(mode.as_str(), "WARP" | "PROXY" | "PSIPHON" | "LANTERN" | "URNETWORK");
     if gated {
         spawn_proxy_gate(GATE_PORT);
     }
@@ -909,6 +920,23 @@ pub async fn prepare_mode() -> Result<Value, String> {
         });
         return Ok(js::undefined());
     }
+    if mode == "URNETWORK" {
+        let _ = auto_status("starting URnetwork…".into(), None, None);
+        tokio::spawn(async {
+            let res = remember_result(start_urnetwork().await);
+            let ok = res["ok"].as_bool() == Some(true);
+            let msg = if ok {
+                "URnetwork active".to_string()
+            } else {
+                res["message"]
+                    .as_str()
+                    .unwrap_or("URnetwork failed")
+                    .to_string()
+            };
+            let _ = auto_status(msg, Some(true), None);
+        });
+        return Ok(js::undefined());
+    }
     if mode == "PROXY" {
         tokio::spawn(refill_pool());
     }
@@ -985,6 +1013,7 @@ pub async fn rotate(m: String) -> Result<Value, String> {
         "MULLVAD" | "WINDSCRIBE" => rotate_vpn(&m).await,
         "PSIPHON" => Ok(rotate_psiphon().await),
         "LANTERN" => Ok(rotate_lantern().await),
+        "URNETWORK" => Ok(rotate_urnetwork().await),
         _ => Ok(serde_json::json!({ "ok": true, "message": "No proxy (NONE)." })),
     }
 }
@@ -1029,6 +1058,7 @@ pub async fn apply_mode(next: String) -> Result<Value, String> {
             let filter = load_saved().country;
             remember_result(start_lantern(&filter).await)
         }
+        "URNETWORK" => remember_result(start_urnetwork().await),
         "NONE" => {
             disconnect_tunnels().await;
             serde_json::json!({ "ok": true, "message": "No proxy (NONE)." })
@@ -1119,6 +1149,11 @@ fn local_listening(port: u16) -> bool {
 }
 
 async fn mode_live(mode: &str) -> bool {
+    // URnetwork's route lives in the settings as a remote proxy URL, so there is no local port to
+    // probe. A stored proxy is the honest answer; `apply_mode` re-checks it before reusing it.
+    if mode == "URNETWORK" {
+        return !load_saved().urn_proxy.is_empty();
+    }
     match mode_port(mode) {
         Some(port) => tokio::task::spawn_blocking(move || local_listening(port))
             .await
@@ -1248,6 +1283,8 @@ pub async fn leave_mode(previous: String, next: String) -> Result<Value, String>
         stop_psiphon().await;
     } else if previous == "LANTERN" {
         stop_lantern().await;
+    } else if previous == "URNETWORK" {
+        stop_urnetwork().await;
     }
     Ok(js::undefined())
 }
@@ -1285,6 +1322,9 @@ pub async fn check_ip() -> Result<Value, String> {
     }
     if mode == "LANTERN" && !local_listening(LANTERN_HTTP) {
         let _ = start_lantern(&load_saved().country).await;
+    }
+    if mode == "URNETWORK" && load_saved().urn_proxy.is_empty() {
+        let _ = start_urnetwork().await;
     }
     if mode == "SOCKS" {
         spawn_socks_bridge(SOCKS_HTTP, false);
@@ -1509,7 +1549,7 @@ pub(crate) async fn rotate_until_answer(max_tries: i64) -> Result<Value, String>
 }
 
 /// Auto tries these in order; the first one that connects is the route.
-pub const AUTO_ORDER: [&str; 5] = ["WARP", "PSIPHON", "LANTERN", "TOR", "PROXY"];
+pub const AUTO_ORDER: [&str; 6] = ["WARP", "PSIPHON", "LANTERN", "URNETWORK", "TOR", "PROXY"];
 
 /// Remembers whether the person picked Auto. Every explicit mode pick turns it off.
 pub fn set_auto_route(on: bool) -> Result<Value, String> {
