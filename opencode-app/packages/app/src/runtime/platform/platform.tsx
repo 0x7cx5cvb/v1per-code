@@ -174,8 +174,8 @@ type PlatformBase = {
 
   /** OpenCode Infinite: proxy mode and limit reset controls (desktop only) */
   infinite?: {
-    getMode(): Promise<"WARP" | "TOR" | "PROXY" | "SOCKS" | "ROUTE64" | "MULLVAD" | "WINDSCRIBE" | "NONE">
-    setMode(mode: "WARP" | "TOR" | "PROXY" | "SOCKS" | "ROUTE64" | "MULLVAD" | "WINDSCRIBE" | "NONE"): Promise<{ ok: boolean; message: string; ip?: string }>
+    getMode(): Promise<"WARP" | "TOR" | "PROXY" | "SOCKS" | "MULLVAD" | "WINDSCRIBE" | "NONE">
+    setMode(mode: "WARP" | "TOR" | "PROXY" | "SOCKS" | "MULLVAD" | "WINDSCRIBE" | "NONE"): Promise<{ ok: boolean; message: string; ip?: string }>
     resetLimit(): Promise<{ ok: boolean; message: string; ip?: string }>
     /** Rotates the route in use and reports the new address. Optional so older desktop builds still type-check. */
     newIp?(): Promise<{ ok: boolean; message: string; ip?: string }>
@@ -200,10 +200,6 @@ type PlatformBase = {
     /** Opens Windows voice typing (Win+H), which types into the focused field */
     dictate(): Promise<{ ok: boolean; message: string }>
     clearBurned(): Promise<{ ok: boolean; message: string }>
-    route64Import(text: string): Promise<{ ok: boolean; message: string; endpoint?: string }>
-    route64Status(): Promise<{ imported: boolean; endpoint?: string; up: boolean }>
-    route64Up(): Promise<{ ok: boolean; message: string }>
-    route64Remove(): Promise<{ ok: boolean; message: string }>
     toolPlan(tool: "WARP" | "WIREGUARD"): Promise<{ installed: boolean; url?: string; publisher?: string }>
     toolInstall(tool: "WARP" | "WIREGUARD", confirmed: boolean): Promise<{ ok: boolean; message: string }>
     getTokenStats?(): Promise<{

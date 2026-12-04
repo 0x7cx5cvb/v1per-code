@@ -34,7 +34,6 @@ import {
 import { voiceTyping } from "../infinite/dictate"
 import { install, plan } from "../infinite/install"
 import { wireResult } from "../infinite/ipc-result"
-import { bringUpRoute64, importRoute64, removeRoute64, route64Status } from "../infinite/route64"
 import { deepaiLogin, providerStatus, saveProviders } from "../infinite/providers"
 import { BackgroundService, customChannelFile, registrationFile } from "../service/background-service"
 import { DesktopCli } from "../service/desktop-cli"
@@ -102,7 +101,7 @@ export const infiniteHandlers = InfiniteRpcs.toLayer(
           const previous = getMode()
           yield* stopService
           yield* Effect.tryPromise(() => setMode(mode))
-          // Leaving Route64 takes its tunnel down; leaving Mullvad or Windscribe disconnects that client.
+          // Leaving Mullvad or Windscribe disconnects that client.
           yield* Effect.tryPromise(() => leaveMode(previous, mode))
           return yield* withService(() => applyMode(mode))
         }),
@@ -306,10 +305,6 @@ export const infiniteHandlers = InfiniteRpcs.toLayer(
         ),
       InfiniteToolPlan: ({ tool }) => Effect.promise(() => plan(tool)),
       InfiniteToolInstall: ({ tool, confirmed }) => Effect.promise(() => install(tool, confirmed)).pipe(Effect.map(wireResult)),
-      InfiniteRoute64Import: ({ text }) => Effect.promise(() => importRoute64(text)),
-      InfiniteRoute64Status: () => Effect.promise(route64Status),
-      InfiniteRoute64Up: () => Effect.promise(bringUpRoute64).pipe(Effect.map(wireResult)),
-      InfiniteRoute64Remove: () => Effect.promise(removeRoute64).pipe(Effect.map(wireResult)),
     })
   }),
 )

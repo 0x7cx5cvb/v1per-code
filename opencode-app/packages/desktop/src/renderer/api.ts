@@ -125,10 +125,6 @@ export const api: ElectronAPI = {
   infiniteAgentsMdSelectPreset: (id: string) => invoke("InfiniteAgentsMdSelectPreset", { id }).then(mutable),
   infiniteDictate: () => invoke("InfiniteDictate").then(mutable),
   infiniteClearBurned: () => invoke("InfiniteClearBurned").then(mutable),
-  infiniteRoute64Import: (text: string) => invoke("InfiniteRoute64Import", { text }).then(mutable),
-  infiniteRoute64Status: () => invoke("InfiniteRoute64Status").then(mutable),
-  infiniteRoute64Up: () => invoke("InfiniteRoute64Up").then(mutable),
-  infiniteRoute64Remove: () => invoke("InfiniteRoute64Remove").then(mutable),
   infiniteToolPlan: (tool) => invoke("InfiniteToolPlan", { tool }).then(mutable),
   infiniteToolInstall: (tool, confirmed) => invoke("InfiniteToolInstall", { tool, confirmed }).then(mutable),
 }

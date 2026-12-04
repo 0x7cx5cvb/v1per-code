@@ -107,8 +107,8 @@ export type ElectronAPI = {
   setKeepServiceRunning(enabled: boolean): Promise<void>
   recordFatalRendererError(error: FatalRendererError): Promise<void>
   setNativeTranslations(bundle: DesktopNativeBundle): Promise<void>
-  infiniteGetMode(): Promise<"WARP" | "TOR" | "PROXY" | "SOCKS" | "ROUTE64" | "MULLVAD" | "WINDSCRIBE" | "NONE">
-  infiniteSetMode(mode: "WARP" | "TOR" | "PROXY" | "SOCKS" | "ROUTE64" | "MULLVAD" | "WINDSCRIBE" | "NONE"): Promise<{ ok: boolean; message: string; ip?: string }>
+  infiniteGetMode(): Promise<"WARP" | "TOR" | "PROXY" | "SOCKS" | "MULLVAD" | "WINDSCRIBE" | "NONE">
+  infiniteSetMode(mode: "WARP" | "TOR" | "PROXY" | "SOCKS" | "MULLVAD" | "WINDSCRIBE" | "NONE"): Promise<{ ok: boolean; message: string; ip?: string }>
   infiniteResetLimit(): Promise<{ ok: boolean; message: string; ip?: string }>
   infiniteNewIp(): Promise<{ ok: boolean; message: string; ip?: string }>
   infiniteStop(): Promise<{ ok: boolean; message: string; ip?: string }>
@@ -136,10 +136,6 @@ export type ElectronAPI = {
   infiniteAgentsMdSelectPreset(id: string): Promise<InfiniteAgentsMd>
   infiniteDictate(): Promise<{ ok: boolean; message: string; ip?: string }>
   infiniteClearBurned(): Promise<{ ok: boolean; message: string }>
-  infiniteRoute64Import(text: string): Promise<{ ok: boolean; message: string; endpoint?: string }>
-  infiniteRoute64Status(): Promise<{ imported: boolean; endpoint?: string; up: boolean }>
-  infiniteRoute64Up(): Promise<{ ok: boolean; message: string }>
-  infiniteRoute64Remove(): Promise<{ ok: boolean; message: string }>
   infiniteToolPlan(tool: "WARP" | "WIREGUARD"): Promise<{ installed: boolean; url?: string; publisher?: string }>
   infiniteToolInstall(tool: "WARP" | "WIREGUARD", confirmed: boolean): Promise<{ ok: boolean; message: string }>
 }

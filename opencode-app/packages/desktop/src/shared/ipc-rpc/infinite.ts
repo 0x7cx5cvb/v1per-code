@@ -1,7 +1,7 @@
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
 
-const Mode = Schema.Literals(["WARP", "TOR", "PROXY", "SOCKS", "ROUTE64", "MULLVAD", "WINDSCRIBE", "NONE"])
+const Mode = Schema.Literals(["WARP", "TOR", "PROXY", "SOCKS", "MULLVAD", "WINDSCRIBE", "NONE"])
 
 const Result = Schema.Struct({
   ok: Schema.Boolean,
@@ -67,20 +67,7 @@ export const InfiniteGetOptions = Rpc.make("InfiniteGetOptions", { success: Opti
 
 export const InfiniteSetOptions = Rpc.make("InfiniteSetOptions", { payload: Options, success: Options })
 
-const Route64Result = Schema.Struct({ ok: Schema.Boolean, message: Schema.String })
-
-export const InfiniteRoute64Import = Rpc.make("InfiniteRoute64Import", {
-  payload: { text: Schema.String },
-  success: Schema.Struct({ ok: Schema.Boolean, message: Schema.String, endpoint: Schema.optionalKey(Schema.String) }),
-})
-
-export const InfiniteRoute64Status = Rpc.make("InfiniteRoute64Status", {
-  success: Schema.Struct({ imported: Schema.Boolean, endpoint: Schema.optionalKey(Schema.String), up: Schema.Boolean }),
-})
-
-export const InfiniteRoute64Up = Rpc.make("InfiniteRoute64Up", { success: Route64Result })
-
-export const InfiniteRoute64Remove = Rpc.make("InfiniteRoute64Remove", { success: Route64Result })
+const ActionResult = Schema.Struct({ ok: Schema.Boolean, message: Schema.String })
 
 const Tool = Schema.Literals(["WARP", "WIREGUARD"])
 
@@ -95,7 +82,7 @@ export const InfiniteToolPlan = Rpc.make("InfiniteToolPlan", {
 
 export const InfiniteToolInstall = Rpc.make("InfiniteToolInstall", {
   payload: { tool: Tool, confirmed: Schema.Boolean },
-  success: Route64Result,
+  success: ActionResult,
 })
 
 export const InfiniteDictate = Rpc.make("InfiniteDictate", { success: Result })
@@ -179,10 +166,6 @@ export const InfiniteRpcs = RpcGroup.make(
   InfiniteGetTokenStats,
   InfiniteToolPlan,
   InfiniteToolInstall,
-  InfiniteRoute64Import,
-  InfiniteRoute64Status,
-  InfiniteRoute64Up,
-  InfiniteRoute64Remove,
   InfiniteClearBurned,
   InfiniteGetOptions,
   InfiniteSetOptions,

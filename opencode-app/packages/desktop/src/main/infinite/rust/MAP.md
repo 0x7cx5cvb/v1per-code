@@ -16,5 +16,4 @@ Decisions: [DECISIONS.md](DECISIONS.md) | Terms: [GLOSSARY.md](GLOSSARY.md) | Pl
 | 0 | `warp-direct.ts` | `rust/warp-direct-rs` | built & tested | Built `warp_direct_rs.node`, fmt/clippy/test pass (`waitReady` kept in TS) |
 | 0 | `deepai-machine.ts` | `packages/core/src/plugin/provider/rust/deepai-machine-rs` | built & tested | Built `deepai_machine_rs.node`, 1/2 match (`rotate()` returns non-deterministic UUID v4) |
 | 0 | `ipc-result.ts` | — | kept in TS | Generic JS object helper (`bridgeable: 0`) |
-| 1 | `route64.ts` | `rust/route64-rs` | done | Gate PASSED — 227/227 cases |
 | 2 | `infinite.ts` | `rust/infinite-rs` | built & diffed | Built `infinite_rs.node`, fmt/clippy/test/size/api pass, 52/54 cases match (`lock()` returns numeric epoch vs JS closure) |

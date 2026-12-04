@@ -19,7 +19,6 @@ function computer(input: {
     getMode: async () => input.mode ?? "NONE",
     checkIp: async () => (input.direct ? { ok: true, ip: "1.1.1.1", message: "" } : { ok: false, message: "down" }),
     getOptions: async () => ({ socks: input.socks ?? "", custom: input.custom ?? "", warpEngine: input.engine ?? "auto" }),
-    route64Status: async () => ({ imported: false, up: false }),
     toolPlan: async () => ({ installed: input.warp === true }),
     setMode: async (mode: string) => {
       tried.push(mode)

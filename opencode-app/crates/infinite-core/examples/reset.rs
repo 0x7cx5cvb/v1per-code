@@ -50,7 +50,7 @@ fn main() {
         let auth = data.join("auth.json");
         let marker = "{\"probe\":\"reset\"}";
 
-        for mode in ["TOR", "WARP", "PROXY", "ROUTE64"] {
+        for mode in ["TOR", "WARP", "PROXY"] {
             std::fs::write(&auth, marker).expect("seed auth.json");
             let switched = infinite_core::engine::switch_mode(mode.into())
                 .await

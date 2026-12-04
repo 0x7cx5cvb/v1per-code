@@ -266,7 +266,6 @@ pub enum WorkerMsg {
         message: String,
         ip: String,
         provider_status: Value,
-        route64_status: Value,
         routes: Vec<RouteDiagnostic>,
         token_stats: infinite_core::watch::TokenStats,
         look: LookSettings,
@@ -303,7 +302,6 @@ pub enum WorkerMsg {
     },
     StatusRefreshed {
         provider_status: Value,
-        route64_status: Value,
         routes: Vec<RouteDiagnostic>,
         burned: usize,
         message: Option<String>,
@@ -341,15 +339,9 @@ fn send_wake(tx: &mpsc::Sender<WorkerMsg>, waker: &Option<Waker>, msg: WorkerMsg
     wake(waker);
 }
 
-async fn collect_diagnostics(opts: &Value, route64_status: &Value) -> Vec<RouteDiagnostic> {
+async fn collect_diagnostics(opts: &Value) -> Vec<RouteDiagnostic> {
     let custom = opts["custom"].as_str().unwrap_or("").trim();
     let socks = opts["socks"].as_str().unwrap_or("").trim();
-    let r64_imported = route64_status["imported"].as_bool() == Some(true);
-    let wg_ok = infinite_core::install::installed("WIREGUARD".into())
-        .await
-        .ok()
-        .and_then(|v| v["installed"].as_bool())
-        .unwrap_or(false);
     let mullvad_ok = infinite_core::vpn_clients::installed("MULLVAD".into())
         .await
         .ok()
@@ -396,19 +388,6 @@ async fn collect_diagnostics(opts: &Value, route64_status: &Value) -> Vec<RouteD
                 "SOCKS5 list configured.".into()
             },
             ready: !socks.is_empty(),
-            advanced: true,
-        },
-        RouteDiagnostic {
-            id: "ROUTE64".into(),
-            label: "Route64".into(),
-            detail: if !wg_ok {
-                "WireGuard is not installed on this computer.".into()
-            } else if !r64_imported {
-                "Needs your .conf imported in Settings -> Advanced.".into()
-            } else {
-                "Route64 WireGuard .conf ready.".into()
-            },
-            ready: wg_ok && r64_imported,
             advanced: true,
         },
         RouteDiagnostic {
@@ -499,8 +478,7 @@ pub fn spawn_boot(
             .unwrap_or_else(|| if ok { "Ready".into() } else { "Not connected".into() });
 
         let provider_status = infinite_core::providers::provider_status().await.unwrap_or(Value::Null);
-        let route64_status = infinite_core::route64::route64_status().await.unwrap_or(Value::Null);
-        let routes = collect_diagnostics(&opts, &route64_status).await;
+        let routes = collect_diagnostics(&opts).await;
         let token_stats = infinite_core::watch::get_token_stats();
         let look = load_look();
         let history = load_history();
@@ -525,7 +503,6 @@ pub fn spawn_boot(
                 message,
                 ip,
                 provider_status,
-                route64_status,
                 routes,
                 token_stats,
                 look,
@@ -928,8 +905,7 @@ pub fn spawn_clear_burned(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>) {
         let res = infinite_core::engine::clear_burned().await;
         let opts = infinite_core::engine::get_options().unwrap_or(Value::Null);
         let provider_status = infinite_core::providers::provider_status().await.unwrap_or(Value::Null);
-        let route64_status = infinite_core::route64::route64_status().await.unwrap_or(Value::Null);
-        let routes = collect_diagnostics(&opts, &route64_status).await;
+        let routes = collect_diagnostics(&opts).await;
         let burned = opts["burned"].as_u64().unwrap_or(0) as usize;
         let (ok, message) = match res {
             Ok(v) => (true, v["message"].as_str().map(ToOwned::to_owned)),
@@ -940,7 +916,6 @@ pub fn spawn_clear_burned(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>) {
             &waker,
             WorkerMsg::StatusRefreshed {
                 provider_status,
-                route64_status,
                 routes,
                 burned,
                 message,
@@ -955,8 +930,7 @@ pub fn spawn_ensure_providers(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>)
         let res = infinite_core::providers::ensure_providers().await;
         let opts = infinite_core::engine::get_options().unwrap_or(Value::Null);
         let provider_status = infinite_core::providers::provider_status().await.unwrap_or(Value::Null);
-        let route64_status = infinite_core::route64::route64_status().await.unwrap_or(Value::Null);
-        let routes = collect_diagnostics(&opts, &route64_status).await;
+        let routes = collect_diagnostics(&opts).await;
         let burned = opts["burned"].as_u64().unwrap_or(0) as usize;
         let (ok, msg) = match res {
             Ok(v) => (
@@ -976,7 +950,6 @@ pub fn spawn_ensure_providers(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>)
             &waker,
             WorkerMsg::StatusRefreshed {
                 provider_status,
-                route64_status,
                 routes,
                 burned,
                 message: msg,
@@ -990,62 +963,17 @@ pub fn spawn_refresh_status(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>) {
     infinite_core::watch::runtime().spawn(async move {
         let opts = infinite_core::engine::get_options().unwrap_or(Value::Null);
         let provider_status = infinite_core::providers::provider_status().await.unwrap_or(Value::Null);
-        let route64_status = infinite_core::route64::route64_status().await.unwrap_or(Value::Null);
-        let routes = collect_diagnostics(&opts, &route64_status).await;
+        let routes = collect_diagnostics(&opts).await;
         let burned = opts["burned"].as_u64().unwrap_or(0) as usize;
         send_wake(
             &tx,
             &waker,
             WorkerMsg::StatusRefreshed {
                 provider_status,
-                route64_status,
                 routes,
                 burned,
                 message: None,
                 ok: true,
-            },
-        );
-    });
-}
-
-pub enum Route64Action {
-    ImportAndUp(String),
-    Down,
-    Remove,
-}
-
-pub fn spawn_route64(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>, action: Route64Action) {
-    infinite_core::watch::runtime().spawn(async move {
-        let res = match action {
-            Route64Action::ImportAndUp(conf) => match infinite_core::route64::import_route64(conf).await {
-                Ok(_) => infinite_core::route64::bring_up_route64().await,
-                Err(e) => Err(e),
-            },
-            Route64Action::Down => infinite_core::route64::bring_down_route64().await,
-            Route64Action::Remove => infinite_core::route64::remove_route64().await,
-        };
-        let opts = infinite_core::engine::get_options().unwrap_or(Value::Null);
-        let provider_status = infinite_core::providers::provider_status().await.unwrap_or(Value::Null);
-        let route64_status = infinite_core::route64::route64_status().await.unwrap_or(Value::Null);
-        let routes = collect_diagnostics(&opts, &route64_status).await;
-        let burned = opts["burned"].as_u64().unwrap_or(0) as usize;
-        let (ok, message) = match res {
-            Ok(v) => (
-                v["ok"].as_bool().unwrap_or(true),
-                v["message"].as_str().map(ToOwned::to_owned),
-            ),
-            Err(e) => (false, Some(e)),
-        };
-        send_wake(
-            &tx,
-            &waker,
-            WorkerMsg::StatusRefreshed {
-                provider_status,
-                route64_status,
-                routes,
-                burned,
-                message,
-                ok,
             },
         );
     });

@@ -8,7 +8,6 @@ members = [
     "packages/desktop/src/main/infinite/rust/infinite-rs",
     "packages/desktop/src/main/infinite/rust/install-rs",
     "packages/desktop/src/main/infinite/rust/providers-rs",
-    "packages/desktop/src/main/infinite/rust/route64-rs",
     "packages/desktop/src/main/infinite/rust/tokens-rs",
     "packages/desktop/src/main/infinite/rust/vpn-clients-rs",
     "packages/desktop/src/main/infinite/rust/warp-direct-rs",

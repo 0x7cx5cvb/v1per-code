@@ -10,7 +10,6 @@
 | `infinite.ts` | `rust/infinite-rs` | `getOptions`, `burnedExpired`, `clearBurned`, `parseSocks`, `fetchList`, `setOptions`, `getMode`, `setMode`, `proxyEnv`, `serviceEnv`, `archiveAuth`, `restoreSession`, `prepareMode`, `rotate`, `applyMode`, `leaveMode`, `checkIp`, `lock`, `forceUnlock`, `lockHolder`, `rotateOnly`, `probeIp`, `cleanupProbeSessions`, `huntIp`, `autoStatus`, `limitRetry`, `limitSession`, `sessionModel`, `findTrailingBarrenResumeId`, `resumeSession`, `decide` | `proxyGate`, `cleanTrailingRetries`, `startWatch` | 54 | 52/54 | unchanged |
 | `install.ts` | `rust/install-rs` | `installed`, `plan`, `install` | - | 671 | 671/671 | unchanged |
 | `providers.ts` | `rust/providers-rs` | `ensureProviders`, `providerStatus` | `deepaiLogin`, `saveProviders` | 2 | 2/2 | unchanged |
-| `route64.ts` | `rust/route64-rs` | `importRoute64`, `route64Status`, `bringUpRoute64`, `bringDownRoute64`, `removeRoute64` | - | 227 | 227/227 | unchanged |
 | `vpn-clients.ts` | `rust/vpn-clients-rs` | `clientName`, `installed`, `pickLocation`, `connectClient`, `disconnectClient` | `setRunner` | 1077 | 1077/1077 | unchanged |
 | `warp-direct.ts` | `rust/warp-direct-rs` | `tunnelPath`, `available`, `portOf`, `register`, `config`, `forget`, `profile`, `stop`, `start`, `rotate` | `waitReady` | 0 | not run | unchanged |
 | `wireguard-conf.ts` | `rust/wireguard-conf-rs` | `parseWireGuardConf` | - | 229 | 229/229 | unchanged |

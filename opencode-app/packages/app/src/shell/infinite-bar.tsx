@@ -9,7 +9,7 @@ import { ConnectionDialog } from "@/shell/connection-dialog"
 import { AgentsMdDialog } from "@/shell/agents-md-dialog"
 import { fixConnection } from "@/shell/infinite-doctor"
 
-type Mode = "WARP" | "TOR" | "PROXY" | "SOCKS" | "ROUTE64" | "MULLVAD" | "WINDSCRIBE" | "NONE"
+type Mode = "WARP" | "TOR" | "PROXY" | "SOCKS" | "MULLVAD" | "WINDSCRIBE" | "NONE"
 // Auto is not a mode of its own: it picks WARP when it works, otherwise None, and the bar then shows that mode.
 type Choice = Mode | "AUTO"
 type Result = { ok: boolean; message: string; ip?: string }
@@ -20,7 +20,6 @@ const modes: { id: Choice; label: string; title: string }[] = [
   { id: "TOR", label: "Tor", title: "Tor network. Changes exit node on rotation." },
   { id: "PROXY", label: "Proxy", title: "Your proxy list, or the free list when it is empty." },
   { id: "SOCKS", label: "SOCKS5", title: "Your SOCKS5 servers, reached through a local bridge. Needs a list in Settings." },
-  { id: "ROUTE64", label: "Route64", title: "route64 WireGuard tunnel. Needs your .conf and administrator permission." },
   { id: "MULLVAD", label: "Mullvad", title: "Mullvad app: switches server. Needs Mullvad installed and logged in." },
   { id: "WINDSCRIBE", label: "Windscribe", title: "Windscribe app: switches server. Needs Windscribe installed and logged in." },
   { id: "NONE", label: "None", title: "Direct connection, no proxy." },
@@ -40,7 +39,6 @@ const names: Record<string, string> = {
   TOR: "Tor",
   PROXY: "Proxy",
   SOCKS: "SOCKS5",
-  ROUTE64: "Route64",
   MULLVAD: "Mullvad",
   WINDSCRIBE: "Windscribe",
   NONE: "None",
@@ -170,24 +168,6 @@ export function InfiniteBar() {
       return applied
     })
 
-  // WARP never asks to install: the tunnel ships inside the app and the Cloudflare app is only used when it is already
-  // there. WireGuard is the one tool Route64 may need, so it keeps its confirmation.
-  const ensureInstalled = async (tool: "WIREGUARD", name: string): Promise<boolean> => {
-    const plan = await infinite!.toolPlan(tool)
-    if (plan.installed) return true
-    const yes = window.confirm(
-      `${name} is not installed.\n\nInstall it now from ${plan.url} (signed by ${plan.publisher})? Windows will ask for administrator permission.`,
-    )
-    if (!yes) {
-      setResult({ ok: false, message: `Cancelled: ${name} was not installed.` })
-      return false
-    }
-    setResult({ ok: true, message: `Installing ${name}…` })
-    const installed = await infinite!.toolInstall(tool, true)
-    setResult(installed)
-    return installed.ok
-  }
-
   // Auto: WARP when it connects, otherwise a direct connection. WARP is built in, so there is nothing to install and
   // a missing Cloudflare app simply means the bundled tunnel is used.
   const autoConnect = async () => {
@@ -218,12 +198,6 @@ export function InfiniteBar() {
     if (busy()) return
     try {
       if (item.id === "AUTO") return await autoConnect()
-      if (item.id === "ROUTE64") {
-        if (!(await ensureInstalled("WIREGUARD", "WireGuard"))) return
-        // Without a config the tunnel cannot start; say so here instead of failing inside the service.
-        if (!(await infinite!.route64Status()).imported)
-          return setResult({ ok: false, message: "No route64 config yet: import the .conf in Settings, Advanced." })
-      }
       setSelected(item.id)
       await apply(item.id as Mode, item.label)
     } catch (error) {
