@@ -142,7 +142,7 @@ The `sha512` value inside `latest.yml` is updater metadata, not the public check
 
 ## Troubleshooting
 
-**The limit notice stays red and the IP does not change.** Open **Status › Fix connection**. It tests the available routes in order; if every one fails, the notice names the failure.
+**The limit notice stays red and the IP does not change.** Open **Status › Fix connection**. It runs Auto (WARP, Psiphon, Tor, Proxy, then Direct) and says which route it found. The repair that runs by itself every few minutes only reconnects the route in use: it never swaps a mode you picked by name.
 
 **Auto-rotate runs but the chat hits the limit again.** That IP was already spent. Infinite remembers used IPs and does not hand the same one back immediately. If the account itself is limited, another IP cannot help.
 
