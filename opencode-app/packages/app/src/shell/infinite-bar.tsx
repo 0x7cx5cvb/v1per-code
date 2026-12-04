@@ -9,7 +9,7 @@ import { ConnectionDialog } from "@/shell/connection-dialog"
 import { AgentsMdDialog } from "@/shell/agents-md-dialog"
 import { fixConnection } from "@/shell/infinite-doctor"
 
-type Mode = "WARP" | "TOR" | "PROXY" | "SOCKS" | "MULLVAD" | "WINDSCRIBE" | "NONE"
+type Mode = "WARP" | "TOR" | "PROXY" | "SOCKS" | "MULLVAD" | "WINDSCRIBE" | "PSIPHON" | "NONE"
 // Auto is not a mode of its own: it picks WARP when it works, otherwise None, and the bar then shows that mode.
 type Choice = Mode | "AUTO"
 type Result = { ok: boolean; message: string; ip?: string }
@@ -18,6 +18,7 @@ const modes: { id: Choice; label: string; title: string }[] = [
   { id: "AUTO", label: "Auto", title: "WARP when it works, otherwise a direct connection. Installs nothing." },
   { id: "WARP", label: "WARP", title: "Cloudflare WARP, built into OpenCode. Nothing to install." },
   { id: "TOR", label: "Tor", title: "Tor network. Changes exit node on rotation." },
+  { id: "PSIPHON", label: "Psiphon", title: "Psiphon network. Changes exit country on rotation. Ships with the app." },
   { id: "PROXY", label: "Proxy", title: "Your proxy list, or the free list when it is empty." },
   { id: "SOCKS", label: "SOCKS5", title: "Your SOCKS5 servers, reached through a local bridge. Needs a list in Settings." },
   { id: "MULLVAD", label: "Mullvad", title: "Mullvad app: switches server. Needs Mullvad installed and logged in." },
@@ -41,6 +42,7 @@ const names: Record<string, string> = {
   SOCKS: "SOCKS5",
   MULLVAD: "Mullvad",
   WINDSCRIBE: "Windscribe",
+  PSIPHON: "Psiphon",
   NONE: "None",
 }
 const modeLabel = (mode: string) => names[mode] ?? mode

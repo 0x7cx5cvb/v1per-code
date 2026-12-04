@@ -792,7 +792,7 @@ fn status_body<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
         .child(routes_col);
     if !st.show_all_modes {
         out = out.child(
-            text("More options (your own proxies, SOCKS5, Mullvad, Windscribe) show with Settings, Advanced mode.")
+            text("More options (your own proxies, SOCKS5, Psiphon, Mullvad, Windscribe) show with Settings, Advanced mode.")
                 .font(SMALL)
                 .color(p.faint)
                 .w_full()
@@ -984,7 +984,7 @@ fn basic_settings_body<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
                 p,
                 "inf-t-all",
                 "Show every connection",
-                "Adds WARP, Tor, Proxy, SOCKS5, Mullvad and Windscribe, plus the Advanced tab.",
+                "Adds WARP, Tor, Proxy, SOCKS5, Psiphon, Mullvad and Windscribe, plus the Advanced tab.",
                 st.show_all_modes,
                 |s, tx| {
                     tx.instant();
