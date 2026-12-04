@@ -34,11 +34,10 @@ bun script/build-rune.ts --profile release-thin --out dist/rune
 
 That builds the native shell and leaves a runnable bundle in `dist/rune`. `--fast` forces a local build (`local` / `0.0.1`), which is what you want while iterating, as long as you are not testing the updater. On Linux (or WSL) set `CARGO_TARGET_DIR` to a Linux path: `.cargo/config.toml` points the target directory at a Windows path.
 
-For a release, pack the bundle for the updater and wrap it into the portable executable:
+For a release, pack the bundle for the updater:
 
 ```powershell
 tar.exe -a -c -f dist\release-2.62.2\publish\opencode-rune-win-x64.zip -C dist\rune *
-bun script\build-rune-portable.ts --version 2.62.2 --payload dist\release-2.62.2\publish\opencode-rune-win-x64.zip --out dist\release-2.62.2\publish\opencode-rune-win-x64.exe
 ```
 
 On Windows, wrap the same zip into the setup (per-user install with Start menu and desktop shortcuts, an Apps & features entry, and in-app updates). Windows PowerShell 5.1 runs the script; the version and channel must match the bundle's:
@@ -105,7 +104,7 @@ The recovery engine has runnable probes that use the real tunnels:
 ```bash
 cd opencode-app
 cargo run -p infinite-core --example switches   # mode switching timings and ports
-cargo run -p infinite-core --example reset      # reset limit: save, remove, rotate, restore
+cargo run -p infinite-core --example limits     # does a new IP reset the free limit? (LIMIT_MODES, LIMIT_EVERY)
 cargo run -p infinite-core --example settings   # settings round-trip audit
 ```
 
