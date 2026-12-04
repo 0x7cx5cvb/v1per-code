@@ -7,7 +7,7 @@
 | Unit | Crate | In Rust | Kept in the original | Cases | Last diff | Original |
 | --- | --- | --- | --- | ---: | ---: | --- |
 | `dictate.ts` | `rust/dictate-rs` | `voiceTyping` | - | 0 | not run | unchanged |
-| `infinite.ts` | `rust/infinite-rs` | `getOptions`, `burnedExpired`, `clearBurned`, `parseSocks`, `fetchList`, `setOptions`, `getMode`, `setMode`, `proxyEnv`, `serviceEnv`, `archiveAuth`, `restoreSession`, `prepareMode`, `rotate`, `applyMode`, `leaveMode`, `checkIp`, `lock`, `forceUnlock`, `lockHolder`, `rotateOnly`, `probeIp`, `cleanupProbeSessions`, `huntIp`, `autoStatus`, `limitRetry`, `limitSession`, `sessionModel`, `findTrailingBarrenResumeId`, `resumeSession`, `decide` | `proxyGate`, `cleanTrailingRetries`, `startWatch` | 54 | 52/54 | unchanged |
+| `infinite.ts` | `rust/infinite-rs` | `getOptions`, `burnedExpired`, `clearBurned`, `parseSocks`, `fetchList`, `setOptions`, `getMode`, `setMode`, `proxyEnv`, `serviceEnv`, `prepareMode`, `rotate`, `applyMode`, `leaveMode`, `checkIp`, `lock`, `forceUnlock`, `lockHolder`, `rotateOnly`, `probeIp`, `cleanupProbeSessions`, `huntIp`, `autoStatus`, `limitRetry`, `limitSession`, `sessionModel`, `findTrailingBarrenResumeId`, `resumeSession`, `decide` | `proxyGate`, `cleanTrailingRetries`, `startWatch` | 54 | 52/54 | unchanged |
 | `install.ts` | `rust/install-rs` | `installed`, `plan`, `install` | - | 671 | 671/671 | unchanged |
 | `providers.ts` | `rust/providers-rs` | `ensureProviders`, `providerStatus` | `deepaiLogin`, `saveProviders` | 2 | 2/2 | unchanged |
 | `vpn-clients.ts` | `rust/vpn-clients-rs` | `clientName`, `installed`, `pickLocation`, `connectClient`, `disconnectClient` | `setRunner` | 1077 | 1077/1077 | unchanged |

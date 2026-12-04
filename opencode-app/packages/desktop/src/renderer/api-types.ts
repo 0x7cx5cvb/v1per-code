@@ -109,7 +109,6 @@ export type ElectronAPI = {
   setNativeTranslations(bundle: DesktopNativeBundle): Promise<void>
   infiniteGetMode(): Promise<"WARP" | "TOR" | "PROXY" | "SOCKS" | "MULLVAD" | "WINDSCRIBE" | "PSIPHON" | "NONE">
   infiniteSetMode(mode: "AUTO" | "WARP" | "TOR" | "PROXY" | "SOCKS" | "MULLVAD" | "WINDSCRIBE" | "PSIPHON" | "NONE"): Promise<{ ok: boolean; message: string; ip?: string }>
-  infiniteResetLimit(): Promise<{ ok: boolean; message: string; ip?: string }>
   infiniteNewIp(): Promise<{ ok: boolean; message: string; ip?: string }>
   infiniteStop(): Promise<{ ok: boolean; message: string; ip?: string }>
   infiniteProvidersStatus(): Promise<{ deepai: boolean; deepaiKey: boolean; omniroute: boolean; omnirouteKey: boolean; omnirouteUrl: string }>
@@ -124,7 +123,6 @@ export type ElectronAPI = {
   }>
   infiniteSetOptions(options: { auto: boolean; country: string; custom: string; fast: boolean; attempts: number; rotateUrl: string; vpnLocations: string; socks: string; chain: string; warpEngine: string; burned: number }): Promise<{ auto: boolean; country: string; custom: string; fast: boolean; attempts: number; rotateUrl: string; vpnLocations: string; socks: string; chain: string; warpEngine: string; burned: number }>
   infiniteCheckIp(): Promise<{ ok: boolean; message: string; ip?: string }>
-  infiniteRestoreSession(): Promise<{ ok: boolean; message: string; ip?: string }>
   infiniteAutoRotate(sessionID: string): Promise<void>
   infiniteFetchList(url: string): Promise<{ ok: boolean; text: string }>
   infiniteAgentsMdState(): Promise<InfiniteAgentsMd>

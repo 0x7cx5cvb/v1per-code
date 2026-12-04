@@ -148,6 +148,8 @@ The `sha512` value inside `latest.yml` is updater metadata, not the public check
 
 **WARP does not answer.** The desktop uses its bundled tunnel when the Cloudflare app is missing or stopped. Open **Status** to see whether the selected engine is available.
 
+**WARP drops when both apps are open.** The Rune and Electron apps share the WARP tunnel port (40001) and the local gate (18120), so a WARP rotation in one restarts the other's tunnel. Run one app at a time, or put one of them on a mode other than WARP.
+
 **A provider does not appear.** Use **Settings › Providers**. DeepAI needs a browser sign-in or an API key; OmniRoute needs its server address and key.
 
 **`ECONNREFUSED 127.0.0.1:40000` after updating.** That port is the Cloudflare WARP proxy, not the OpenCode server. Update to desktop 2.2.31 or newer and restart; deleting `service.json`, the database or the chats is not necessary.

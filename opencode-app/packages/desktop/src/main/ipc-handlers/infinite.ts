@@ -2,7 +2,6 @@ import { Effect, Exit, Fiber } from "effect"
 import { InfiniteRpcs } from "../../shared/ipc-rpc/infinite"
 import {
   applyMode,
-  archiveAuth,
   autoConnect,
   setAutoRoute,
   checkIp,
@@ -24,7 +23,6 @@ import {
   forceUnlock,
   lock,
   lockHolder,
-  restoreSession,
   pending,
   resumeSession,
   sessionModel,
@@ -135,35 +133,6 @@ export const infiniteHandlers = InfiniteRpcs.toLayer(
         }),
       )
 
-    // "Reset limit": the session is archived while the service is stopped, then the IP is renewed and the new
-    // address is tested the same way, so the chat does not come back to a route that still answers "limit".
-    const resetFlow = () =>
-      guarded("resetting the limit",
-        Effect.gen(function* () {
-          const cli = yield* desktopCli.resolve
-          yield* stopService
-          const archived = yield* Effect.tryPromise(archiveAuth)
-          const mode = getMode()
-          if (!mode || mode === "NONE") {
-            yield* Effect.tryPromise(() => setMode("WARP"))
-            yield* Effect.tryPromise(() => leaveMode(mode, "WARP"))
-          }
-          const net = yield* withService(() => huntIp(cli.command, true))
-          const note = archived ? "Session saved and removed. " : "No session found. "
-          return { ...net, message: note + net.message }
-        }),
-      )
-
-    const restoreFlow = () =>
-      guarded("restoring the session",
-        Effect.gen(function* () {
-          yield* stopService
-          const result = yield* Effect.tryPromise(restoreSession)
-          yield* startService
-          return result
-        }),
-      )
-
     // Auto-rotate keeps the session and the service running. The IPs are tried on throwaway probe sessions; the chat
     // is only touched once one works, so a failed rotation never blanks the conversation or logs the account out.
     const limitFlow = (sessionID: string) =>
@@ -266,7 +235,6 @@ export const infiniteHandlers = InfiniteRpcs.toLayer(
     return InfiniteRpcs.of({
       InfiniteGetMode: () => Effect.sync(getMode),
       InfiniteSetMode: ({ mode }) => setModeFlow(mode).pipe(Effect.map(wireResult)),
-      InfiniteResetLimit: () => resetFlow().pipe(Effect.map(wireResult)),
       InfiniteNewIp: () => newIpFlow().pipe(Effect.map(wireResult)),
       InfiniteProvidersStatus: () => recover(Effect.promise(() => providerStatus()), emptyProviders),
       InfiniteProvidersSave: (input: { deepaiKey: string; omnirouteUrl: string; omnirouteKey: string }) =>
@@ -295,7 +263,6 @@ export const infiniteHandlers = InfiniteRpcs.toLayer(
           if (fiber) yield* Fiber.interrupt(fiber)
           return { ok: true, message: holder ? `Stopped ${holder}.` : "Nothing was running." }
         }).pipe(Effect.map(wireResult)),
-      InfiniteRestoreSession: () => restoreFlow().pipe(Effect.map(wireResult)),
       InfiniteAutoRotate: ({ sessionID }) => Effect.sync(() => trigger("limit reached", sessionID)),
       InfiniteFetchList: ({ url }) => Effect.promise(() => fetchList(url)),
       InfiniteAgentsMdState: () => Effect.sync(agentsMdState),
