@@ -51,12 +51,15 @@ the 250 MB binary at startup. The build fails when no CLI was built, rather than
 that falls back to whatever `opencode` is on `PATH`.
 
 Rune also stages the two binaries its network modes run from beside the app: the portable Tor from
-step 3, the WARP tunnel (`packages\desktop\resources\bin\wireproxy.exe`, a static Go binary) and
-the Psiphon core (`packages\desktop\resources\bin\psiphon-tunnel-core.exe`, the Windows build from
-`github.com/Psiphon-Labs/psiphon-tunnel-core-binaries`, GPLv3).
+step 3, the WARP tunnel (`packages\desktop\resources\bin\wireproxy.exe`, a static Go binary), the
+Psiphon core (`packages\desktop\resources\bin\psiphon-tunnel-core.exe`, the Windows build from
+`github.com/Psiphon-Labs/psiphon-tunnel-core-binaries`, GPLv3) and the Lantern engine
+(`packages\desktop\resources\bin\lantern-radiance.exe`, a third-party static Windows build of
+Lantern's Radiance engine; Lantern is GPL-3.0, and this build's source is not verified yet).
 They land in `resources\tor` and `resources\bin` next to the executable, which is where the engine
-looks. A release build fails when they are missing, because a package without them still renders the
-Tor and WARP buttons and every connect then fails with "missing from this build"; `--fast` only warns.
+looks. A release build fails when the helper binaries are missing, because a package without them
+still renders the Tor and WARP buttons and every connect then fails with "missing from this build";
+`--fast` only warns.
 
 `build-rune.ts` takes the channel and version from `OPENCODE_CHANNEL` / `OPENCODE_VERSION`
 (as every other build in this repo does) and bakes them into the binary: the window title, the

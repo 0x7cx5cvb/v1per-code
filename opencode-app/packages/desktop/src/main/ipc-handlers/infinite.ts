@@ -97,7 +97,7 @@ export const infiniteHandlers = InfiniteRpcs.toLayer(
       })
     }
 
-    // "AUTO" is the engine's ordered search (WARP, Psiphon, Tor, Proxy, then Direct), shared with Rune.
+    // "AUTO" is the engine's ordered search (WARP, Psiphon, Lantern, Tor, Proxy, then Direct), shared with Rune.
     // Any other mode is picked by name, and turns Auto's fallback off.
     const setModeFlow = (mode: Parameters<typeof applyMode>[0] | "AUTO") =>
       guarded(`switching to ${mode}`,

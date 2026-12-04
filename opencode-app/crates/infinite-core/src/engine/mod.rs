@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+mod lantern;
 mod net;
 pub mod pinned;
 mod probe;
@@ -11,6 +12,7 @@ mod warp;
 
 pub(crate) use warp::kill_lingering;
 
+pub use lantern::installed as lantern_installed;
 pub use psiphon::installed as psiphon_installed;
 
 use crate::js_shim as js;
@@ -23,6 +25,7 @@ use probe::{
     cleanup_probe_sessions_impl, hunt_ip_impl, probe_ip_impl, resume_session_impl,
     session_model_impl,
 };
+use lantern::{rotate_lantern, start_lantern, stop_lantern};
 use psiphon::{rotate_psiphon, start_psiphon, stop_psiphon};
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
@@ -46,6 +49,8 @@ const TOR_HTTP: u16 = 18118;
 const SOCKS_HTTP: u16 = 18119;
 const GATE_PORT: u16 = 18120;
 const PSIPHON_HTTP: u16 = 18121;
+const LANTERN_HTTP: u16 = 18122;
+const LANTERN_SOCKS: u16 = 18123;
 const KEEP_BACKUPS: usize = 5;
 const BURNED_MAX: usize = 200;
 const BURNED_FORGET_MS: f64 = 24.0 * 60.0 * 60.0 * 1000.0;
@@ -56,7 +61,7 @@ const LIMIT_ERROR: &str = "provider.free-limit";
 const LIMIT_FRESH_MS: f64 = 60_000.0;
 const RENDERER_QUIET_MS: f64 = 5_000.0;
 const AUTO_RESUME_TEXT: &str = "The free usage limit was hit. The IP has been changed and the limit is gone. Continue the previous request from where it stopped, without repeating completed work.";
-const MODES: [&str; 7] = [
+const MODES: [&str; 8] = [
     "WARP",
     "TOR",
     "PROXY",
@@ -64,6 +69,7 @@ const MODES: [&str; 7] = [
     "MULLVAD",
     "WINDSCRIBE",
     "PSIPHON",
+    "LANTERN",
 ];
 const LISTS: [&str; 3] = [
     "https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=protocolipport&format=text",
@@ -117,6 +123,7 @@ pub(self) struct State {
     last_vpn: HashMap<String, String>,
     tor_child: Option<Child>,
     psiphon_child: Option<Child>,
+    lantern_child: Option<Child>,
     sidecar_url: Option<String>,
     sidecar_password: Option<String>,
 }
@@ -517,6 +524,7 @@ pub(self) fn upstream_url() -> Option<String> {
         "PROXY" => s.proxy,
         "SOCKS" => Some(format!("http://127.0.0.1:{SOCKS_HTTP}")),
         "PSIPHON" => Some(format!("http://127.0.0.1:{PSIPHON_HTTP}")),
+        "LANTERN" => Some(format!("http://127.0.0.1:{LANTERN_HTTP}")),
         _ => None,
     }
 }
@@ -710,8 +718,9 @@ pub async fn set_mode(next: String) -> Result<Value, String> {
 /// Port of `proxyEnv` (`infinite.ts:448`).
 pub fn proxy_env() -> Result<Value, String> {
     let mode = load_saved().mode;
-    // Psiphon restarts its core on every rotation; the gate holds requests through that gap, as it does for WARP.
-    let gated = matches!(mode.as_str(), "WARP" | "PROXY" | "PSIPHON");
+    // Psiphon and Lantern restart their engine on every rotation; the gate holds requests through
+    // that gap, as it does for WARP.
+    let gated = matches!(mode.as_str(), "WARP" | "PROXY" | "PSIPHON" | "LANTERN");
     if gated {
         spawn_proxy_gate(GATE_PORT);
     }
@@ -882,6 +891,24 @@ pub async fn prepare_mode() -> Result<Value, String> {
         });
         return Ok(js::undefined());
     }
+    if mode == "LANTERN" {
+        let _ = auto_status("starting Lantern…".into(), None, None);
+        tokio::spawn(async {
+            let filter = load_saved().country;
+            let res = remember_result(start_lantern(&filter).await);
+            let ok = res["ok"].as_bool() == Some(true);
+            let msg = if ok {
+                "Lantern active".to_string()
+            } else {
+                res["message"]
+                    .as_str()
+                    .unwrap_or("Lantern failed")
+                    .to_string()
+            };
+            let _ = auto_status(msg, Some(true), None);
+        });
+        return Ok(js::undefined());
+    }
     if mode == "PROXY" {
         tokio::spawn(refill_pool());
     }
@@ -957,6 +984,7 @@ pub async fn rotate(m: String) -> Result<Value, String> {
         "SOCKS" => Ok(rotate_socks().await),
         "MULLVAD" | "WINDSCRIBE" => rotate_vpn(&m).await,
         "PSIPHON" => Ok(rotate_psiphon().await),
+        "LANTERN" => Ok(rotate_lantern().await),
         _ => Ok(serde_json::json!({ "ok": true, "message": "No proxy (NONE)." })),
     }
 }
@@ -997,6 +1025,10 @@ pub async fn apply_mode(next: String) -> Result<Value, String> {
             let region = load_saved().country;
             remember_result(start_psiphon(&region).await)
         }
+        "LANTERN" => {
+            let filter = load_saved().country;
+            remember_result(start_lantern(&filter).await)
+        }
         "NONE" => {
             disconnect_tunnels().await;
             serde_json::json!({ "ok": true, "message": "No proxy (NONE)." })
@@ -1013,6 +1045,7 @@ async fn tunnels_listening() -> bool {
         local_listening(TOR_SOCKS)
             || local_listening(WARP_DIRECT_PORT)
             || local_listening(PSIPHON_HTTP)
+            || local_listening(LANTERN_HTTP)
     })
     .await
     .unwrap_or(false)
@@ -1033,6 +1066,9 @@ async fn disconnect_tunnels() {
     }
     if local_listening(PSIPHON_HTTP) || st().lock().is_ok_and(|g| g.psiphon_child.is_some()) {
         stop_psiphon().await;
+    }
+    if local_listening(LANTERN_HTTP) || st().lock().is_ok_and(|g| g.lantern_child.is_some()) {
+        stop_lantern().await;
     }
     stop_socks_bridge(TOR_HTTP);
     stop_socks_bridge(SOCKS_HTTP);
@@ -1072,6 +1108,7 @@ pub(self) fn mode_port(mode: &str) -> Option<u16> {
         "TOR" => Some(TOR_SOCKS),
         "SOCKS" => Some(SOCKS_HTTP),
         "PSIPHON" => Some(PSIPHON_HTTP),
+        "LANTERN" => Some(LANTERN_HTTP),
         _ => None,
     }
 }
@@ -1209,22 +1246,25 @@ pub async fn leave_mode(previous: String, next: String) -> Result<Value, String>
         }
     } else if previous == "PSIPHON" {
         stop_psiphon().await;
+    } else if previous == "LANTERN" {
+        stop_lantern().await;
     }
     Ok(js::undefined())
 }
 
 /// Shuts down background child processes (`tor.exe`, `wireproxy.exe`) on desktop exit.
 pub fn shutdown_children() -> Result<Value, String> {
-    let (tor, warp, psiphon) = if let Ok(mut g) = st().lock() {
+    let (tor, warp, psiphon, lantern) = if let Ok(mut g) = st().lock() {
         (
             g.tor_child.take(),
             g.warp_child.take(),
             g.psiphon_child.take(),
+            g.lantern_child.take(),
         )
     } else {
-        (None, None, None)
+        (None, None, None, None)
     };
-    for mut c in [tor, warp, psiphon].into_iter().flatten() {
+    for mut c in [tor, warp, psiphon, lantern].into_iter().flatten() {
         if c.try_wait().ok().flatten().is_none() {
             let _ = c.kill();
             let _ = c.wait();
@@ -1242,6 +1282,9 @@ pub async fn check_ip() -> Result<Value, String> {
     // Only a core that is down gets started: a running one that missed a single check keeps its tunnel.
     if mode == "PSIPHON" && !local_listening(PSIPHON_HTTP) {
         let _ = start_psiphon(&load_saved().country).await;
+    }
+    if mode == "LANTERN" && !local_listening(LANTERN_HTTP) {
+        let _ = start_lantern(&load_saved().country).await;
     }
     if mode == "SOCKS" {
         spawn_socks_bridge(SOCKS_HTTP, false);
@@ -1466,7 +1509,7 @@ pub(crate) async fn rotate_until_answer(max_tries: i64) -> Result<Value, String>
 }
 
 /// Auto tries these in order; the first one that connects is the route.
-pub const AUTO_ORDER: [&str; 4] = ["WARP", "PSIPHON", "TOR", "PROXY"];
+pub const AUTO_ORDER: [&str; 5] = ["WARP", "PSIPHON", "LANTERN", "TOR", "PROXY"];
 
 /// Remembers whether the person picked Auto. Every explicit mode pick turns it off.
 pub fn set_auto_route(on: bool) -> Result<Value, String> {

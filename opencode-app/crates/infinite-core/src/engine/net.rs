@@ -500,7 +500,7 @@ pub(super) fn sidecar_client(timeout_secs: u64) -> Result<reqwest::Client, Strin
 }
 
 pub(super) fn ensure_proxy_gate_for_mode(mode: &str) {
-    if matches!(mode, "WARP" | "PROXY" | "PSIPHON") {
+    if matches!(mode, "WARP" | "PROXY" | "PSIPHON" | "LANTERN") {
         spawn_proxy_gate(GATE_PORT);
     } else if mode == "SOCKS" {
         spawn_socks_bridge(SOCKS_HTTP, false);

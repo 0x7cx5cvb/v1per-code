@@ -35,7 +35,7 @@ test("an already working connection is left alone", async () => {
   expect(pc.tried).toEqual([])
 })
 
-test("from scratch: WARP first, then Tor and Psiphon, and direct as the last resort", async () => {
+test("from scratch: WARP first, then Tor, Psiphon and Lantern, and direct as the last resort", async () => {
   const warp = computer({ warp: true, works: ["WARP"] })
   expect((await fixConnection(warp.infinite, () => undefined, true)).mode).toBe("WARP")
 
@@ -51,7 +51,7 @@ test("from scratch: WARP first, then Tor and Psiphon, and direct as the last res
 
   const bad = computer({ warp: true, works: ["NONE"] })
   expect((await fixConnection(bad.infinite, () => undefined, true)).mode).toBe("NONE")
-  expect(bad.tried).toEqual(["WARP", "TOR", "PSIPHON", "NONE"])
+  expect(bad.tried).toEqual(["WARP", "TOR", "PSIPHON", "LANTERN", "NONE"])
 })
 
 test("a dead current mode is retried first, and the user's own lists come before Tor", async () => {
@@ -65,7 +65,7 @@ test("a background repair never leaves the chosen route for Direct", async () =>
   const pc = computer({ mode: "WARP", warp: true, works: ["NONE"] })
   const outcome = await fixConnection(pc.infinite, () => undefined, false, true)
   expect(outcome).toMatchObject({ ok: false, mode: "WARP" })
-  expect(pc.tried).toEqual(["WARP", "TOR", "PSIPHON", "WARP"])
+  expect(pc.tried).toEqual(["WARP", "TOR", "PSIPHON", "LANTERN", "WARP"])
 })
 
 test("when nothing connects, the outcome says why", async () => {
