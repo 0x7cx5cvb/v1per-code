@@ -62,7 +62,7 @@ fn post(
     let value: Value = req
         .send()
         .and_then(|r| r.json())
-        .map_err(|e| format!("URnetwork: {e}"))?;
+        .map_err(api_error)?;
     checked(value)
 }
 
@@ -72,8 +72,18 @@ fn get(client: &reqwest::blocking::Client, path: &str, jwt: &str) -> Result<Valu
         .bearer_auth(jwt)
         .send()
         .and_then(|r| r.json())
-        .map_err(|e| format!("URnetwork: {e}"))?;
+        .map_err(api_error)?;
     checked(value)
+}
+
+/// reqwest's own text ("error decoding response body: expected value at line 1 column 1") means
+/// nothing to the person reading the status bar.
+fn api_error(e: reqwest::Error) -> String {
+    if e.is_decode() {
+        "URnetwork answered with something unexpected. Try again later or pick another mode.".into()
+    } else {
+        "Could not reach URnetwork. This network may block it: pick another mode.".into()
+    }
 }
 
 fn read_account() -> Option<Account> {

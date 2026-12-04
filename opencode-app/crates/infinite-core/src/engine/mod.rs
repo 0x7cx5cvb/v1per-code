@@ -1209,13 +1209,9 @@ pub async fn leave_mode(previous: String, next: String) -> Result<Value, String>
             stop_tor().await;
         }
     } else if previous == "MULLVAD" || previous == "WINDSCRIBE" {
-        let exe = if previous == "MULLVAD" {
-            r"C:\Program Files\Mullvad VPN\resources\mullvad.exe"
-        } else {
-            r"C:\Program Files\Windscribe\windscribe-cli.exe"
-        };
-        if Path::new(exe).exists() {
-            let _ = run_clean_async(exe, &["disconnect"], 60_000).await;
+        let exe = tor_proxy::vpn_exe(&previous);
+        if Path::new(&exe).exists() {
+            let _ = run_clean_async(&exe, &["disconnect"], 60_000).await;
         }
     } else if previous == "PSIPHON" {
         stop_psiphon().await;

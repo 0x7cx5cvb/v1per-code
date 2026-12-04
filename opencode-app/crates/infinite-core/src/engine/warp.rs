@@ -250,7 +250,10 @@ pub(super) async fn warp_direct_start(port: u16, force_new: bool) -> Result<(), 
             }))
             .send()
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|_| {
+                "Could not reach Cloudflare to register WARP. This network may block it: try Psiphon or Lantern."
+                    .to_string()
+            })?;
         let status = resp.status();
         let body: Value = resp.json().await.unwrap_or(Value::Null);
         let addr = body["config"]["interface"]["addresses"]["v4"]
@@ -317,7 +320,7 @@ pub(super) async fn warp_direct_start(port: u16, force_new: bool) -> Result<(), 
         }
     }
     Err(format!(
-        "Cloudflare did not answer the WARP handshake on any address ({}). This network may block WARP: try Psiphon or Lantern.",
+        "Cloudflare did not answer the WARP handshake on any address ({}). This network may block WARP: try Psiphon or Lantern, or Change IP for a new WARP registration.",
         endpoints.iter().filter(|e| !e.is_empty()).cloned().collect::<Vec<_>>().join(", ")
     ))
 }
@@ -384,6 +387,11 @@ async fn spawn_warp_tunnel(
                     let _ = tokio::task::spawn_blocking(move || kill_lingering(port, &["wireproxy"])).await;
                     tokio::time::sleep(Duration::from_millis(500)).await;
                     continue 'start;
+                }
+                if port_taken(&said) {
+                    return Err(Some(format!(
+                        "Port {port} is used by another program (another copy of this app?). Close it or pick another mode."
+                    )));
                 }
                 return Err(Some(format!("The WARP tunnel stopped as soon as it started: {said}")));
             }

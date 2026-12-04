@@ -136,8 +136,8 @@ pub(super) async fn start_tor() -> Value {
         .await;
         let exe = tor_exe();
         if !Path::new(&exe).exists() {
-            let msg = if cfg!(target_os = "windows") {
-                format!("tor.exe not found at {exe}")
+            let msg: String = if cfg!(target_os = "windows") {
+                "Tor is missing from this install (tor.exe). Reinstall the app, or check that antivirus did not remove it.".into()
             } else {
                 "Tor is not installed. Install the 'tor' package (Debian/Ubuntu: sudo apt install tor) and try again.".into()
             };
@@ -177,9 +177,13 @@ pub(super) async fn start_tor() -> Value {
             .stderr(Stdio::null());
         #[cfg(target_os = "windows")]
         cmd.creation_flags(0x0800_0000);
-        if let Ok(child) = cmd.spawn()
-            && let Ok(mut g) = st().lock()
-        {
+        let child = match cmd.spawn() {
+            Ok(c) => c,
+            Err(e) => {
+                return serde_json::json!({ "ok": false, "message": format!("Tor could not start ({e}).") });
+            }
+        };
+        if let Ok(mut g) = st().lock() {
             g.tor_child = Some(child);
         }
     }
@@ -187,6 +191,16 @@ pub(super) async fn start_tor() -> Value {
     while Instant::now() < deadline {
         if let Some(ip) = tor_ip().await {
             return serde_json::json!({ "ok": true, "ip": ip, "message": "Tor active" });
+        }
+        // A Tor that exits (bad torrc, port held by another program) will never answer: say so now
+        // instead of after the full bootstrap wait.
+        let exited = st()
+            .lock()
+            .ok()
+            .and_then(|mut g| g.tor_child.as_mut().map(|c| c.try_wait().ok().flatten().is_some()))
+            .unwrap_or(false);
+        if exited {
+            return serde_json::json!({ "ok": false, "message": "Tor stopped while starting. Another program may be using its port; try again or pick another mode." });
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
@@ -586,7 +600,7 @@ pub(super) async fn rotate_socks() -> Value {
     if pool.is_empty() {
         return serde_json::json!({ "ok": false, "message": "Add SOCKS5 servers in Settings → Advanced first." });
     }
-    let current = s.socks_current.unwrap_or_default();
+    let current = s.socks_current.clone().unwrap_or_default();
     let rest: Vec<Value> = pool
         .iter()
         .filter(|e| format_socks(e) != current)
@@ -597,6 +611,7 @@ pub(super) async fn rotate_socks() -> Value {
     spawn_socks_bridge(SOCKS_HTTP, false);
     let url = format!("http://127.0.0.1:{SOCKS_HTTP}");
     let checked = order.len().min(20);
+    let before = s.socks_current.clone();
     for entry in order.into_iter().take(20) {
         let mut cur = load_saved();
         cur.socks_current = Some(format_socks(&entry));
@@ -616,6 +631,11 @@ pub(super) async fn rotate_socks() -> Value {
             });
         }
     }
+    // Each try saved its server so the bridge would use it; when none answered, the last dead one
+    // must not stay selected.
+    let mut cur = load_saved();
+    cur.socks_current = before;
+    save_saved(&cur);
     serde_json::json!({ "ok": false, "message": format!("None of the last {checked} SOCKS5 servers answered.") })
 }
 
@@ -652,17 +672,7 @@ pub(super) async fn rotate_vpn(client: &str) -> Result<Value, String> {
         let idx = ((pinned::random() * (list.len() as f64)).floor() as usize).min(list.len() - 1);
         Some(list[idx].clone())
     };
-    let exe = if client == "MULLVAD" {
-        if cfg!(windows) {
-            r"C:\Program Files\Mullvad VPN\resources\mullvad.exe".to_string()
-        } else {
-            on_path("mullvad")
-        }
-    } else if cfg!(windows) {
-        r"C:\Program Files\Windscribe\windscribe-cli.exe".to_string()
-    } else {
-        on_path("windscribe-cli")
-    };
+    let exe = vpn_exe(client);
     let label = if client == "MULLVAD" {
         "Mullvad"
     } else {
@@ -679,7 +689,7 @@ pub(super) async fn rotate_vpn(client: &str) -> Result<Value, String> {
             if !ok {
                 return Ok(serde_json::json!({
                     "ok": false,
-                    "message": format!("Mullvad refused {loc}: {}", if out.trim().is_empty() { "unknown error" } else { out.trim() })
+                    "message": format!("Mullvad refused {loc}: {}", first_line(&out))
                 }));
             }
         }
@@ -687,7 +697,7 @@ pub(super) async fn rotate_vpn(client: &str) -> Result<Value, String> {
         if !ok {
             return Ok(serde_json::json!({
                 "ok": false,
-                "message": format!("Mullvad did not connect: {}", if out.trim().is_empty() { "unknown error" } else { out.trim() })
+                "message": format!("Mullvad did not connect: {}", first_line(&out))
             }));
         }
         if let Ok(mut g) = st().lock() {
@@ -709,7 +719,7 @@ pub(super) async fn rotate_vpn(client: &str) -> Result<Value, String> {
         if !ok {
             return Ok(serde_json::json!({
                 "ok": false,
-                "message": format!("Windscribe did not connect: {}", if out.trim().is_empty() { "unknown error" } else { out.trim() })
+                "message": format!("Windscribe did not connect: {}", first_line(&out))
             }));
         }
         if let Ok(mut g) = st().lock() {
@@ -723,5 +733,31 @@ pub(super) async fn rotate_vpn(client: &str) -> Result<Value, String> {
         Ok(
             serde_json::json!({ "ok": true, "ip": net["ip"], "message": format!("Windscribe connected ({target})") }),
         )
+    }
+}
+
+/// The Mullvad or Windscribe command-line client: the installer's path on Windows, `PATH` elsewhere.
+pub(super) fn vpn_exe(client: &str) -> String {
+    match (client, cfg!(windows)) {
+        ("MULLVAD", true) => r"C:\Program Files\Mullvad VPN\resources\mullvad.exe".to_string(),
+        ("MULLVAD", false) => on_path("mullvad"),
+        (_, true) => r"C:\Program Files\Windscribe\windscribe-cli.exe".to_string(),
+        (_, false) => on_path("windscribe-cli"),
+    }
+}
+
+/// A CLI's first non-empty output line: the status bar has room for one.
+fn first_line(out: &str) -> &str {
+    out.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("unknown error")
+}
+
+#[cfg(test)]
+mod vpn_tests {
+    use super::first_line;
+
+    #[test]
+    fn vpn_errors_keep_only_the_first_line() {
+        assert_eq!(first_line("\n  Error: account expired\nhelp: run `mullvad account login`\n"), "Error: account expired");
+        assert_eq!(first_line("   \n"), "unknown error");
     }
 }
