@@ -206,7 +206,12 @@ pub(super) async fn start_lantern(filter: &str) -> Value {
             "message": "Lantern is not installed: place lantern-radiance.exe in the app's resources/bin, or install the Lantern client."
         });
     }
-    let server = pick_server(&exe, &filter, "");
+    let server = {
+        let (exe, filter) = (exe.clone(), filter.clone());
+        tokio::task::spawn_blocking(move || pick_server(&exe, &filter, ""))
+            .await
+            .unwrap_or_default()
+    };
     let child = match spawn_core(&exe, &server) {
         Ok(child) => child,
         Err(message) => return json!({ "ok": false, "message": message }),
@@ -281,9 +286,19 @@ pub(super) async fn rotate_lantern() -> Value {
     let exe = core_exe();
     let filter = load_saved().country;
     let server = if exe.exists() {
-        let pool: Vec<(String, String)> = list_servers(&exe, false)
+        let want = filter.trim().to_ascii_uppercase();
+        let listed = {
+            let exe = exe.clone();
+            tokio::task::spawn_blocking(move || list_servers(&exe, false))
+                .await
+                .unwrap_or_default()
+        };
+        // A chosen country holds across rotations, as it does for the first connect.
+        let pool: Vec<(String, String)> = listed
             .into_iter()
-            .filter(|(tag, _)| *tag != previous)
+            .filter(|(tag, country)| {
+                *tag != previous && (want.is_empty() || country.eq_ignore_ascii_case(&want))
+            })
             .collect();
         let idx = (super::pinned::random() * (pool.len() as f64)).floor() as usize;
         pool.get(idx.min(pool.len().saturating_sub(1)))
