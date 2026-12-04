@@ -64,7 +64,6 @@ export function createDesktopPlatform(api: ElectronAPI, windowState: DesktopWind
     infinite: {
       getMode: () => api.infiniteGetMode(),
       setMode: (mode) => api.infiniteSetMode(mode),
-      resetLimit: () => api.infiniteResetLimit(),
       newIp: () => api.infiniteNewIp(),
       stop: () => api.infiniteStop(),
       providersStatus: () => api.infiniteProvidersStatus(),
@@ -74,7 +73,6 @@ export function createDesktopPlatform(api: ElectronAPI, windowState: DesktopWind
       getTokenStats: () => api.infiniteGetTokenStats(),
       setOptions: (options) => api.infiniteSetOptions(options),
       checkIp: () => api.infiniteCheckIp(),
-      restoreSession: () => api.infiniteRestoreSession(),
       autoRotate: (sessionID: string) => api.infiniteAutoRotate(sessionID),
       fetchList: (url: string) => api.infiniteFetchList(url),
       agentsMdState: () => api.infiniteAgentsMdState(),

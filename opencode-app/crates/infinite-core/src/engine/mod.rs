@@ -51,7 +51,6 @@ const GATE_PORT: u16 = 18120;
 const PSIPHON_HTTP: u16 = 18121;
 const LANTERN_HTTP: u16 = 18122;
 const LANTERN_SOCKS: u16 = 18123;
-const KEEP_BACKUPS: usize = 5;
 const BURNED_MAX: usize = 200;
 const BURNED_FORGET_MS: f64 = 24.0 * 60.0 * 60.0 * 1000.0;
 const LOCK_TTL_MS: f64 = 5.0 * 60_000.0;
@@ -201,10 +200,6 @@ pub fn pending_take_all() -> Vec<String> {
         .ok()
         .map(|mut g| g.drain().collect())
         .unwrap_or_default()
-}
-
-fn backup_dir() -> PathBuf {
-    state_dir().join("backup").join("auth")
 }
 
 fn attempts_of(v: Option<&Value>) -> i64 {
@@ -796,63 +791,6 @@ pub fn service_env() -> Result<Value, String> {
         );
     }
     Ok(Value::Object(map))
-}
-
-/// Port of `archiveAuth` (`infinite.ts:664`).
-pub async fn archive_auth() -> Result<Value, String> {
-    let file = data_dir().join("auth.json");
-    if !file.exists() {
-        return Ok(Value::Bool(false));
-    }
-    let ts = now_ms() as u128;
-    let dir = backup_dir().join(ts.to_string());
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let copy = dir.join("auth.json");
-    std::fs::copy(&file, &copy).map_err(|e| e.to_string())?;
-    if std::fs::read(&file).map_err(|e| e.to_string())?
-        != std::fs::read(&copy).map_err(|e| e.to_string())?
-    {
-        return Err("The auth.json backup does not match; it was not removed.".into());
-    }
-    std::fs::remove_file(&file).map_err(|e| e.to_string())?;
-    let mut entries: Vec<_> = std::fs::read_dir(backup_dir())
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .collect();
-    entries.sort();
-    for old in entries
-        .iter()
-        .take(entries.len().saturating_sub(KEEP_BACKUPS))
-    {
-        let _ = std::fs::remove_dir_all(old);
-    }
-    Ok(Value::Bool(true))
-}
-
-/// Port of `restoreSession` (`infinite.ts:681`).
-pub async fn restore_session() -> Result<Value, String> {
-    let target = data_dir().join("auth.json");
-    if target.exists() {
-        return Ok(
-            serde_json::json!({ "ok": false, "message": "A session already exists; nothing restored." }),
-        );
-    }
-    let mut dirs: Vec<_> = std::fs::read_dir(backup_dir())
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| e.file_name().into_string().ok())
-        .collect();
-    dirs.sort();
-    let Some(newest) = dirs.pop() else {
-        return Ok(serde_json::json!({ "ok": false, "message": "No session backup found." }));
-    };
-    std::fs::create_dir_all(data_dir()).map_err(|e| e.to_string())?;
-    std::fs::copy(backup_dir().join(&newest).join("auth.json"), &target)
-        .map_err(|e| e.to_string())?;
-    Ok(serde_json::json!({ "ok": true, "message": format!("Session restored from {newest}.") }))
 }
 
 /// Port of `prepareMode` (`infinite.ts:1033`) — never blocks local server startup.
@@ -1573,40 +1511,6 @@ pub async fn new_ip() -> Result<Value, String> {
     Ok(out)
 }
 
-/// Port of `resetFlow` (`ipc-handlers/infinite.ts:105`): "Reset limit" saves the session aside and
-/// then renews the IP, so the account that hit the limit is not the one the next prompt uses.
-/// The desktop stops the sidecar around this call, so a running service cannot write the archived
-/// file back. The new address is tested the same way "New IP" tests it.
-pub async fn reset_limit() -> Result<Value, String> {
-    let archived = archive_auth().await?.as_bool().unwrap_or(false);
-    let net = rotate_until_answer(load_saved().attempts).await?;
-    Ok(with_reset_note(archived, net))
-}
-
-/// The note the button shows, kept apart so it can be checked without a disk.
-pub(crate) fn with_reset_note(archived: bool, net: Value) -> Value {
-    let note = if archived {
-        "Session saved and removed. "
-    } else {
-        "No session found. "
-    };
-    match net {
-        Value::Object(mut out) => {
-            let message = out
-                .get("message")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_string();
-            out.insert(
-                "message".into(),
-                Value::String(format!("{note}{message}")),
-            );
-            out.insert("archived".into(), Value::Bool(archived));
-            Value::Object(out)
-        }
-        other => other,
-    }
-}
 /// Port of `probeIp` (`infinite.ts:1304`).
 pub async fn probe_ip(command: Vec<String>, model: Option<Value>) -> Result<String, String> {
     probe_ip_impl(command, model).await
@@ -1917,21 +1821,6 @@ mod tests {
     }
 
 
-    #[test]
-    fn reset_says_whether_it_saved_a_session() {
-        let net = serde_json::json!({ "ok": true, "ip": "192.0.2.10", "message": "Tor active" });
-        let saved = super::with_reset_note(true, net.clone());
-        assert_eq!(saved["message"], "Session saved and removed. Tor active");
-        assert_eq!(saved["archived"], true);
-        assert_eq!(saved["ip"], "192.0.2.10");
-        let none = super::with_reset_note(false, net);
-        assert_eq!(none["message"], "No session found. Tor active");
-        assert_eq!(none["archived"], false);
-        // A tunnel that refused keeps its own words; only the note is added.
-        let failed = super::with_reset_note(false, serde_json::json!({ "ok": false, "message": "no" }));
-        assert_eq!(failed["message"], "No session found. no");
-        assert_eq!(failed["ok"], false);
-    }
     #[test]
     fn core_pure_functions_match_contract() {
         let s = parse_socks("127.0.0.1:1080:u:p".into()).unwrap();
