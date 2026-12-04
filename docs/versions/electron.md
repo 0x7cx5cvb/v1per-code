@@ -16,7 +16,7 @@ Looking for the native shell instead? See [Rune](rune.md).
 `OpenCode-Infinite-Desktop.exe` installs the app. It needs no terminal, no Cloudflare WARP app, no WireGuard and no administrator rights. The installer is not Authenticode-signed, so SmartScreen may warn; check the SHA-256 before choosing **More info › Run anyway**.
 
 1. Install and open it.
-2. Use the bottom bar: **Auto**, **None**, **Advanced**, **Status**, **New IP**, **Reset limit**, **Auto-rotate**, **Settings**.
+2. Use the bottom bar: **Auto**, **None**, **Advanced**, **Status**, **Change IP**, **Auto-rotate**, **Settings**.
 3. On the first free-tier limit, Infinite changes the IP and continues the chat by itself.
 
 ### Linux
@@ -40,11 +40,10 @@ xattr -dr com.apple.quarantine /Applications/OpenCode.app
 
 ## What the desktop includes
 
-- **Auto:** uses the installed Cloudflare WARP client when it answers; otherwise the WARP tunnel built into the app.
-- **Network modes:** built-in WARP, Tor, HTTP proxy, SOCKS5, Route64, Mullvad and Windscribe. Only OpenCode uses the selected route; the browser and other apps stay direct.
-- **New IP:** changes the exit address on the route in use and tests it on a temporary chat; the conversation is untouched.
-- **Reset limit:** obtains a new IP without deleting the conversation, and tests the new address before the chat comes back.
-- **Auto-rotate:** after a free limit, new IPs are tried on a temporary chat. Default is **15 attempts** (15 to 50 in Settings). The first IP that answers is used, then the waiting chats resume.
+- **Auto:** Tries WARP, Psiphon, Tor and Proxy in that order and uses the first that connects; Direct when none does. While Auto is picked, a route that runs out of clean IPs hands over to the next one. The bar keeps showing **Auto**.
+- **Network modes:** built-in WARP, Psiphon, Tor, HTTP proxy, SOCKS5, Mullvad and Windscribe. Only OpenCode uses the selected route; the browser and other apps stay direct.
+- **Change IP:** One press, same route, a new exit address. Keeps the chat and the sign-in, tests the new address on a temporary chat, and keeps rotating while the free model still answers "limit". A mode you picked by name stays that mode: when it runs out of clean addresses the message says so and nothing else changes. Only **Auto** moves on to the next route. On **None** there is no IP to change, so it says so (under Auto it searches for a route again).
+- **Auto-rotate:** on by default. After a free limit, new IPs are tried on a temporary chat. Default is **15 attempts** (15 to 50 in Settings). The first IP that answers is used, then the waiting chats resume.
 - **Stop:** releases the network lock immediately if an attempt hangs.
 - **No visible `continue`:** the resume is a hidden message; the temporary probe chat is deleted.
 - **Red notice:** “free limit reached / changing IP” appears in the chat and in the bottom bar. The full IP and timings appear only with **Settings › Basic › Full detail**.
@@ -97,7 +96,7 @@ The launcher asks before installing anything.
 | **TOR** | Yes | Yes | Portable Tor on Windows; the system Tor on Linux and macOS. |
 | **PROXY** | Yes | Yes | Free HTTP proxies or your own `host:port` list. Dead entries are skipped. |
 | **SOCKS5** | Yes | Yes | Your SOCKS5 servers, exposed to OpenCode through a local HTTP bridge. |
-| **ROUTE64** | Yes | Yes | Your WireGuard configuration, with a fixed exit. |
+| **PSIPHON** | Yes (Windows) | No | Bundled Psiphon core. A rotation is a new core on another region; requests wait at a local gate meanwhile. |
 | **MULLVAD / WINDSCRIBE** | Yes | Yes | Rotates locations through the installed client. |
 | **NONE** | Yes | Yes | Direct connection. |
 | **VPN GATE** | — | Windows only | Public OpenVPN servers; needs an administrator window. |
@@ -143,11 +142,13 @@ The `sha512` value inside `latest.yml` is updater metadata, not the public check
 
 ## Troubleshooting
 
-**The limit notice stays red and the IP does not change.** Open **Status › Fix connection**. It tests the available routes in order; if every one fails, the notice names the failure.
+**The limit notice stays red and the IP does not change.** Open **Status › Fix connection**. It runs Auto (WARP, Psiphon, Tor, Proxy, then Direct) and says which route it found. The repair that runs by itself every few minutes only reconnects the route in use: it never swaps a mode you picked by name.
 
 **Auto-rotate runs but the chat hits the limit again.** That IP was already spent. Infinite remembers used IPs and does not hand the same one back immediately. If the account itself is limited, another IP cannot help.
 
 **WARP does not answer.** The desktop uses its bundled tunnel when the Cloudflare app is missing or stopped. Open **Status** to see whether the selected engine is available.
+
+**WARP drops when both apps are open.** The Rune and Electron apps share the WARP tunnel port (40001) and the local gate (18120), so a WARP rotation in one restarts the other's tunnel. Run one app at a time, or put one of them on a mode other than WARP.
 
 **A provider does not appear.** Use **Settings › Providers**. DeepAI needs a browser sign-in or an API key; OmniRoute needs its server address and key.
 

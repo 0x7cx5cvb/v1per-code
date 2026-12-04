@@ -44,14 +44,6 @@ pub fn service_env() -> Result<Value, String> {
     infinite_core::engine::service_env()
 }
 
-pub async fn archive_auth() -> Result<Value, String> {
-    infinite_core::engine::archive_auth().await
-}
-
-pub async fn restore_session() -> Result<Value, String> {
-    infinite_core::engine::restore_session().await
-}
-
 pub async fn prepare_mode() -> Result<Value, String> {
     infinite_core::engine::prepare_mode().await
 }
@@ -98,6 +90,14 @@ pub async fn probe_ip(command: Vec<String>, model: Option<Value>) -> Result<Stri
 
 pub async fn cleanup_probe_sessions() -> Result<f64, String> {
     infinite_core::engine::cleanup_probe_sessions().await
+}
+
+pub async fn auto_connect() -> Result<Value, String> {
+    infinite_core::engine::auto_connect().await
+}
+
+pub fn set_auto_route(on: bool) -> Result<Value, String> {
+    infinite_core::engine::set_auto_route(on)
 }
 
 pub async fn hunt_ip(

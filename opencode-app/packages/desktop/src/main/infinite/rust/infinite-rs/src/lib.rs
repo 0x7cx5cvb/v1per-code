@@ -133,26 +133,6 @@ pub fn service_env() -> napi::Result<String> {
     })
 }
 
-/// `archiveAuth`.
-#[napi(js_name = "archiveAuth")]
-pub async fn archive_auth() -> napi::Result<String> {
-    run_async(async move {
-        let out = port::archive_auth().await?;
-        crate::js::to_json(&out)
-    })
-    .await
-}
-
-/// `restoreSession`.
-#[napi(js_name = "restoreSession")]
-pub async fn restore_session() -> napi::Result<String> {
-    run_async(async move {
-        let out = port::restore_session().await?;
-        crate::js::to_json(&out)
-    })
-    .await
-}
-
 /// `prepareMode`.
 #[napi(js_name = "prepareMode")]
 pub async fn prepare_mode() -> napi::Result<String> {
@@ -268,6 +248,25 @@ pub async fn cleanup_probe_sessions() -> napi::Result<f64> {
         Ok(out)
     })
     .await
+}
+
+/// `autoConnect`.
+#[napi(js_name = "autoConnect")]
+pub async fn auto_connect() -> napi::Result<String> {
+    run_async(async move {
+        let out = port::auto_connect().await?;
+        crate::js::to_json(&out)
+    })
+    .await
+}
+
+/// `setAutoRoute`.
+#[napi(js_name = "setAutoRoute")]
+pub fn set_auto_route(on: bool) -> napi::Result<String> {
+    run(move || {
+        let out = port::set_auto_route(on)?;
+        crate::js::to_json(&out)
+    })
 }
 
 /// `huntIp`.

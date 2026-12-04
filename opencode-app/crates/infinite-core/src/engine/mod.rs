@@ -46,7 +46,6 @@ const TOR_HTTP: u16 = 18118;
 const SOCKS_HTTP: u16 = 18119;
 const GATE_PORT: u16 = 18120;
 const PSIPHON_HTTP: u16 = 18121;
-const KEEP_BACKUPS: usize = 5;
 const BURNED_MAX: usize = 200;
 const BURNED_FORGET_MS: f64 = 24.0 * 60.0 * 60.0 * 1000.0;
 const LOCK_TTL_MS: f64 = 5.0 * 60_000.0;
@@ -88,6 +87,10 @@ pub(self) struct Saved {
     burned_at: f64,
     chain: String,
     warp_engine: String,
+    /// id the API knows it by. Kept between runs so coming back needs no API call.
+    /// The person picked Auto: the route is the first of `AUTO_ORDER` that works, and a spent route may
+    /// move on to the next one. Off after any explicit mode pick.
+    auto_route: bool,
 }
 
 #[derive(Default)]
@@ -192,10 +195,6 @@ pub fn pending_take_all() -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn backup_dir() -> PathBuf {
-    state_dir().join("backup").join("auth")
-}
-
 fn attempts_of(v: Option<&Value>) -> i64 {
     match v.and_then(|x| x.as_f64()) {
         Some(n) if n.is_finite() => (n.round() as i64).clamp(15, 50),
@@ -239,6 +238,7 @@ pub(self) fn load_saved() -> Saved {
             socks_current: raw["socksCurrent"].as_str().map(ToOwned::to_owned),
             custom: raw["custom"].as_str().map(ToOwned::to_owned),
             auto: raw["auto"].as_bool() != Some(false),
+            auto_route: raw["autoRoute"].as_bool() == Some(true),
             country: raw["country"]
                 .as_str()
                 .filter(|c| c.len() == 2 && c.bytes().all(|b| b.is_ascii_alphabetic()))
@@ -276,6 +276,7 @@ pub(self) fn load_saved() -> Saved {
         None => Saved {
             mode: "NONE".into(),
             auto: true,
+            auto_route: true,
             attempts: 15,
             warp_engine: "auto".into(),
             ..Saved::default()
@@ -313,6 +314,7 @@ pub(self) fn save_saved(s: &Saved) {
         "burnedAt": s.burned_at,
         "chain": s.chain,
         "warpEngine": s.warp_engine,
+        "autoRoute": s.auto_route,
     });
     // Written beside the file and renamed over it, so a reader never sees it half-written.
     // Windows refuses the rename while another process reads the file; then it is written in place.
@@ -546,6 +548,7 @@ pub fn get_options() -> Result<Value, String> {
         "chain": s.chain,
         "warpEngine": s.warp_engine,
         "burned": s.burned.len(),
+        "autoRoute": s.auto_route,
     }))
 }
 
@@ -779,63 +782,6 @@ pub fn service_env() -> Result<Value, String> {
         );
     }
     Ok(Value::Object(map))
-}
-
-/// Port of `archiveAuth` (`infinite.ts:664`).
-pub async fn archive_auth() -> Result<Value, String> {
-    let file = data_dir().join("auth.json");
-    if !file.exists() {
-        return Ok(Value::Bool(false));
-    }
-    let ts = now_ms() as u128;
-    let dir = backup_dir().join(ts.to_string());
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let copy = dir.join("auth.json");
-    std::fs::copy(&file, &copy).map_err(|e| e.to_string())?;
-    if std::fs::read(&file).map_err(|e| e.to_string())?
-        != std::fs::read(&copy).map_err(|e| e.to_string())?
-    {
-        return Err("The auth.json backup does not match; it was not removed.".into());
-    }
-    std::fs::remove_file(&file).map_err(|e| e.to_string())?;
-    let mut entries: Vec<_> = std::fs::read_dir(backup_dir())
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .collect();
-    entries.sort();
-    for old in entries
-        .iter()
-        .take(entries.len().saturating_sub(KEEP_BACKUPS))
-    {
-        let _ = std::fs::remove_dir_all(old);
-    }
-    Ok(Value::Bool(true))
-}
-
-/// Port of `restoreSession` (`infinite.ts:681`).
-pub async fn restore_session() -> Result<Value, String> {
-    let target = data_dir().join("auth.json");
-    if target.exists() {
-        return Ok(
-            serde_json::json!({ "ok": false, "message": "A session already exists; nothing restored." }),
-        );
-    }
-    let mut dirs: Vec<_> = std::fs::read_dir(backup_dir())
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| e.file_name().into_string().ok())
-        .collect();
-    dirs.sort();
-    let Some(newest) = dirs.pop() else {
-        return Ok(serde_json::json!({ "ok": false, "message": "No session backup found." }));
-    };
-    std::fs::create_dir_all(data_dir()).map_err(|e| e.to_string())?;
-    std::fs::copy(backup_dir().join(&newest).join("auth.json"), &target)
-        .map_err(|e| e.to_string())?;
-    Ok(serde_json::json!({ "ok": true, "message": format!("Session restored from {newest}.") }))
 }
 
 /// Port of `prepareMode` (`infinite.ts:1033`) — never blocks local server startup.
@@ -1369,8 +1315,18 @@ async fn probe_state(command: Vec<String>) -> String {
 /// tried, up to `max_tries` addresses. With nothing connected it connects WARP first.
 pub(crate) async fn rotate_until_answer(max_tries: i64) -> Result<Value, String> {
     let before = load_saved().mode;
-    let mut net = if before.is_empty() || before == "NONE" {
-        switch_mode("WARP".into()).await?
+    let direct = before.is_empty() || before == "NONE";
+    // Direct has no exit address of its own to change. Auto looks for a route again; a Direct the
+    // person picked stays Direct and says so.
+    if direct && !load_saved().auto_route {
+        return Ok(serde_json::json!({
+            "ok": false,
+            "mode": "NONE",
+            "message": "None is a direct connection: it has no IP to change. Pick a route first."
+        }));
+    }
+    let mut net = if direct {
+        auto_connect().await?
     } else {
         remember_result(rotate(before.clone()).await?)
     };
@@ -1390,11 +1346,6 @@ pub(crate) async fn rotate_until_answer(max_tries: i64) -> Result<Value, String>
         "failed".to_string()
     };
     let mut tries = 1;
-    let mut spent_route = String::new();
-    // The route could not hand out an address at all (Tor or the free list blocked): that is as spent
-    // as an address answering "limit". A probe that merely failed to run is neither.
-    let mut rotation_failed = !rotated;
-    let mut warp_failed = false;
     // Every attempt the person set is used: a rotation that fails or an address that cannot be
     // tested is one spent attempt, not the end of the search.
     while state != "ok" && tries < budget {
@@ -1402,57 +1353,41 @@ pub(crate) async fn rotate_until_answer(max_tries: i64) -> Result<Value, String>
         if current.is_empty() || current == "NONE" {
             break;
         }
-        spent_route = current.clone();
         tries += 1;
         let again = rotate(current).await.map(remember_result).unwrap_or(Value::Null);
         if again["ok"].as_bool() != Some(true) {
-            rotation_failed = true;
             tokio::time::sleep(Duration::from_secs(1)).await;
             continue;
         }
-        rotation_failed = false;
         net = again;
         state = probe_state(command.clone()).await;
         if state == "failed" {
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
     }
-    // Every address the route had is spent. The built-in tunnel usually still has one, so the press
-    // ends on a working route instead of on "limit" again; the message says which route changed.
-    let mut fell_back = false;
-    if (state == "limit" || rotation_failed)
-        && state != "ok"
-        && !matches!(load_saved().mode.as_str(), "WARP")
+    // A spent route stays the route the person chose: no jump to another mode. Auto already means
+    // WARP with Direct behind it, so the only fallback lives there.
+    // Auto only: the route is spent, so the next route in Auto's order that answers takes over.
+    let spent = load_saved().mode;
+    if state != "ok"
+        && load_saved().auto_route
+        && let Some(next) = auto_next(&command).await
     {
-        let spent = load_saved().mode;
-        if let Ok(warp) = switch_mode("WARP".into()).await
-            && warp["ok"].as_bool() == Some(true)
-        {
-            let tested = probe_state(command.clone()).await;
-            if tested == "ok" {
-                net = remember_result(warp);
-                state = tested;
-                spent_route = spent;
-                fell_back = true;
-            } else {
-                // WARP has no clean address either: leave the person on the route they chose.
-                warp_failed = true;
-                let _ = switch_mode(spent).await;
-            }
-        }
+        net = next;
+        let said = net["message"].as_str().unwrap_or_default().to_string();
+        net["message"] = Value::String(format!(
+            "Auto: {} had no clean address, so {} took over. {said}",
+            probe::mode_label(&spent),
+            probe::mode_label(&load_saved().mode)
+        ));
+        net["checked"] = Value::Bool(true);
+        net["mode"] = Value::String(load_saved().mode);
+        return Ok(net);
     }
     net["checked"] = Value::Bool(true);
     net["tries"] = Value::from(tries as u64);
     let label = net["message"].as_str().unwrap_or_default().to_string();
     net["message"] = Value::String(match state.as_str() {
-        _ if fell_back => format!(
-            "{label} — {} had no usable address, so WARP is connected and answers.",
-            if spent_route.is_empty() {
-                "the route"
-            } else {
-                probe::mode_label(&spent_route)
-            }
-        ),
         "ok" if tries == 1 => format!("{label} — the new address answers."),
         "ok" => format!("{label} — works after {tries} addresses."),
         "limit" => format!(
@@ -1460,16 +1395,61 @@ pub(crate) async fn rotate_until_answer(max_tries: i64) -> Result<Value, String>
         ),
         _ => format!("{label} — the new address could not be tested."),
     });
-    if warp_failed {
-        let said = net["message"].as_str().unwrap_or_default().to_string();
-        net["message"] = Value::String(format!("{said} WARP did not answer either."));
-    }
     if state == "limit" {
         net["ok"] = Value::Bool(false);
         net["limited"] = Value::Bool(true);
     }
     net["mode"] = Value::String(load_saved().mode);
     Ok(net)
+}
+
+/// Auto tries these in order; the first one that connects is the route.
+pub const AUTO_ORDER: [&str; 4] = ["WARP", "PSIPHON", "TOR", "PROXY"];
+
+/// Remembers whether the person picked Auto. Every explicit mode pick turns it off.
+pub fn set_auto_route(on: bool) -> Result<Value, String> {
+    let mut s = load_saved();
+    s.auto_route = on;
+    save_saved(&s);
+    Ok(js::undefined())
+}
+
+/// "Auto": the first route of `AUTO_ORDER` that connects, and Direct when none does.
+pub async fn auto_connect() -> Result<Value, String> {
+    for mode in AUTO_ORDER {
+        // A WARP that is still coming up often fails its first connect.
+        for _ in 0..if mode == "WARP" { 2 } else { 1 } {
+            let mut v = switch_mode(mode.into()).await?;
+            if v["ok"].as_bool() == Some(true) {
+                set_auto_route(true)?;
+                let said = v["message"].as_str().unwrap_or_default().to_string();
+                v["message"] = Value::String(format!("Auto: {} — {said}", probe::mode_label(mode)));
+                v["mode"] = Value::String(mode.into());
+                return Ok(v);
+            }
+        }
+    }
+    let mut v = switch_mode("NONE".into()).await?;
+    set_auto_route(true)?;
+    v["message"] = Value::String("Auto: no route connected, so the connection is direct.".into());
+    v["mode"] = Value::String("NONE".into());
+    Ok(v)
+}
+
+/// Auto only: the next route of `AUTO_ORDER`, after the one in use, that connects and whose address
+/// answers. When none does, the route in use is put back.
+pub(super) async fn auto_next(command: &[String]) -> Option<Value> {
+    let current = load_saved().mode;
+    for mode in AUTO_ORDER.iter().filter(|m| **m != current) {
+        let Ok(v) = switch_mode((*mode).into()).await else {
+            continue;
+        };
+        if v["ok"].as_bool() == Some(true) && probe_state(command.to_vec()).await == "ok" {
+            return Some(remember_result(v));
+        }
+    }
+    let _ = switch_mode(current).await;
+    None
 }
 
 /// One press that changes the exit address and nothing else ("New IP"). It rotates the route in
@@ -1488,40 +1468,6 @@ pub async fn new_ip() -> Result<Value, String> {
     Ok(out)
 }
 
-/// Port of `resetFlow` (`ipc-handlers/infinite.ts:105`): "Reset limit" saves the session aside and
-/// then renews the IP, so the account that hit the limit is not the one the next prompt uses.
-/// The desktop stops the sidecar around this call, so a running service cannot write the archived
-/// file back. The new address is tested the same way "New IP" tests it.
-pub async fn reset_limit() -> Result<Value, String> {
-    let archived = archive_auth().await?.as_bool().unwrap_or(false);
-    let net = rotate_until_answer(load_saved().attempts).await?;
-    Ok(with_reset_note(archived, net))
-}
-
-/// The note the button shows, kept apart so it can be checked without a disk.
-pub(crate) fn with_reset_note(archived: bool, net: Value) -> Value {
-    let note = if archived {
-        "Session saved and removed. "
-    } else {
-        "No session found. "
-    };
-    match net {
-        Value::Object(mut out) => {
-            let message = out
-                .get("message")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_string();
-            out.insert(
-                "message".into(),
-                Value::String(format!("{note}{message}")),
-            );
-            out.insert("archived".into(), Value::Bool(archived));
-            Value::Object(out)
-        }
-        other => other,
-    }
-}
 /// Port of `probeIp` (`infinite.ts:1304`).
 pub async fn probe_ip(command: Vec<String>, model: Option<Value>) -> Result<String, String> {
     probe_ip_impl(command, model).await
@@ -1800,18 +1746,6 @@ mod tests {
     };
 
     #[test]
-    fn a_spent_hunt_falls_back_to_warp_once() {
-        use super::probe::needs_warp_fallback;
-        assert!(needs_warp_fallback(true, "TOR", "PROXY"));
-        assert!(needs_warp_fallback(true, "NONE", "TOR"));
-        // Not spent (the probe broke for another reason): keep the route.
-        assert!(!needs_warp_fallback(false, "TOR", ""));
-        // WARP was already tried, as the route itself or in the chain.
-        assert!(!needs_warp_fallback(true, "WARP", "TOR"));
-        assert!(!needs_warp_fallback(true, "TOR", "proxy, warp"));
-    }
-
-    #[test]
     fn a_taken_warp_port_is_recognised() {
         use super::warp::port_taken;
         assert!(port_taken("listen tcp 127.0.0.1:40001: bind: address already in use"));
@@ -1844,21 +1778,6 @@ mod tests {
     }
 
 
-    #[test]
-    fn reset_says_whether_it_saved_a_session() {
-        let net = serde_json::json!({ "ok": true, "ip": "192.0.2.10", "message": "Tor active" });
-        let saved = super::with_reset_note(true, net.clone());
-        assert_eq!(saved["message"], "Session saved and removed. Tor active");
-        assert_eq!(saved["archived"], true);
-        assert_eq!(saved["ip"], "192.0.2.10");
-        let none = super::with_reset_note(false, net);
-        assert_eq!(none["message"], "No session found. Tor active");
-        assert_eq!(none["archived"], false);
-        // A tunnel that refused keeps its own words; only the note is added.
-        let failed = super::with_reset_note(false, serde_json::json!({ "ok": false, "message": "no" }));
-        assert_eq!(failed["message"], "No session found. no");
-        assert_eq!(failed["ok"], false);
-    }
     #[test]
     fn core_pure_functions_match_contract() {
         let s = parse_socks("127.0.0.1:1080:u:p".into()).unwrap();

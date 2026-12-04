@@ -27,48 +27,34 @@ The bar under the prompt is the whole network control. Every button reports what
 
 | Button | What it does |
 |---|---|
-| **Auto** | Uses the installed WARP client when it answers, otherwise the WARP tunnel built into the app. |
+| **Auto** | Tries WARP, Psiphon, Tor and Proxy in that order and uses the first that connects; Direct when none does. While Auto is picked, a route that runs out of clean IPs hands over to the next one. The bar keeps showing **Auto**. |
 | **WARP** | Built-in WARP tunnel: new registration, new exit IP, no driver and no admin rights. |
 | **Tor** | Starts the bundled Tor on the loopback SOCKS/HTTP ports and routes OpenCode through it. |
 | **Proxy** | Free HTTP proxy list, or your own `host:port` entries. Dead entries are skipped. |
 | **SOCKS5** | Your SOCKS5 servers, exposed to OpenCode through a local HTTP bridge. |
-| **Route64** | Imports your WireGuard configuration and uses it as a fixed exit. |
+| **Psiphon** | Starts the bundled Psiphon core; a rotation is a new core on another region. Requests wait at a local gate while it restarts. |
 | **Mullvad** / **Windscribe** | Rotates locations through the installed client. |
 | **None** | Direct connection; stops every tunnel the app started. |
 | **Fewer** | Collapses the mode row to one line. |
 | **Status** | Current mode, exit IP and what the engine is doing. |
-| **New IP** | One press, same route, a new exit address. Keeps the chat and the session, tests the new address on a temporary chat, and keeps rotating while the free model still answers "limit". If the route runs out of clean addresses it connects WARP and says so; if WARP does not answer either, your route is put back. |
-| **Reset limit** | Asks first, saves the session, then gets a new IP. It tests the new address the same way, so the chat does not come back to a route that still answers "limit". |
-| **Auto-rotate** | After a free limit, tries new IPs on a temporary chat until one answers. |
+| **Change IP** | One press, same route, a new exit address. Keeps the chat and the sign-in, tests the new address on a temporary chat, and keeps rotating while the free model still answers "limit". A mode you picked by name stays that mode: when it runs out of clean addresses the message says so and nothing else changes. Only **Auto** moves on to the next route. On **None** there is no IP to change, so it says so (under Auto it searches for a route again). |
+| **Auto-rotate** | On by default. After a free limit, tries new IPs on a temporary chat until one answers, then resumes the chat. Same rule as Change IP: it stays on the mode you picked, and only Auto moves to another route. |
 | **Settings** | Everything below. |
 
 Clicking a different mode while one is connecting is safe: the newest click wins and the stale attempt reports `superseded`.
 
-## Reset limit, and getting the session back
+## Changing the IP
 
-**Reset limit** opens a confirmation dialog. It explains what will happen and offers **Reset limit** and **Cancel**; nothing changes until you confirm.
+**Change IP** finishes by testing the new address on a temporary chat with the free model. An address that still answers "limit" is spent, so the next one is tried, up to **Attempts** (15 by default, 15 to 50 in Settings). Used IPs are remembered and are not handed back immediately.
 
-Both **New IP** and **Reset limit** finish by testing the new address on a temporary chat with the free model. An address that still answers "limit" is spent, so the next one is tried, up to four addresses on a button press and up to **Attempts** (15 by default) in the background. When the route has nothing clean left, the press connects WARP and stops there, with a message naming the route it left; that is the only case where a button changes the route for you. If WARP has no clean address either, the route you chose is restored and the message ends with "WARP did not answer either".
-
-On confirm it:
-
-1. saves the current OpenCode session to a backup,
-2. removes it, so the account starts clean,
-3. changes the exit IP with the mode you picked,
-4. restarts the sidecar so the new session is the one it serves.
-
-The plain-English result is shown in the bar: `Session saved and removed. Tor new circuit`, or `No session found. â€¦` when there was nothing to save.
-
-If you reset by mistake, **Settings â€º Basic â€º Free limit reached?** has a **Restore saved session** button. It brings back the newest backup and restarts the sidecar again. The same card holds the reset button, so the whole flow is reachable from Settings.
-
-Auto-rotate follows the same rules: 15 attempts by default, 15 to 50 in Settings. Used IPs are remembered and are not handed back immediately. When every route in the chain is spent and the chain does not already include WARP, it tries WARP last, and restores the route you chose if WARP does not answer.
+A mode picked by name is never swapped for another one behind your back. **Auto** is the only choice that moves between routes, in the order WARP, Psiphon, Tor, Proxy.
 
 ## Settings
 
 The settings window opens at **960 Ã— 760** and remembers whatever size you drag it to. It is not tied to the size of the main window, so it stays readable on a large display.
 
-- **Basic** â€” auto-rotate, attempts, full detail, the free-limit card with reset and restore.
-- **Advanced** â€” WARP engine (`client`, `builtin`, `auto`), custom proxies, rotate URL, SOCKS5 list, a chain of modes, Route64 import, VPN locations by country code.
+- **Basic** â€” auto-rotate, attempts, full detail.
+- **Advanced** â€” WARP engine (`client`, `builtin`, `auto`), custom proxies, rotate URL, SOCKS5 list, a chain of modes, VPN locations by country code.
 - **Personalization** â€” color scheme, theme, zoom, background image and opacity, reduced motion, dialog size.
 - **About** â€” version, update check.
 
@@ -117,11 +103,11 @@ configured; turning it back on needs no restart.
 
 **The IP does not change.** Open **Status**; if the route is up but the exit did not move, that route is blocked for this network. Pick another mode.
 
-**The chat is gone after a reset.** It was saved, not deleted: **Settings â€º Basic â€º Restore saved session**.
-
 **The window looks wrong after a restart.** Resize it once; the layout is rebuilt from the window's own size. The dialog size is independent and stored separately.
 
 **The portable executable shows "Unpacking failed".** Free some disk space in the data folder above and run it again; a half-unpacked folder is replaced on the next start.
+
+**WARP drops when both apps are open.** The Rune and Electron apps share the WARP tunnel port (40001) and the local gate (18120), so a WARP rotation in one restarts the other's tunnel. Run one app at a time, or put one of them on a mode other than WARP.
 
 **Nothing starts.** Check `%APPDATA%\rune-opencode\cli\` â€” the sidecar is unpacked there on first run. A stale `opencode-cli.exe` can be deleted; it is re-extracted on the next launch.
 

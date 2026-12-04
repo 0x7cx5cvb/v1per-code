@@ -10,12 +10,13 @@ import { AgentsMdDialog } from "@/shell/agents-md-dialog"
 import { fixConnection } from "@/shell/infinite-doctor"
 
 type Mode = "WARP" | "TOR" | "PROXY" | "SOCKS" | "MULLVAD" | "WINDSCRIBE" | "PSIPHON" | "NONE"
-// Auto is not a mode of its own: it picks WARP when it works, otherwise None, and the bar then shows that mode.
+// Auto is not a mode of its own: the engine tries WARP, Psiphon, Tor and Proxy in that order,
+// keeps the first that works, and the bar keeps showing Auto while that choice stands.
 type Choice = Mode | "AUTO"
 type Result = { ok: boolean; message: string; ip?: string }
 
 const modes: { id: Choice; label: string; title: string }[] = [
-  { id: "AUTO", label: "Auto", title: "WARP when it works, otherwise a direct connection. Installs nothing." },
+  { id: "AUTO", label: "Auto", title: "Tries WARP, Psiphon, Tor and Proxy in that order and uses the first that works. When a route runs out of clean IPs, moves to the next one." },
   { id: "WARP", label: "WARP", title: "Cloudflare WARP, built into OpenCode. Nothing to install." },
   { id: "TOR", label: "Tor", title: "Tor network. Changes exit node on rotation." },
   { id: "PSIPHON", label: "Psiphon", title: "Psiphon network. Changes exit country on rotation. Ships with the app." },
@@ -100,10 +101,10 @@ export function InfiniteBar() {
     initLook()
     if (!infinite) return
     const refresh = () => {
-      void initial(() => infinite.getMode()).then((current) => {
-        if (!current) return
-        setMode(current)
-        setSelected(current)
+      void initial(() => Promise.all([infinite.getMode(), infinite.getOptions()])).then((found) => {
+        if (!found) return
+        setMode(found[0])
+        setSelected(found[1].autoRoute ? "AUTO" : found[0])
       })
       void initial(() => infinite.checkIp()).then((checked) => checked && setResult(checked))
     }
@@ -129,8 +130,7 @@ export function InfiniteBar() {
         lastHeal = Date.now()
         void run("Connection lost — checking the route…", async () => {
           const outcome = await fixConnection(infinite!, (message) => setResult({ ok: true, message }), false, true)
-          setMode(outcome.mode)
-          setSelected(outcome.mode)
+          setMode(outcome.mode) // the highlight stays: the repair keeps the named mode, or Auto
           return { ok: outcome.ok, message: outcome.message, ip: outcome.ip }
         })
       })
@@ -170,30 +170,16 @@ export function InfiniteBar() {
       return applied
     })
 
-  // Auto: WARP when it connects, otherwise a direct connection. WARP is built in, so there is nothing to install and
-  // a missing Cloudflare app simply means the bundled tunnel is used.
-  const autoConnect = async () => {
-    if (busy()) return
+  // Auto: the engine's ordered search, the same one Rune runs.
+  const autoConnect = () => {
     setSelected("AUTO")
-    setBusy(true)
-    setResult({ ok: true, message: "Checking the connection (Auto)…" })
-    try {
-      // A WARP that is still coming up often fails its first connect; Direct is only the answer after three.
-      for (let attempt = 1; attempt <= 3; attempt++) {
-        const applied = await infinite!.setMode("WARP")
-        addHistory({ mode: "WARP", ok: applied.ok, ip: applied.ip })
-        if (applied.ok) {
-          setMode("WARP")
-          return setResult({ ok: true, message: `Auto: connected through WARP. ${applied.message}`, ip: applied.ip })
-        }
-        if (attempt < 3) setResult({ ok: true, message: `WARP did not connect, trying again (${attempt + 1}/3)…` })
-      }
-    } catch (error) {
-      setResult({ ok: false, message: error instanceof Error ? error.message : String(error) })
-    } finally {
-      setBusy(false)
-    }
-    await apply("NONE", "None (WARP did not connect)")
+    return run("Looking for a working route (Auto)…", async () => {
+      const applied = await infinite!.setMode("AUTO")
+      const now = await infinite!.getMode()
+      setMode(now)
+      addHistory({ mode: now, ok: applied.ok, ip: applied.ip })
+      return applied
+    })
   }
 
   const pick = async (item: { id: Choice; label: string }) => {
@@ -251,23 +237,17 @@ export function InfiniteBar() {
           type="button"
           class={button}
           disabled={busy()}
-          title="New exit address on the route in use. Keeps your session and the chat, and connects Auto first when nothing is connected."
-          onClick={() => void run("Getting a new IP…", () => infinite!.newIp?.() ?? infinite!.resetLimit())}
+          title="Free limit reached? Same connection, a different IP, checked before it is used. Keeps your chat and your sign-in."
+          onClick={() =>
+            void run("Getting a new IP…", async () => {
+              const changed = await infinite!.newIp()
+              // Under Auto the engine may have moved to the next route: the bar reads it again.
+              window.dispatchEvent(new Event("infinite-connection"))
+              return changed
+            })
+          }
         >
-          New IP
-        </button>
-        <button
-          type="button"
-          class={button}
-          disabled={busy()}
-          title="Free limit already hit? Saves the session aside and renews the IP. Asks before doing it."
-          onClick={() => {
-            // Same as Rune: it restarts the background service, so a slip of the mouse must not do it.
-            if (!window.confirm("Reset the limit?\n\nThe session is saved aside and the background service restarts with a new IP.")) return
-            void run("Limit reached — resetting the connection…", () => infinite!.resetLimit())
-          }}
-        >
-          Reset limit
+          Change IP
         </button>
         <button
           type="button"

@@ -2,7 +2,8 @@ import { Effect, Exit, Fiber } from "effect"
 import { InfiniteRpcs } from "../../shared/ipc-rpc/infinite"
 import {
   applyMode,
-  archiveAuth,
+  autoConnect,
+  setAutoRoute,
   checkIp,
   clearBurned,
   fetchList,
@@ -22,7 +23,6 @@ import {
   forceUnlock,
   lock,
   lockHolder,
-  restoreSession,
   pending,
   resumeSession,
   sessionModel,
@@ -95,9 +95,16 @@ export const infiniteHandlers = InfiniteRpcs.toLayer(
       })
     }
 
-    const setModeFlow = (mode: Parameters<typeof applyMode>[0]) =>
+    // "AUTO" is the engine's ordered search (WARP, Psiphon, Tor, Proxy, then Direct), shared with Rune.
+    // Any other mode is picked by name, and turns Auto's fallback off.
+    const setModeFlow = (mode: Parameters<typeof applyMode>[0] | "AUTO") =>
       guarded(`switching to ${mode}`,
         Effect.gen(function* () {
+          if (mode === "AUTO") {
+            yield* stopService
+            return yield* withService(() => autoConnect())
+          }
+          setAutoRoute(false)
           const previous = getMode()
           yield* stopService
           yield* Effect.tryPromise(() => setMode(mode))
@@ -116,40 +123,13 @@ export const infiniteHandlers = InfiniteRpcs.toLayer(
           const cli = yield* desktopCli.resolve
           const mode = getMode()
           if (!mode || mode === "NONE") {
+            // Direct has no IP to change. Auto searches for a route again; a picked Direct stays Direct.
+            if (!getOptions().autoRoute)
+              return { ok: false, message: "None is a direct connection: it has no IP to change. Pick a route first." } satisfies Result
             yield* stopService
-            yield* Effect.tryPromise(() => setMode("WARP"))
-            yield* Effect.tryPromise(() => leaveMode(mode, "WARP"))
+            return yield* withService(() => autoConnect())
           }
           return yield* withService(() => huntIp(cli.command, true))
-        }),
-      )
-
-    // "Reset limit": the session is archived while the service is stopped, then the IP is renewed and the new
-    // address is tested the same way, so the chat does not come back to a route that still answers "limit".
-    const resetFlow = () =>
-      guarded("resetting the limit",
-        Effect.gen(function* () {
-          const cli = yield* desktopCli.resolve
-          yield* stopService
-          const archived = yield* Effect.tryPromise(archiveAuth)
-          const mode = getMode()
-          if (!mode || mode === "NONE") {
-            yield* Effect.tryPromise(() => setMode("WARP"))
-            yield* Effect.tryPromise(() => leaveMode(mode, "WARP"))
-          }
-          const net = yield* withService(() => huntIp(cli.command, true))
-          const note = archived ? "Session saved and removed. " : "No session found. "
-          return { ...net, message: note + net.message }
-        }),
-      )
-
-    const restoreFlow = () =>
-      guarded("restoring the session",
-        Effect.gen(function* () {
-          yield* stopService
-          const result = yield* Effect.tryPromise(restoreSession)
-          yield* startService
-          return result
         }),
       )
 
@@ -255,7 +235,6 @@ export const infiniteHandlers = InfiniteRpcs.toLayer(
     return InfiniteRpcs.of({
       InfiniteGetMode: () => Effect.sync(getMode),
       InfiniteSetMode: ({ mode }) => setModeFlow(mode).pipe(Effect.map(wireResult)),
-      InfiniteResetLimit: () => resetFlow().pipe(Effect.map(wireResult)),
       InfiniteNewIp: () => newIpFlow().pipe(Effect.map(wireResult)),
       InfiniteProvidersStatus: () => recover(Effect.promise(() => providerStatus()), emptyProviders),
       InfiniteProvidersSave: (input: { deepaiKey: string; omnirouteUrl: string; omnirouteKey: string }) =>
@@ -284,7 +263,6 @@ export const infiniteHandlers = InfiniteRpcs.toLayer(
           if (fiber) yield* Fiber.interrupt(fiber)
           return { ok: true, message: holder ? `Stopped ${holder}.` : "Nothing was running." }
         }).pipe(Effect.map(wireResult)),
-      InfiniteRestoreSession: () => restoreFlow().pipe(Effect.map(wireResult)),
       InfiniteAutoRotate: ({ sessionID }) => Effect.sync(() => trigger("limit reached", sessionID)),
       InfiniteFetchList: ({ url }) => Effect.promise(() => fetchList(url)),
       InfiniteAgentsMdState: () => Effect.sync(agentsMdState),

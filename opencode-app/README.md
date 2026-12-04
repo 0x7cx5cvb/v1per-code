@@ -104,6 +104,7 @@ are listed.
 | **SOCKS5**     | your SOCKS5 server list                                    | Next server that answers               |
 | **Mullvad**    | Mullvad installed and logged in                            | Next country of your location list     |
 | **Windscribe** | Windscribe installed and logged in                         | Next location of your location list    |
+| **Psiphon**    | nothing; ships with the app                                | New Psiphon server in the region       |
 
 Only the OpenCode background service is routed, never the whole machine.
 

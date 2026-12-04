@@ -251,6 +251,8 @@ pub fn append_history(mode: &str, ok: bool, ip: &str) -> Vec<HistoryEntry> {
 pub enum WorkerMsg {
     Booted {
         mode: String,
+        /// The person picked Auto; the bar highlights Auto instead of the route it found.
+        auto_route: bool,
         auto_rotate: bool,
         fast_rotate: bool,
         attempts: i64,
@@ -460,6 +462,7 @@ pub fn spawn_boot(
             .unwrap_or_else(|| "NONE".into());
         let opts = infinite_core::engine::get_options().unwrap_or(Value::Null);
         let auto_rotate = opts["auto"].as_bool().unwrap_or(true);
+        let auto_route = opts["autoRoute"].as_bool().unwrap_or(false);
         let fast_rotate = opts["fast"].as_bool().unwrap_or(false);
         let attempts = opts["attempts"].as_i64().unwrap_or(20);
         let country = opts["country"].as_str().unwrap_or("").to_string();
@@ -500,6 +503,7 @@ pub fn spawn_boot(
             &waker,
             WorkerMsg::Booted {
                 mode,
+                auto_route,
                 auto_rotate,
                 fast_rotate,
                 attempts,
@@ -527,49 +531,21 @@ pub fn spawn_boot(
 pub fn spawn_set_mode(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>, choice: String) {
     infinite_core::watch::runtime().spawn(async move {
         if choice == "AUTO" {
-            // A WARP that is still coming up often fails its first connect; Direct is only the
-            // answer after three (packages/app/src/shell/infinite-bar.tsx autoConnect).
-            let mut warp = Value::Null;
-            for _ in 0..3 {
-                warp = infinite_core::engine::switch_mode("WARP".into()).await.unwrap_or(Value::Null);
-                if warp["ok"].as_bool() == Some(true) {
-                    break;
-                }
-            }
-            if warp["ok"].as_bool() == Some(true) {
-                let ip = warp["ip"].as_str().unwrap_or("").to_string();
-                let message = warp["message"].as_str().unwrap_or("Auto: connected through WARP.").to_string();
-                let history = append_history("WARP", true, &ip);
-                send_wake(
-                    &tx,
-                    &waker,
-                    WorkerMsg::ModeResult {
-                        selected: "AUTO".into(),
-                        mode: "WARP".into(),
-                        ok: true,
-                        message: format!("Auto: {message}"),
-                        ip,
-                        needs_restart: true,
-                        history,
-                    },
-                );
-                return;
-            }
-            let direct = infinite_core::engine::switch_mode("NONE".into()).await.unwrap_or(Value::Null);
-            let ok = direct["ok"].as_bool().unwrap_or(true);
-            let ip = direct["ip"].as_str().unwrap_or("").to_string();
-            let history = append_history("NONE", ok, &ip);
+            // Auto lives in the engine, shared with the Electron app: WARP, Psiphon, Tor, Proxy, in
+            // that order, and Direct when none connects.
+            let v = infinite_core::engine::auto_connect().await.unwrap_or(Value::Null);
+            let mode = v["mode"].as_str().unwrap_or("NONE").to_string();
+            let ok = v["ok"].as_bool().unwrap_or(false);
+            let ip = v["ip"].as_str().unwrap_or("").to_string();
+            let history = append_history(&mode, ok, &ip);
             send_wake(
                 &tx,
                 &waker,
                 WorkerMsg::ModeResult {
-                    selected: "NONE".into(),
-                    mode: "NONE".into(),
+                    selected: "AUTO".into(),
+                    mode,
                     ok,
-                    message: direct["message"]
-                        .as_str()
-                        .unwrap_or("None (WARP did not connect)")
-                        .to_string(),
+                    message: v["message"].as_str().unwrap_or("Auto").to_string(),
                     ip,
                     needs_restart: true,
                     history,
@@ -577,6 +553,8 @@ pub fn spawn_set_mode(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>, choice:
             );
             return;
         }
+        // A mode picked by name stays that mode: no Auto fallback behind it.
+        let _ = infinite_core::engine::set_auto_route(false);
 
         // Every button goes through the same switch: leave the old mode, connect, answer. A plain
         // `set_mode` only saved the name and never started a tunnel, so the mode changed on screen
@@ -675,6 +653,10 @@ pub fn spawn_rotate(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>, mode: Str
 /// "New IP": rotates the route in use and reports the address it got. Nothing about the session
 /// changes, so the chat, the settings and the sign-in stay where they are; a route that had to be
 /// connected first needs the service restarted with its new proxy.
+fn auto_route() -> bool {
+    infinite_core::engine::get_options().is_ok_and(|o| o["autoRoute"].as_bool() == Some(true))
+}
+
 pub fn spawn_new_ip(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>) {
     infinite_core::watch::runtime().spawn(async move {
         let before = infinite_core::engine::get_mode()
@@ -696,11 +678,7 @@ pub fn spawn_new_ip(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>) {
                     &tx,
                     &waker,
                     WorkerMsg::ModeResult {
-                        selected: if used == "WARP" && before != "WARP" {
-                            "AUTO".into()
-                        } else {
-                            used.clone()
-                        },
+                        selected: if auto_route() { "AUTO".into() } else { used.clone() },
                         mode: after.clone(),
                         ok,
                         message: v["message"].as_str().unwrap_or("New IP").to_string(),
@@ -732,35 +710,23 @@ pub fn spawn_new_ip(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>) {
 
 pub fn spawn_fix_connection(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>) {
     infinite_core::watch::runtime().spawn(async move {
-        for candidate in ["WARP", "TOR", "PROXY", "NONE"] {
-            if let Ok(v) = infinite_core::engine::switch_mode(candidate.into()).await
-                && v["ok"].as_bool() == Some(true)
-            {
-                let ip = v["ip"].as_str().unwrap_or("").to_string();
-                let history = append_history(candidate, true, &ip);
-                send_wake(
-                    &tx,
-                    &waker,
-                    WorkerMsg::ModeResult {
-                        selected: if candidate == "WARP" { "AUTO".into() } else { candidate.into() },
-                        mode: candidate.into(),
-                        ok: true,
-                        message: format!("Fixed via {candidate}: {}", v["message"].as_str().unwrap_or("connected")),
-                        ip,
-                        needs_restart: true,
-                        history,
-                    },
-                );
-                return;
-            }
-        }
+        // "Fix connection" is Auto: the same order, and the bar then shows Auto.
+        let v = infinite_core::engine::auto_connect().await.unwrap_or(Value::Null);
+        let mode = v["mode"].as_str().unwrap_or("NONE").to_string();
+        let ok = v["ok"].as_bool().unwrap_or(false);
+        let ip = v["ip"].as_str().unwrap_or("").to_string();
+        let history = append_history(&mode, ok, &ip);
         send_wake(
             &tx,
             &waker,
-            WorkerMsg::IpChecked {
-                ok: false,
-                message: "No working route found".into(),
-                ip: String::new(),
+            WorkerMsg::ModeResult {
+                selected: "AUTO".into(),
+                mode,
+                ok,
+                message: v["message"].as_str().unwrap_or("No working route found").to_string(),
+                ip,
+                needs_restart: true,
+                history,
             },
         );
     });
@@ -861,57 +827,6 @@ pub fn spawn_save_options(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>, inp
     });
 }
 
-/// "Reset limit": the session is put aside, then the IP is renewed. Restarts the sidecar even when
-/// the rotation fails, because the archived credentials must not keep running.
-pub fn spawn_reset_limit(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>) {
-    infinite_core::watch::runtime().spawn(async move {
-        let res = infinite_core::engine::reset_limit().await;
-        let current = infinite_core::engine::get_mode()
-            .ok()
-            .and_then(|v| v.as_str().map(ToOwned::to_owned))
-            .unwrap_or_default();
-        match res {
-            Ok(v) => {
-                let ok = v["ok"].as_bool().unwrap_or(false);
-                let archived = v["archived"].as_bool().unwrap_or(false);
-                let ip = v["ip"].as_str().unwrap_or("").to_string();
-                let history = append_history(&current, ok, &ip);
-                send_wake(
-                    &tx,
-                    &waker,
-                    WorkerMsg::ModeResult {
-                        selected: current.clone(),
-                        mode: current,
-                        ok,
-                        message: v["message"]
-                            .as_str()
-                            .unwrap_or("Limit reset")
-                            .to_string(),
-                        ip,
-                        needs_restart: ok || archived,
-                        history,
-                    },
-                );
-            }
-            Err(e) => {
-                let history = append_history(&current, false, "");
-                send_wake(
-                    &tx,
-                    &waker,
-                    WorkerMsg::ModeResult {
-                        selected: current.clone(),
-                        mode: current,
-                        ok: false,
-                        message: e,
-                        ip: String::new(),
-                        needs_restart: true, // the session may already be archived: restart so the sidecar does not keep its credentials
-                        history,
-                    },
-                );
-            }
-        }
-    });
-}
 pub fn spawn_clear_burned(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>) {
     infinite_core::watch::runtime().spawn(async move {
         let res = infinite_core::engine::clear_burned().await;
@@ -988,40 +903,6 @@ pub fn spawn_refresh_status(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>) {
                 ok: true,
             },
         );
-    });
-}
-
-/// Restoring writes `auth.json` back, so the sidecar has to restart for the identity to be used.
-pub fn spawn_restore_session(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>) {
-    infinite_core::watch::runtime().spawn(async move {
-        let mode = infinite_core::engine::get_mode()
-            .ok()
-            .and_then(|v| v.as_str().map(ToOwned::to_owned))
-            .unwrap_or_default();
-        match infinite_core::engine::restore_session().await {
-            Ok(v) => send_wake(
-                &tx,
-                &waker,
-                WorkerMsg::ModeResult {
-                    selected: mode.clone(),
-                    mode,
-                    ok: v["ok"].as_bool().unwrap_or(true),
-                    message: v["message"].as_str().unwrap_or("Session identity restored").to_string(),
-                    ip: v["ip"].as_str().unwrap_or("").to_string(),
-                    needs_restart: v["ok"].as_bool() == Some(true),
-                    history: Vec::new(),
-                },
-            ),
-            Err(e) => send_wake(
-                &tx,
-                &waker,
-                WorkerMsg::IpChecked {
-                    ok: false,
-                    message: e,
-                    ip: String::new(),
-                },
-            ),
-        }
     });
 }
 

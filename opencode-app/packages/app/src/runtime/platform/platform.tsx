@@ -175,19 +175,17 @@ type PlatformBase = {
   /** OpenCode Infinite: proxy mode and limit reset controls (desktop only) */
   infinite?: {
     getMode(): Promise<"WARP" | "TOR" | "PROXY" | "SOCKS" | "MULLVAD" | "WINDSCRIBE" | "PSIPHON" | "NONE">
-    setMode(mode: "WARP" | "TOR" | "PROXY" | "SOCKS" | "MULLVAD" | "WINDSCRIBE" | "PSIPHON" | "NONE"): Promise<{ ok: boolean; message: string; ip?: string }>
-    resetLimit(): Promise<{ ok: boolean; message: string; ip?: string }>
+    setMode(mode: "AUTO" | "WARP" | "TOR" | "PROXY" | "SOCKS" | "MULLVAD" | "WINDSCRIBE" | "PSIPHON" | "NONE"): Promise<{ ok: boolean; message: string; ip?: string }>
     /** Rotates the route in use and reports the new address. Optional so older desktop builds still type-check. */
-    newIp?(): Promise<{ ok: boolean; message: string; ip?: string }>
+    newIp(): Promise<{ ok: boolean; message: string; ip?: string }>
     /** Cancels the action holding the connection lock, so another connection can be chosen at once. */
     stop(): Promise<{ ok: boolean; message: string; ip?: string }>
     providersStatus(): Promise<{ deepai: boolean; deepaiKey: boolean; omniroute: boolean; omnirouteKey: boolean; omnirouteUrl: string }>
     providersSave(input: { deepaiKey: string; omnirouteUrl: string; omnirouteKey: string }): Promise<{ ok: boolean; message: string; ip?: string }>
     providersDeepAILogin(): Promise<{ ok: boolean; message: string; ip?: string }>
-    getOptions(): Promise<{ auto: boolean; country: string; custom: string; fast: boolean; attempts: number; rotateUrl: string; vpnLocations: string; socks: string; chain: string; warpEngine: string; burned: number }>
+    getOptions(): Promise<{ auto: boolean; country: string; custom: string; fast: boolean; attempts: number; rotateUrl: string; vpnLocations: string; socks: string; chain: string; warpEngine: string; burned: number; autoRoute?: boolean }>
     setOptions(options: { auto: boolean; country: string; custom: string; fast: boolean; attempts: number; rotateUrl: string; vpnLocations: string; socks: string; chain: string; warpEngine: string; burned: number }): Promise<{ auto: boolean; country: string; custom: string; fast: boolean; attempts: number; rotateUrl: string; vpnLocations: string; socks: string; chain: string; warpEngine: string; burned: number }>
     checkIp(): Promise<{ ok: boolean; message: string; ip?: string }>
-    restoreSession(): Promise<{ ok: boolean; message: string; ip?: string }>
     autoRotate(sessionID: string): Promise<void>
     fetchList(url: string): Promise<{ ok: boolean; text: string }>
     agentsMdState(): Promise<InfiniteAgentsMd>

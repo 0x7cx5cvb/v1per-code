@@ -23,7 +23,7 @@ use rune::{Color, El, Key, KeyEvent, TextEdit, Tx};
 pub const OVERLAY_ID: &str = "dialog.infinite";
 
 pub const MODES: &[(&str, &str, &str)] = &[
-    ("AUTO", "Auto", "WARP when it works, otherwise a direct connection."),
+    ("AUTO", "Auto", "Tries WARP, Psiphon, Tor and Proxy in that order and uses the first that works. When a route runs out of clean IPs, moves to the next one."),
     ("WARP", "WARP", "Cloudflare WARP tunnel, built into OpenCode."),
     ("TOR", "Tor", "Tor network. Changes exit node on rotation."),
     ("PROXY", "Proxy", "Your proxy list, or the free list when empty."),
@@ -78,7 +78,6 @@ pub enum DialogKind {
     #[default]
     Closed,
     Status,
-    ResetLimit,
     SettingsBasic,
     SettingsAdvanced,
     #[allow(dead_code)]
@@ -409,6 +408,7 @@ pub fn poll(host: &mut dyn InfiniteHost, now: f64, _tx: &mut Tx) -> bool {
         match msg {
             worker::WorkerMsg::Booted {
                 mode,
+                auto_route,
                 auto_rotate,
                 fast_rotate,
                 attempts,
@@ -430,7 +430,7 @@ pub fn poll(host: &mut dyn InfiniteHost, now: f64, _tx: &mut Tx) -> bool {
                 history,
             } => {
                 st.busy = false;
-                st.selected = if mode == "WARP" { "AUTO".into() } else { mode.clone() };
+                st.selected = if auto_route { "AUTO".into() } else { mode.clone() };
                 st.mode = mode;
                 st.auto_rotate = auto_rotate;
                 st.fast_rotate = fast_rotate;
@@ -699,17 +699,6 @@ pub fn new_ip_now(host: &mut dyn InfiniteHost) {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub fn reset_limit_now(host: &mut dyn InfiniteHost) {
-    let waker = host.waker();
-    let st = host.infinite_mut();
-    if st.busy {
-        return;
-    }
-    st.busy = true;
-    st.status_message = "Resetting the limit…".into();
-    worker::spawn_reset_limit(st.tx.clone(), waker);
-}
-#[cfg(not(target_arch = "wasm32"))]
 pub fn fix_connection(host: &mut dyn InfiniteHost) {
     let waker = host.waker();
     let st = host.infinite_mut();
@@ -872,18 +861,6 @@ pub fn ensure_providers_now(host: &mut dyn InfiniteHost) {
     }
     st.busy = true;
     worker::spawn_ensure_providers(st.tx.clone(), waker);
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-pub fn restore_session_now(host: &mut dyn InfiniteHost) {
-    let waker = host.waker();
-    let st = host.infinite_mut();
-    if st.busy {
-        return;
-    }
-    st.busy = true;
-    st.status_message = "Restoring session identity…".into();
-    worker::spawn_restore_session(st.tx.clone(), waker);
 }
 
 #[cfg(not(target_arch = "wasm32"))]
