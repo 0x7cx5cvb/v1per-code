@@ -281,61 +281,74 @@ pub(super) async fn warp_direct_start(port: u16, force_new: bool) -> Result<(), 
     let conf_f = state_dir().join("warp-direct.conf");
     let log_f = state_dir().join("warp-direct.log");
     let _ = std::fs::write(&conf_f, conf);
-    let _ = std::fs::write(&log_f, "");
-    let log_out = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&log_f)
-        .ok();
-    let mut cmd = Command::new(&exe);
-    cmd.args(["-c", &conf_f.to_string_lossy()])
-        .stdin(Stdio::null());
-    if let Some(f) = log_out
-        && let Ok(f2) = f.try_clone()
-    {
-        cmd.stdout(Stdio::from(f)).stderr(Stdio::from(f2));
-    } else {
-        cmd.stdout(Stdio::null()).stderr(Stdio::null());
-    }
-    #[cfg(target_os = "windows")]
-    cmd.creation_flags(0x0800_0000);
-    let child = cmd.spawn().map_err(|e| e.to_string())?;
-    if let Ok(mut g) = st().lock() {
-        g.warp_child = Some(child);
-    }
-
-    let deadline = Instant::now() + Duration::from_secs(25);
-    while Instant::now() < deadline {
-        let alive = st()
-            .lock()
-            .ok()
-            .and_then(|mut g| {
-                g.warp_child
-                    .as_mut()
-                    .map(|c| c.try_wait().ok().flatten().is_none())
-            })
-            .unwrap_or(false);
-        if !alive {
-            return Err(format!(
-                "The WARP tunnel stopped as soon as it started: {}",
-                tail_warp_log()
-            ));
-        }
-        let left = deadline
-            .saturating_duration_since(Instant::now())
-            .as_millis() as u64;
-        if tokio::task::spawn_blocking(move || ready_probe(port, left.clamp(250, 2_000)))
-            .await
-            .unwrap_or(false)
+    // A second try only when the port was taken: a tunnel left over from another start (or another
+    // copy of the app starting WARP at the same moment) is put down, and this one binds again.
+    'start: for attempt in 0..2 {
+        let _ = std::fs::write(&log_f, "");
+        let log_out = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&log_f)
+            .ok();
+        let mut cmd = Command::new(&exe);
+        cmd.args(["-c", &conf_f.to_string_lossy()])
+            .stdin(Stdio::null());
+        if let Some(f) = log_out
+            && let Ok(f2) = f.try_clone()
         {
-            return Ok(());
+            cmd.stdout(Stdio::from(f)).stderr(Stdio::from(f2));
+        } else {
+            cmd.stdout(Stdio::null()).stderr(Stdio::null());
         }
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        #[cfg(target_os = "windows")]
+        cmd.creation_flags(0x0800_0000);
+        let child = cmd.spawn().map_err(|e| e.to_string())?;
+        if let Ok(mut g) = st().lock() {
+            g.warp_child = Some(child);
+        }
+
+        let deadline = Instant::now() + Duration::from_secs(25);
+        while Instant::now() < deadline {
+            let alive = st()
+                .lock()
+                .ok()
+                .and_then(|mut g| {
+                    g.warp_child
+                        .as_mut()
+                        .map(|c| c.try_wait().ok().flatten().is_none())
+                })
+                .unwrap_or(false);
+            if !alive {
+                let said = tail_warp_log();
+                if attempt == 0 && port_taken(&said) {
+                    let _ = tokio::task::spawn_blocking(move || kill_lingering(port, &["wireproxy"])).await;
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                    continue 'start;
+                }
+                return Err(format!("The WARP tunnel stopped as soon as it started: {said}"));
+            }
+            let left = deadline
+                .saturating_duration_since(Instant::now())
+                .as_millis() as u64;
+            if tokio::task::spawn_blocking(move || ready_probe(port, left.clamp(250, 2_000)))
+                .await
+                .unwrap_or(false)
+            {
+                return Ok(());
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        return Err(format!(
+            "The WARP tunnel did not answer in time: {}",
+            tail_warp_log()
+        ));
     }
-    Err(format!(
-        "The WARP tunnel did not answer in time: {}",
-        tail_warp_log()
-    ))
+    Err("The WARP tunnel could not start.".into())
+}
+
+/// wireproxy's own words when its HTTP port is held: Go's Unix text, and Windows' WSAEADDRINUSE.
+pub(super) fn port_taken(log: &str) -> bool {
+    log.contains("address already in use") || log.contains("Only one usage of each socket address")
 }
 
 fn warp_engine() -> String {
