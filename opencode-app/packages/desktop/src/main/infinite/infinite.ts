@@ -33,6 +33,8 @@ export type Options = {
   chain: string
   warpEngine: "auto" | "client" | "builtin"
   burned: number
+  /// The person picked Auto (engine-owned; setOptions leaves it alone).
+  autoRoute?: boolean
 }
 export type AgentsMdPreset = { id: string; name: string; length: number }
 export type AgentsMd = {
@@ -76,6 +78,8 @@ const native = loadRustAddon<{
   probeIp(command: readonly string[], model?: string): Promise<"ok" | "limit" | "failed" | "retry">
   cleanupProbeSessions(): Promise<number>
   huntIp(command: readonly string[], forceProbe?: boolean, model?: string, timeStr?: string): Promise<Result>
+  autoConnect(): Promise<Result & { mode?: Mode }>
+  setAutoRoute(on: boolean): unknown
   autoStatus(text: string, done?: boolean, timeStr?: string): void
   limitRetry(block: string): boolean
   limitSession(block: string): string | undefined
@@ -143,6 +147,8 @@ export const forceUnlock = () => native.forceUnlock(Date.now())
 export const lockHolder = () => native.lockHolder(Date.now())
 export const rotateOnly = () => native.rotateOnly()
 export const probeIp = (command: readonly string[], model?: string) => native.probeIp(command, model)
+export const autoConnect = () => native.autoConnect()
+export const setAutoRoute = (on: boolean) => native.setAutoRoute(on)
 export const huntIp = (command: readonly string[], forceProbe?: boolean, model?: string) =>
   native.huntIp(command, forceProbe, model, new Date().toLocaleTimeString())
 export const autoStatus = (text: string, done?: boolean) =>

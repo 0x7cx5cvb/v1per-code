@@ -100,6 +100,14 @@ pub async fn cleanup_probe_sessions() -> Result<f64, String> {
     infinite_core::engine::cleanup_probe_sessions().await
 }
 
+pub async fn auto_connect() -> Result<Value, String> {
+    infinite_core::engine::auto_connect().await
+}
+
+pub fn set_auto_route(on: bool) -> Result<Value, String> {
+    infinite_core::engine::set_auto_route(on)
+}
+
 pub async fn hunt_ip(
     command: Vec<String>,
     force_probe: Option<bool>,

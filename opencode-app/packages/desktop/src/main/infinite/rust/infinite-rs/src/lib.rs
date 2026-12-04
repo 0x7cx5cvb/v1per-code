@@ -270,6 +270,25 @@ pub async fn cleanup_probe_sessions() -> napi::Result<f64> {
     .await
 }
 
+/// `autoConnect`.
+#[napi(js_name = "autoConnect")]
+pub async fn auto_connect() -> napi::Result<String> {
+    run_async(async move {
+        let out = port::auto_connect().await?;
+        crate::js::to_json(&out)
+    })
+    .await
+}
+
+/// `setAutoRoute`.
+#[napi(js_name = "setAutoRoute")]
+pub fn set_auto_route(on: bool) -> napi::Result<String> {
+    run(move || {
+        let out = port::set_auto_route(on)?;
+        crate::js::to_json(&out)
+    })
+}
+
 /// `huntIp`.
 #[napi(js_name = "huntIp")]
 pub async fn hunt_ip(command: Vec<String>, force_probe: Option<bool>, model: Option<String>, time_str: Option<String>) -> napi::Result<String> {

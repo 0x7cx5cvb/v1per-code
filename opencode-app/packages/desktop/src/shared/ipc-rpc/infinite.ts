@@ -2,6 +2,8 @@ import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
 
 const Mode = Schema.Literals(["WARP", "TOR", "PROXY", "SOCKS", "MULLVAD", "WINDSCRIBE", "PSIPHON", "NONE"])
+// A pick in the bar: a mode by name, or Auto (the engine's ordered search).
+const Pick = Schema.Literals(["AUTO", "WARP", "TOR", "PROXY", "SOCKS", "MULLVAD", "WINDSCRIBE", "PSIPHON", "NONE"])
 
 const Result = Schema.Struct({
   ok: Schema.Boolean,
@@ -11,7 +13,7 @@ const Result = Schema.Struct({
 
 export const InfiniteGetMode = Rpc.make("InfiniteGetMode", { success: Mode })
 
-export const InfiniteSetMode = Rpc.make("InfiniteSetMode", { payload: { mode: Mode }, success: Result })
+export const InfiniteSetMode = Rpc.make("InfiniteSetMode", { payload: { mode: Pick }, success: Result })
 
 export const InfiniteResetLimit = Rpc.make("InfiniteResetLimit", { success: Result })
 
@@ -59,6 +61,7 @@ const Options = Schema.Struct({
   chain: Schema.String,
   warpEngine: Schema.String,
   burned: Schema.Number,
+  autoRoute: Schema.optionalKey(Schema.Boolean),
 })
 
 export const InfiniteClearBurned = Rpc.make("InfiniteClearBurned", { success: Result })

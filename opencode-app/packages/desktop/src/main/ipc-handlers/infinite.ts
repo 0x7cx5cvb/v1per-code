@@ -3,6 +3,8 @@ import { InfiniteRpcs } from "../../shared/ipc-rpc/infinite"
 import {
   applyMode,
   archiveAuth,
+  autoConnect,
+  setAutoRoute,
   checkIp,
   clearBurned,
   fetchList,
@@ -95,9 +97,16 @@ export const infiniteHandlers = InfiniteRpcs.toLayer(
       })
     }
 
-    const setModeFlow = (mode: Parameters<typeof applyMode>[0]) =>
+    // "AUTO" is the engine's ordered search (WARP, Psiphon, Tor, Proxy, then Direct), shared with Rune.
+    // Any other mode is picked by name, and turns Auto's fallback off.
+    const setModeFlow = (mode: Parameters<typeof applyMode>[0] | "AUTO") =>
       guarded(`switching to ${mode}`,
         Effect.gen(function* () {
+          if (mode === "AUTO") {
+            yield* stopService
+            return yield* withService(() => autoConnect())
+          }
+          setAutoRoute(false)
           const previous = getMode()
           yield* stopService
           yield* Effect.tryPromise(() => setMode(mode))
@@ -116,9 +125,11 @@ export const infiniteHandlers = InfiniteRpcs.toLayer(
           const cli = yield* desktopCli.resolve
           const mode = getMode()
           if (!mode || mode === "NONE") {
+            // Direct has no IP to change. Auto searches for a route again; a picked Direct stays Direct.
+            if (!getOptions().autoRoute)
+              return { ok: false, message: "None is a direct connection: it has no IP to change. Pick a route first." } satisfies Result
             yield* stopService
-            yield* Effect.tryPromise(() => setMode("WARP"))
-            yield* Effect.tryPromise(() => leaveMode(mode, "WARP"))
+            return yield* withService(() => autoConnect())
           }
           return yield* withService(() => huntIp(cli.command, true))
         }),
