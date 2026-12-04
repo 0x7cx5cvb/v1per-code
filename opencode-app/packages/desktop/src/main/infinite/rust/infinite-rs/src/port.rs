@@ -44,14 +44,6 @@ pub fn service_env() -> Result<Value, String> {
     infinite_core::engine::service_env()
 }
 
-pub async fn archive_auth() -> Result<Value, String> {
-    infinite_core::engine::archive_auth().await
-}
-
-pub async fn restore_session() -> Result<Value, String> {
-    infinite_core::engine::restore_session().await
-}
-
 pub async fn prepare_mode() -> Result<Value, String> {
     infinite_core::engine::prepare_mode().await
 }

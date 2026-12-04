@@ -109,6 +109,8 @@ configured; turning it back on needs no restart.
 
 **The portable executable shows "Unpacking failed".** Free some disk space in the data folder above and run it again; a half-unpacked folder is replaced on the next start.
 
+**WARP drops when both apps are open.** The Rune and Electron apps share the WARP tunnel port (40001) and the local gate (18120), so a WARP rotation in one restarts the other's tunnel. Run one app at a time, or put one of them on a mode other than WARP.
+
 **Nothing starts.** Check `%APPDATA%\rune-opencode\cli\` â€” the sidecar is unpacked there on first run. A stale `opencode-cli.exe` can be deleted; it is re-extracted on the next launch.
 
 ## Build

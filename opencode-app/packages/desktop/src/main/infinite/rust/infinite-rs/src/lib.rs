@@ -133,26 +133,6 @@ pub fn service_env() -> napi::Result<String> {
     })
 }
 
-/// `archiveAuth`.
-#[napi(js_name = "archiveAuth")]
-pub async fn archive_auth() -> napi::Result<String> {
-    run_async(async move {
-        let out = port::archive_auth().await?;
-        crate::js::to_json(&out)
-    })
-    .await
-}
-
-/// `restoreSession`.
-#[napi(js_name = "restoreSession")]
-pub async fn restore_session() -> napi::Result<String> {
-    run_async(async move {
-        let out = port::restore_session().await?;
-        crate::js::to_json(&out)
-    })
-    .await
-}
-
 /// `prepareMode`.
 #[napi(js_name = "prepareMode")]
 pub async fn prepare_mode() -> napi::Result<String> {

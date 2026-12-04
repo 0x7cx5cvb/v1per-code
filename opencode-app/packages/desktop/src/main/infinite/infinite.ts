@@ -62,8 +62,6 @@ const native = loadRustAddon<{
   setMode(next: Mode): Promise<void>
   proxyEnv(): Record<string, string>
   serviceEnv(): Record<string, string>
-  archiveAuth(): Promise<boolean>
-  restoreSession(): Promise<Result>
   prepareMode(): Promise<void>
   rotate(m: Mode): Promise<Result>
   applyMode(next: Mode): Promise<Result>
@@ -136,8 +134,6 @@ export const getMode = () => native.getMode()
 export const setMode = (next: Mode) => native.setMode(next)
 export const proxyEnv = () => native.proxyEnv()
 export const serviceEnv = () => native.serviceEnv()
-export const archiveAuth = () => native.archiveAuth()
-export const restoreSession = () => native.restoreSession()
 export const prepareMode = () => native.prepareMode()
 export const rotate = (m: Mode) => native.rotate(m)
 export const applyMode = (next: Mode) => native.applyMode(next)

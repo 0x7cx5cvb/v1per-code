@@ -244,7 +244,7 @@ export function InfiniteBar() {
           title="Free limit reached? Same connection, a different IP, checked before it is used. Keeps your chat and your sign-in."
           onClick={() =>
             void run("Getting a new IP…", async () => {
-              const changed = await (infinite!.newIp?.() ?? infinite!.resetLimit())
+              const changed = await infinite!.newIp()
               // Under Auto the engine may have moved to the next route: the bar reads it again.
               window.dispatchEvent(new Event("infinite-connection"))
               return changed

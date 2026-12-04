@@ -15,7 +15,6 @@ export const InfiniteGetMode = Rpc.make("InfiniteGetMode", { success: Mode })
 
 export const InfiniteSetMode = Rpc.make("InfiniteSetMode", { payload: { mode: Pick }, success: Result })
 
-export const InfiniteResetLimit = Rpc.make("InfiniteResetLimit", { success: Result })
 
 export const InfiniteNewIp = Rpc.make("InfiniteNewIp", { success: Result })
 
@@ -40,7 +39,6 @@ export const InfiniteProvidersDeepAILogin = Rpc.make("InfiniteProvidersDeepAILog
 
 export const InfiniteCheckIp = Rpc.make("InfiniteCheckIp", { success: Result })
 
-export const InfiniteRestoreSession = Rpc.make("InfiniteRestoreSession", { success: Result })
 
 export const InfiniteAutoRotate = Rpc.make("InfiniteAutoRotate", { payload: { sessionID: Schema.String } })
 
@@ -174,14 +172,12 @@ export const InfiniteRpcs = RpcGroup.make(
   InfiniteSetOptions,
   InfiniteGetMode,
   InfiniteSetMode,
-  InfiniteResetLimit,
   InfiniteNewIp,
   InfiniteStop,
   InfiniteProvidersStatus,
   InfiniteProvidersSave,
   InfiniteProvidersDeepAILogin,
   InfiniteCheckIp,
-  InfiniteRestoreSession,
   InfiniteAutoRotate,
   InfiniteFetchList,
 )
