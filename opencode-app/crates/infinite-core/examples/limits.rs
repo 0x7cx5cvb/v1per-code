@@ -57,7 +57,11 @@ async fn say(prompt: String) -> String {
     };
     // LIMIT_PROXY=http://127.0.0.1:18121 skips the shared gate port: with the app open, that port is
     // the app's own gate and would carry the probe over the app's route instead of this run's.
-    if let Ok(p) = std::env::var("LIMIT_PROXY") {
+    // LIMIT_PROXY=upstream uses the route's own upstream (not the gate), whatever the mode.
+    let wanted = std::env::var("LIMIT_PROXY").ok().and_then(|p| {
+        if p == "upstream" { infinite_core::engine::upstream_url() } else { Some(p) }
+    });
+    if let Some(p) = wanted {
         for k in ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"] {
             env_map.insert(k.into(), serde_json::Value::String(p.clone()));
         }

@@ -40,7 +40,7 @@ xattr -dr com.apple.quarantine /Applications/OpenCode.app
 
 ## What the desktop includes
 
-- **Auto:** Tries WARP, Psiphon, Lantern, URnetwork, Tor and Proxy in that order and uses the first that connects; Direct when none does. While Auto is picked, a route that runs out of clean IPs hands over to the next one. The bar keeps showing **Auto**.
+- **Auto:** Tries WARP, Psiphon and Lantern in that order (the routes whose new IP resets the free limit) and uses the first that connects; Direct when none does. While Auto is picked, a route that runs out of clean IPs hands over to the next one. The bar keeps showing **Auto**.
 - **Network modes:** built-in WARP, Psiphon, Lantern, URnetwork, Tor, HTTP proxy, SOCKS5, Mullvad and Windscribe. Only OpenCode uses the selected route; the browser and other apps stay direct.
 - **Change IP:** One press, same route, a new exit address. Keeps the chat and the sign-in, tests the new address on a temporary chat, and keeps rotating while the free model still answers "limit". A mode you picked by name stays that mode: when it runs out of clean addresses the message says so and nothing else changes. Only **Auto** moves on to the next route. On **None** there is no IP to change, so it says so (under Auto it searches for a route again).
 - **Auto-rotate:** on by default. After a free limit, new IPs are tried on a temporary chat. Default is **15 attempts** (15 to 50 in Settings). The first IP that answers is used, then the waiting chats resume.
@@ -144,7 +144,7 @@ The `sha512` value inside `latest.yml` is updater metadata, not the public check
 
 ## Troubleshooting
 
-**The limit notice stays red and the IP does not change.** Open **Status › Fix connection**. It runs Auto (WARP, Psiphon, Lantern, URnetwork, Tor, Proxy, then Direct) and says which route it found. The repair that runs by itself every few minutes only reconnects the route in use: it never swaps a mode you picked by name.
+**The limit notice stays red and the IP does not change.** Open **Status › Fix connection**. It runs Auto (WARP, Psiphon, Lantern, then Direct) and says which route it found. The repair that runs by itself every few minutes only reconnects the route in use: it never swaps a mode you picked by name.
 
 **Auto-rotate runs but the chat hits the limit again.** That IP was already spent. Infinite remembers used IPs and does not hand the same one back immediately. If the account itself is limited, another IP cannot help.
 

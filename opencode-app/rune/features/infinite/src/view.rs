@@ -1083,12 +1083,6 @@ fn advanced_settings_body<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
         .wrap()
         .center_y()
         .child(
-            chip::<H>(p, "inf-chain-save", "Save", true, busy, "").on_press_tx(|s: &mut H, tx: &mut Tx| {
-                tx.instant();
-                crate::save_chain_section(s);
-            }),
-        )
-        .child(
             button(
                 format!(
                     "Forget {} used {}",
@@ -1206,20 +1200,11 @@ fn advanced_settings_body<H: InfiniteHost + 'static>(s: &H, p: &Pal) -> El {
         .child(card_box(
             p,
             "inf-card-chain",
-            "Failover chain",
-            "Modes Auto-rotate falls back to, in order, when the chosen one cannot get a fresh IP, for example TOR,PROXY. Empty keeps it on the chosen mode.",
+            "Used IPs",
+            "Moving to another route when this one runs out of clean IPs is what Auto does.",
             col()
                 .w_full()
                 .gap(10.0)
-                .child(
-                    TextInput::new(&st.chain_input)
-                        .placeholder("TOR,PROXY")
-                        .label("Failover chain")
-                        .width(None)
-                        .height(34.0)
-                        .on_edit(|s: &mut H| &mut s.infinite_mut().chain_input)
-                        .build(kit(p)),
-                )
                 .child(chain_actions)
                 .child(text("A rotation never hands out an IP this run already used. Short lists start over on their own once every entry was used; forget them here to allow a known good one right away.").font(SMALL).color(p.muted).w_full().wrap()),
         ))

@@ -23,7 +23,7 @@ use rune::{Color, El, Key, KeyEvent, TextEdit, Tx};
 pub const OVERLAY_ID: &str = "dialog.infinite";
 
 pub const MODES: &[(&str, &str, &str)] = &[
-    ("AUTO", "Auto", "Tries WARP, Psiphon, Lantern, URnetwork, Tor and Proxy in that order and uses the first that works. When a route runs out of clean IPs, moves to the next one."),
+    ("AUTO", "Auto", "Tries WARP, Psiphon and Lantern in that order and uses the first that works. When a route runs out of clean IPs, moves to the next one."),
     ("WARP", "WARP", "Cloudflare WARP tunnel, built into OpenCode."),
     ("TOR", "Tor", "Tor network. Changes exit node on rotation."),
     ("PROXY", "Proxy", "Your proxy list, or the free list when empty."),
@@ -806,21 +806,6 @@ pub fn save_socks_section(host: &mut dyn InfiniteHost) {
         "Cleared.".into()
     } else {
         format!("Saved {count} {}. Used when you pick SOCKS5.", if count == 1 { "server" } else { "servers" })
-    });
-    let snap = options_snapshot(st);
-    worker::spawn_save_options(st.tx.clone(), waker, snap);
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-pub fn save_chain_section(host: &mut dyn InfiniteHost) {
-    let waker = host.waker();
-    let st = host.infinite_mut();
-    st.busy = true;
-    let trimmed = st.chain_input.text.trim().to_string();
-    st.chain_note = Some(if trimmed.is_empty() {
-        "Cleared; only the chosen mode is used.".into()
-    } else {
-        format!("Saved: {trimmed}.")
     });
     let snap = options_snapshot(st);
     worker::spawn_save_options(st.tx.clone(), waker, snap);

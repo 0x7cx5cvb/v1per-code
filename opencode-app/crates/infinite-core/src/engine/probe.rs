@@ -497,7 +497,7 @@ pub(super) fn cli_command_impl() -> Option<Vec<String>> {
     None
 }
 
-/// Walks the route and the chain the person set, and nothing else.
+/// Walks the route in use, and nothing else; under Auto a spent route hands over to the next.
 pub(super) async fn hunt_ip_impl(
     command: Vec<String>,
     force_probe: Option<bool>,
@@ -526,7 +526,7 @@ pub(super) async fn hunt_ip_impl(
     Ok(net)
 }
 
-/// Moves to the next route of the chain. The last route keeps the remaining attempts instead of
+/// Moves to the next stage. The last stage keeps the remaining attempts instead of
 /// ending the hunt early, with a short pause so a tunnel that is still coming up gets a chance.
 async fn next_stage(stage: &mut usize, len: usize) {
     if *stage + 1 < len {
@@ -543,15 +543,9 @@ async fn hunt_chain(
     time_str: Option<String>,
 ) -> Result<Value, String> {
     let start_mode = get_mode()?.as_str().unwrap_or("NONE").to_string();
-    let chain_str = super::normalize_chain(&load_saved().chain, &start_mode);
-    let mut chain = vec![start_mode.clone()];
-    chain.extend(
-        chain_str
-            .split(',')
-            .filter(|s| !s.is_empty())
-            .map(ToOwned::to_owned),
-    );
-    if chain.len() == 1 && start_mode == "NONE" {
+    // Only the route in use is walked: moving to another route is Auto's job (`auto_next`).
+    let chain = vec![start_mode.clone()];
+    if start_mode == "NONE" {
         let msg = "pick WARP, Psiphon, Lantern, URnetwork, Tor, Proxy or SOCKS5 first (None cannot change the IP)";
         let _ = auto_status(format!("auto-rotate failed: {msg}"), Some(true), time_str);
         return Ok(serde_json::json!({ "ok": false, "message": msg }));

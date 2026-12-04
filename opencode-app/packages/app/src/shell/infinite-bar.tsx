@@ -10,13 +10,13 @@ import { AgentsMdDialog } from "@/shell/agents-md-dialog"
 import { fixConnection } from "@/shell/infinite-doctor"
 
 type Mode = "WARP" | "TOR" | "PROXY" | "SOCKS" | "MULLVAD" | "WINDSCRIBE" | "PSIPHON" | "LANTERN" | "URNETWORK" | "NONE"
-// Auto is not a mode of its own: the engine tries WARP, Psiphon, Lantern, URnetwork, Tor and Proxy in that order,
+// Auto is not a mode of its own: the engine tries WARP, Psiphon and Lantern in that order,
 // keeps the first that works, and the bar keeps showing Auto while that choice stands.
 type Choice = Mode | "AUTO"
 type Result = { ok: boolean; message: string; ip?: string }
 
 const modes: { id: Choice; label: string; title: string }[] = [
-  { id: "AUTO", label: "Auto", title: "Tries WARP, Psiphon, Lantern, URnetwork, Tor and Proxy in that order and uses the first that works. When a route runs out of clean IPs, moves to the next one." },
+  { id: "AUTO", label: "Auto", title: "Tries WARP, Psiphon and Lantern in that order and uses the first that works. When a route runs out of clean IPs, moves to the next one." },
   { id: "WARP", label: "WARP", title: "Cloudflare WARP, built into OpenCode. Nothing to install." },
   { id: "TOR", label: "Tor", title: "Tor network. Changes exit node on rotation." },
   { id: "PSIPHON", label: "Psiphon", title: "Psiphon network. Changes exit country on rotation. Ships with the app." },

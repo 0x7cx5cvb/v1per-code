@@ -64,8 +64,7 @@ let running: Promise<Outcome> | undefined
 
 /**
  * Puts a working connection in place. Without `fresh` a connection that already answers is left alone.
- * A repair from the dialog runs Auto, the engine's ordered search shared with Rune (WARP, Psiphon, Lantern, URnetwork, Tor, Proxy,
- * then
+ * A repair from the dialog runs Auto, the engine's ordered search shared with Rune (WARP, Psiphon, Lantern, then
  * Direct). A background repair (`keepRoute`) only reconnects the route in use: a mode picked by name is never
  * swapped for another one, and under Auto the search itself picks.
  * One run at a time; a second call gets the result of the first.

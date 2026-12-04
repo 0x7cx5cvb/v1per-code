@@ -521,7 +521,7 @@ pub(self) fn decode_percent(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-pub(self) fn upstream_url() -> Option<String> {
+pub fn upstream_url() -> Option<String> {
     let s = load_saved();
     match s.mode.as_str() {
         "WARP" => Some(warp_proxy()),
@@ -1487,7 +1487,9 @@ pub(crate) async fn rotate_until_answer(max_tries: i64) -> Result<Value, String>
 }
 
 /// Auto tries these in order; the first one that connects is the route.
-pub const AUTO_ORDER: [&str; 6] = ["WARP", "PSIPHON", "LANTERN", "URNETWORK", "TOR", "PROXY"];
+// Only routes whose new IP resets the free limit (live test, Dec 2026): Tor, URnetwork and the free
+// proxy list rotate but every exit answered "limit", so they stay out of Auto.
+pub const AUTO_ORDER: [&str; 3] = ["WARP", "PSIPHON", "LANTERN"];
 
 /// Remembers whether the person picked Auto. Every explicit mode pick turns it off.
 pub fn set_auto_route(on: bool) -> Result<Value, String> {

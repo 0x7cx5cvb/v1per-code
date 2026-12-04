@@ -550,7 +550,7 @@ pub fn spawn_boot(
 pub fn spawn_set_mode(tx: mpsc::Sender<WorkerMsg>, waker: Option<Waker>, choice: String) {
     infinite_core::watch::runtime().spawn(async move {
         if choice == "AUTO" {
-            // Auto lives in the engine, shared with the Electron app: WARP, Psiphon, Lantern, URnetwork, Tor, Proxy, in
+            // Auto lives in the engine, shared with the Electron app: WARP, Psiphon, Lantern, in
             // that order, and Direct when none connects.
             let v = infinite_core::engine::auto_connect().await.unwrap_or(Value::Null);
             let mode = v["mode"].as_str().unwrap_or("NONE").to_string();
