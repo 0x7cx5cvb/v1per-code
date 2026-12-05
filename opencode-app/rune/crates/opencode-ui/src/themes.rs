@@ -14,8 +14,8 @@ use serde_json::{Map, Value};
 
 const THEMES: &str = include_str!("../../../apps/desktop/assets/themes.json");
 
-/// Desktop's id for its default theme.
-pub const DEFAULT: &str = "oc-2";
+/// The app's default theme id: v1percode.
+pub const DEFAULT: &str = "v1percode";
 
 pub struct Info {
     pub id: String,

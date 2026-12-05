@@ -20,7 +20,7 @@ use crate::layout_state::TabLayout;
 /// The titlebar the window declares at launch (`App::titlebar`): Desktop's 44pt on Windows
 /// (`defaults.ts`'s `titlebarHeight`) and on Linux, where it is the row Rune's own frame puts the
 /// window's controls in and nothing under a native frame; the session header's 48pt line on macOS.
-pub(crate) const TITLEBAR_H: f32 = if cfg!(any(target_os = "windows", target_os = "linux")) { 44.0 } else { 48.0 };
+pub(crate) const TITLEBAR_H: f32 = 48.0;
 
 /// Windows keeps a titlebar row of its own above the sidebar and panels in every layout.
 const WINDOWS: bool = cfg!(target_os = "windows");
