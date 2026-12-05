@@ -16,7 +16,9 @@
 #
 # Environment, as the macOS build reads it (every artifact of a build gets the same):
 #   OPENCODE_RUNE_VERSION, OPENCODE_RUNE_BUILD_CHANNEL   required; `opencode-desktop --version` must report them
-#   OPENCODE_RUNE_WINDOW_TITLE                           default "OpenCode (Rune)"
+#   OPENCODE_RUNE_CLI_PATH                              a locally built opencode-cli.exe to bundle
+#                                                        instead of downloading the npm package
+#   OPENCODE_RUNE_WINDOW_TITLE                           default "v1percode"
 #   OPENCODE_RUNE_BUNDLE_ID                              default "anomaly.opencode-rune"
 #   OPENCODE_RUNE_URL_SCHEME                             default "opencode-rune"
 #
@@ -48,7 +50,7 @@ $triple = @{ x64 = 'x86_64-pc-windows-msvc'; arm64 = 'aarch64-pc-windows-msvc' }
 if ($cross) { $target = Join-Path $target $triple }
 $bin = Join-Path $target ($(if ($Profile -eq 'release') { 'release' } else { 'debug' }))
 $flags = @(if ($Profile -eq 'release') { '--release' }) + @(if ($cross) { '--target', $triple })
-$stem = "OpenCode-Rune-$version-windows-$Arch"
+$stem = "v1percode-$version-windows-$Arch"
 New-Item -ItemType Directory -Force $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
 
@@ -107,7 +109,16 @@ if ($Payload) {
         $reported = (& $exe --version | Out-String).Trim()
         if ($reported -ne "opencode-rune $version ($channel)") { throw "opencode-desktop --version reported '$reported', expected 'opencode-rune $version ($channel)'" }
     }
-    if ($env:OPENCODE_RUNE_BUNDLE_CLI -ne '0') {
+    if ($env:OPENCODE_RUNE_CLI_PATH) {
+        # A CLI built from this tree: the fork's release workflow stages the binary it just
+        # compiled instead of downloading the upstream npm package.
+        $cliSrc = (Resolve-Path $env:OPENCODE_RUNE_CLI_PATH).Path
+        $cliDst = Join-Path $stage 'opencode-cli.exe'
+        Copy-Item $cliSrc $cliDst
+        $reported = (& $cliDst --version | Out-String).Trim()
+        if ($reported -notmatch '(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)\s*$') { throw "could not read a version from $cliDst --version: '$reported'" }
+        [System.IO.File]::WriteAllText((Join-Path $stage 'opencode-cli.version'), $Matches[1] + "`n")
+    } elseif ($env:OPENCODE_RUNE_BUNDLE_CLI -ne '0') {
         $js = if (Get-Command bun -ErrorAction SilentlyContinue) { 'bun' } elseif (Get-Command node -ErrorAction SilentlyContinue) { 'node' } else { throw 'Need bun or node on PATH to fetch bundled opencode-cli.' }
         & $js (Join-Path $root 'scripts/fetch-cli.mjs') --target "windows-$Arch" --dest $stage --channel $channel
         if ($LASTEXITCODE -ne 0) { throw 'fetching bundled opencode-cli failed' }
@@ -122,8 +133,15 @@ if ($Payload) {
     Remove-Item -Force $tarZst -ErrorAction SilentlyContinue
     $entries = @(Get-ChildItem -LiteralPath $stage | Sort-Object Name | ForEach-Object Name)
     & "$env:SystemRoot\System32\tar.exe" --format paxr --zstd --options 'zstd:compression-level=19,zstd:threads=0' -cf $tarZst -C $stage -- @entries
-    if ($LASTEXITCODE -ne 0) { throw "creating $tarZst failed" }
-    $embed = $tarZst
+    if ($LASTEXITCODE -ne 0) {
+        # tar.exe on some runners has no zstd support. The setup installs a legacy .zip payload
+        # too (apps/installer/src/install.rs), so fall back to the zip rather than fail the build.
+        Write-Warning "tar --zstd failed; embedding the legacy .zip payload instead"
+        Remove-Item -Force $tarZst -ErrorAction SilentlyContinue
+        $embed = $zip
+    } else {
+        $embed = $tarZst
+    }
     Remove-Item -Recurse -Force $stage
     # The PDB keeps the name its image looks for beside itself: the library's, which holds the app.
     if ($Profile -eq 'release' -and $symbols) { Copy-Item (Join-Path $appBin $(if ($thin) { 'opencode_desktop_app.pdb' } else { 'opencode_desktop.pdb' })) $Out }

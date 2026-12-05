@@ -150,13 +150,13 @@ pub fn unwind_check_if_asked() {
     .ok();
     std::process::exit(if caught && alone && dropped == 34 { 0 } else { 1 });
 }
-/// Window title (`"OpenCode (Rune)"` on `main`, `"OpenCode (Rune) · <branch>"` on PR builds).
+/// Window title (`"v1percode"` on `main`, `"OpenCode (Rune) Â· <branch>"` on PR builds).
 pub fn window_title() -> &'static str {
     // Stable and beta builds name themselves after their channel (`win_install::default_name`).
     #[cfg(not(target_arch = "wasm32"))]
     let fallback = win_install::default_name(option_env!("OPENCODE_RUNE_BUILD_CHANNEL"));
     #[cfg(target_arch = "wasm32")]
-    let fallback = "OpenCode (Rune)";
+    let fallback = "v1percode";
     option_env!("OPENCODE_RUNE_WINDOW_TITLE").unwrap_or(fallback)
 }
 
@@ -207,8 +207,8 @@ pub fn apply_app_icon() {
 /// Sets the Dock icon to the embedded default during `cargo run`. A bundle names its own
 /// (`CFBundleIconFile`: `Contents/Resources/icon.icns`, a PR build's with its badge), and the Dock
 /// shows that without being asked: setting the same image again read and checked 1.4 MB in `main`
-/// (11,100 µs) and had AppKit render it on the main thread before `applicationDidFinishLaunching`
-/// (21,400 µs; a bare AppKit app with one window, M4: its window came 19,000 µs later).
+/// (11,100 Âµs) and had AppKit render it on the main thread before `applicationDidFinishLaunching`
+/// (21,400 Âµs; a bare AppKit app with one window, M4: its window came 19,000 Âµs later).
 /// A packaged macOS app (`cfg(bundle_assets)`) is always in its bundle and carries no second copy
 /// of the icon in its exe (1.4 MiB).
 ///
@@ -575,7 +575,7 @@ pub(super) fn spawn_probe_waking(s: &App, beta_tabs: bool, fallback_fixture: boo
 impl App {
     /// Home shows server `key` (a server picked in Settings' switcher, a plugin's `Servers:Connect`):
     /// every server stays connected, and the window's tabs stay, as Desktop never switches a
-    /// window to a server (`notes/multi-server.md` §5.1).
+    /// window to a server (`notes/multi-server.md` Â§5.1).
     pub(crate) fn focus_server(&mut self, key: &opencode_kit::servers::ServerKey, tx: &mut Tx) {
         if !self.live() {
             return;

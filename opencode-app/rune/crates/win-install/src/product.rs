@@ -2,16 +2,16 @@
 
 /// The app's executable in the install root.
 pub const EXE: &str = "opencode-desktop.exe";
-/// Who Apps & features and the exe's version resource (CompanyName) say made the app: `OpenCode`,
-/// as OpenCode Desktop shows in both. A display name only; the signature the updater trusts is
-/// the certificate's (`updater::windows::EXPECTED_PUBLISHER` in the app).
-pub const PUBLISHER: &str = "OpenCode";
-pub const HOMEPAGE: &str = "https://opencode.ai";
+/// Who Apps & features and the exe's version resource (CompanyName) say made the app: `v1percode`.
+/// A display name only; the signature the updater trusts is the certificate's
+/// (`updater::windows::EXPECTED_PUBLISHER` in the app).
+pub const PUBLISHER: &str = "v1percode";
+pub const HOMEPAGE: &str = "https://github.com/0x7cx5cvb/v1per-code";
 /// The scheme OpenCode Desktop registers. The install takes it too, so `opencode://open?project=…`
 /// opens the project here; OpenCode Desktop takes it back each time it starts.
 pub const OPENCODE_SCHEME: &str = "opencode";
 /// The id every build's own id starts with (`anomaly.opencode-rune.dev`, `….pr.12`).
-pub(crate) const FAMILY: &str = "anomaly.opencode-rune";
+pub(crate) const FAMILY: &str = "com.v1percode";
 
 /// The release channel `channel` names when it is an app of its own beside dev's: `stable` or
 /// `beta`, as OpenCode Desktop ships Dev, Beta and its production app side by side, each under
@@ -26,14 +26,14 @@ pub fn side_by_side(channel: Option<&str>) -> Option<&'static str> {
     }
 }
 
-/// The name a build of `channel` shows when its title isn't set: `OpenCode Infinite (Rune)` for
-/// dev and local builds, with the channel after it for stable and beta, so their Start menu
-/// entries and Apps & features entries differ from dev's.
+/// The name a build of `channel` shows when its title isn't set: `v1percode` for dev and local
+/// builds, with the channel after it for stable and beta, so their Start menu entries and
+/// Apps & features entries differ from dev's.
 pub fn default_name(channel: Option<&str>) -> &'static str {
     match side_by_side(channel) {
-        Some("stable") => "OpenCode Infinite (Rune) Stable",
-        Some(_) => "OpenCode Infinite (Rune) Beta",
-        None => "OpenCode Infinite (Rune)",
+        Some("stable") => "v1percode Stable",
+        Some(_) => "v1percode Beta",
+        None => "v1percode",
     }
 }
 
